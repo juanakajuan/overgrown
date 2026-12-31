@@ -59,10 +59,10 @@ gamescope --backend headless -W 1600 -H 900 -w 1600 -h 900 -- \
 
 ## Tools
 
-- `godot --headless --audio-driver Dummy --path . -- --check` checks the first trip, legacy saves and travel between lawns.
+- `tools/check.sh` checks the first trip, legacy saves and travel between lawns.
 - `godot --headless --audio-driver Dummy --fixed-fps 60 -- --preview --check-preview` checks preview controls and save isolation.
 - `godot --headless --audio-driver Dummy --fixed-fps 60 -- --campaign --strategy=cheap --seed=1` simulates both lawns. See [campaign measurements](docs/campaign.md).
-- `godot --path . -- --demo --out=/abs/dir` plays unattended, takes screenshots and prints pacing.
+- `godot --path . --fixed-fps 30 -- --demo --out=/abs/dir` plays unattended, takes screenshots and prints pacing. `--fixed-fps` renders only the frames the run needs. Leave it out when you measure frame rate.
 - `tools/build_mower.py`, `tools/build_fence.py` and `tools/build_tree.py` rebuild the Blender models.
 
 ## Credits
