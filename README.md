@@ -1,3 +1,5 @@
+<img src="docs/logo/icon.png" alt="Overgrown logo" width="160">
+
 # Overgrown
 
 An incremental game about cutting grass. You are a small robot mower in a garden nobody has cut in years. Built with Godot 4.8 (Forward+).
