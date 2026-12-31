@@ -1,4 +1,6 @@
-"""Builds the robot mower: blender -b --factory-startup -P tools/build_mower.py -- [--render out.png] [--no-bake]
+"""Builds the robot mower: blender -b --factory-startup -P tools/build_mower.py -- [--render out.png] [--no-bake] [--only=mower|dock]
+
+--only bakes and exports just that model. Each bake keeps every core busy for minutes.
 
 The shell is one analytic surface. Every detail that sits on it (visor, eyes,
 stripes, vents, LEDs) is a patch projected onto that surface, so nothing floats
@@ -8,6 +10,7 @@ import bpy, math, sys, os
 from mathutils import Vector
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+ONLY = next((a.split("=")[1] for a in ARGS if a.startswith("--only=")), "")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/models/mower")
 
@@ -356,7 +359,7 @@ def bake_and_export(name, baked, everything, active):
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=.002, area_weight=0.3)
     bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.002)
     bpy.ops.object.mode_set(mode="OBJECT")
-    scene.cycles.samples = 24; scene.render.bake.margin = 6
+    scene.cycles.samples = 6; scene.render.bake.margin = 6
     imgs = {}
     for kind in ("COL", "ORM"):
         im = bpy.data.images.new(f"{name}_{kind.lower()}", 4096, 4096); imgs[kind] = im
@@ -410,11 +413,11 @@ bpy.context.view_layer.objects.active = dock[0]; bpy.ops.object.join(); dock = b
 
 if "--no-bake" not in ARGS:
     for o in (dock, halo): o.location.x = 5       # keep the two bakes from occluding each other
-    bake_and_export("mower", baked, list(final.values()), final["Body"])
+    if ONLY != "dock": bake_and_export("mower", baked, list(final.values()), final["Body"])
     for o in (dock, halo): o.location.x = 0
     for o in final.values():
         if o.parent is None or o.parent.type == "EMPTY": o.location.x += 5
-    bake_and_export("dock", [dock], [dock, halo], dock)
+    if ONLY != "mower": bake_and_export("dock", [dock], [dock, halo], dock)
     for o in final.values():
         if o.parent is None or o.parent.type == "EMPTY": o.location.x -= 5
 for o in (dock, halo): o.location.x += 1.0; o.location.y -= .1
