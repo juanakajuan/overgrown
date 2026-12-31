@@ -21,6 +21,7 @@ var environment: Environment
 var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
 var _lamp: OmniLight3D
 var _blossom: ShaderMaterial
+var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
 
 
 func setup() -> void:
@@ -86,12 +87,10 @@ func _build_light() -> void:
 	sun.shadow_bias = 0.02
 	sun.shadow_normal_bias = 0.6
 	sun.shadow_blur = 1.2
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 34
-	sun.directional_shadow_split_1 = 0.12
-	sun.directional_shadow_split_2 = 0.26
-	sun.directional_shadow_split_3 = 0.52
-	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 24
+	sun.directional_shadow_split_1 = 0.30
+	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 
 	var e := Environment.new()
@@ -109,33 +108,15 @@ func _build_light() -> void:
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
 	e.tonemap_exposure = 1.32
-	e.ssao_enabled = true
-	e.ssao_radius = 0.5
-	e.ssao_intensity = 1.8
-	e.ssil_enabled = true
-	e.ssil_radius = 2.0
-	e.ssil_intensity = 0.8
-	e.glow_enabled = true
-	e.glow_intensity = 0.55
-	e.glow_strength = 1.0
-	e.glow_bloom = 0.04
-	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	e.glow_hdr_threshold = 1.1
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_DEPTH
 	e.fog_light_color = Color(1.0, 0.74, 0.42)
-	e.fog_light_energy = 0.42
-	e.fog_depth_begin = 14
-	e.fog_depth_end = 75
-	e.fog_density = 0.85
+	e.fog_light_energy = 0.48
+	e.fog_depth_begin = 13
+	e.fog_depth_end = 72
+	e.fog_density = 0.88
 	e.fog_sky_affect = 0.1
-	e.fog_sun_scatter = 0.25
-	e.volumetric_fog_enabled = true
-	e.volumetric_fog_density = 0.014
-	e.volumetric_fog_albedo = Color(1.0, 0.92, 0.78)
-	e.volumetric_fog_anisotropy = 0.65
-	e.volumetric_fog_length = 38
-	e.volumetric_fog_ambient_inject = 0.15
+	e.fog_sun_scatter = 0.30
 	e.adjustment_enabled = true
 	e.adjustment_contrast = 1.08
 	e.adjustment_saturation = 1.18
@@ -195,13 +176,45 @@ func _build_fence() -> void:
 	add_child(node)
 
 
+## Keep 1 of every `stride` triangle pairs for distant trees blurred by fog and DOF.
+func _thin_mesh(src: Mesh, stride: int) -> ArrayMesh:
+	var key := "%d:%d" % [src.get_instance_id(), stride]
+	if _outer_tree_meshes.has(key):
+		return _outer_tree_meshes[key]
+	var dst := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var arrays := src.surface_get_arrays(s)
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if idx.size() >= stride * 6:
+			var kept := PackedInt32Array()
+			var pairs := idx.size() / 6
+			kept.resize((pairs / stride + 1) * 6)
+			var w := 0
+			for p in range(0, pairs, stride):
+				var o := p * 6
+				kept[w] = idx[o]; kept[w + 1] = idx[o + 1]; kept[w + 2] = idx[o + 2]
+				kept[w + 3] = idx[o + 3]; kept[w + 4] = idx[o + 4]; kept[w + 5] = idx[o + 5]
+				w += 6
+			kept.resize(w)
+			arrays[Mesh.ARRAY_INDEX] = kept
+		dst.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		dst.surface_set_material(s, src.surface_get_material(s))
+	_outer_tree_meshes[key] = dst
+	return dst
+
+
 ## Swap the leaf material for lilac blossom.
-func _tree(at: Vector3, yaw: float, size: float) -> void:
+func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> void:
 	var node := Props.place(TREE, self, at, yaw, size)
 	for m: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		m.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		if not shadows:
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var is_leaves := false
 		for i in m.mesh.get_surface_count():
 			var src := m.mesh.surface_get_material(i) as BaseMaterial3D
 			if src == null or not "leaves" in src.resource_name: continue
+			is_leaves = true
 			if _blossom == null:
 				_blossom = ShaderMaterial.new()
 				_blossom.shader = preload("res://shaders/blossom.gdshader")
@@ -210,27 +223,58 @@ func _tree(at: Vector3, yaw: float, size: float) -> void:
 				n.seamless = true
 				n.noise = FastNoiseLite.new()
 				_blossom.set_shader_parameter(&"noise_tex", n)
+			if not shadows:
+				m.mesh = _thin_mesh(m.mesh, 5)
 			m.set_surface_override_material(i, _blossom)
+		if not shadows and not is_leaves:
+			m.mesh = _thin_mesh(m.mesh, 3)
 
 
 func _build_trees() -> void:
-	_tree(Vector3(6.4, 0, -6.2), 20, 0.42)
+	_tree(Vector3(6.4, 0, -6.2), 20, 0.42, true)
 	var petals := Effects.falling_petals()
 	petals.position = Vector3(6.4, 3.4, -6.2)
 	add_child(petals)
 	for t: Array in [[-15.5, -10.5, 140, 0.55], [-7.5, -19, 80, 0.62], [3.5, -21, 200, 0.55], [14.5, -17, 300, 0.66], [17.5, -4, 45, 0.50], [-18.5, 2.5, 250, 0.52], [-9.0, 23.0, 120, 0.6], [6.5, 24.5, 10, 0.66], [19.0, 14.0, 170, 0.6], [-19.0, 15.0, 60, 0.62]]:
-		_tree(Vector3(t[0], 0, t[1]), t[2], t[3])
+		_tree(Vector3(t[0], 0, t[1]), t[2], t[3], false)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
+	var shrub_parts := Props.meshes("res://assets/models/shrub_02/shrub_02.gltf")
+	var far_lists: Array[Array] = []
+	var near_lists: Array[Array] = []
+	for p in shrub_parts:
+		far_lists.append([])
+		near_lists.append([])
 	for i in 30:       # taller hedge well behind the camera, so looking back is not a void
-		Props.spawn_part("shrub_02", i % 4, self, Vector3(-16.0 + i * 1.12, 0, 18.2 + rng.randf() * 1.6), rng.randf() * 360, rng.randf_range(1.4, 2.2))
+		var part := i % shrub_parts.size()
+		var p := shrub_parts[part]
+		var at := Vector3(-16.0 + i * 1.12, 0, 18.2 + rng.randf() * 1.6)
+		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(1.4, 2.2)) * (p.basis as Basis)
+		far_lists[part].append(Transform3D(b, at))
 	for i in 46:       # hedge line outside the fence
 		var side := i % 3
 		var a := rng.randf_range(-14.5, 13.0)
 		var out := Lawn.HALF + rng.randf_range(1.1, 2.6)
 		var at := Vector3(a, 0, -out) if side == 0 else Vector3(-out if side == 1 else out, 0, a)
 		if side == 0 and absf(a - Lawn.path_x(-out)) < 1.5: continue
-		Props.spawn_part("shrub_02", rng.randi() % 4, self, at, rng.randf() * 360, rng.randf_range(0.85, 1.5))
+		var part := rng.randi() % shrub_parts.size()
+		var p := shrub_parts[part]
+		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.5)) * (p.basis as Basis)
+		near_lists[part].append(Transform3D(b, at))
+	for lists_idx in 2:
+		var lists: Array[Array] = far_lists if lists_idx == 0 else near_lists
+		for part in shrub_parts.size():
+			if lists[part].is_empty(): continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = shrub_parts[part].mesh
+			mm.instance_count = lists[part].size()
+			for i in lists[part].size(): mm.set_instance_transform(i, lists[part][i])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(node)
 
 
 func _build_props() -> void:
