@@ -320,11 +320,10 @@ for s in (-1, 1):
 
 # ---------- spinning blades ----------
 add("Blade", lathe("disc", fillet([(.0002, .010), (.03, .010), (.036, .004), (.150, .003), (.156, .0), (.150, -.003), (.0002, -.003)], .002), STEEL, "Z", 64))
+TOOTH_V = [Vector(p) for p in ((.0, -.017, .0028), (.255, -.011, .0022), (.262, .004, .0), (.250, .017, -.0012), (.0, .017, -.0012), (.0, -.017, -.0012), (.255, -.011, -.0012))]
+TOOTH_F = [(0, 1, 2, 3, 4), (5, 4, 3, 2, 6), (0, 5, 6, 1), (1, 6, 2), (0, 4, 5)]
 for i in range(4):
-    a = i * math.pi / 2; v = []
-    for x, y, z in ((.12, -.017, .0028), (.255, -.011, .0022), (.262, .004, .0), (.250, .017, -.0012), (.12, .017, -.0012), (.12, -.017, -.0012), (.255, -.011, -.0012)):
-        v.append(Vector((x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a), z)))
-    add("Blade", mesh("tooth", v, [(0, 1, 2, 3, 4), (5, 4, 3, 2, 6), (0, 5, 6, 1), (1, 6, 2), (0, 4, 5)], STEEL, 10))
+    add(f"Tooth{i}", mesh(f"tooth{i}", TOOTH_V, TOOTH_F, STEEL, 10))
 
 # ---------- join per group, bevel nothing (profiles are filleted), place ----------
 final = {}
@@ -338,7 +337,11 @@ for g, objs in groups.items():
 for g, at in WHEEL_AT.items(): final[g].location = at
 final["Antenna"].location = base; final["Antenna"].rotation_euler = (math.radians(14), math.radians(-6), 0)
 final["Blade"].location = (0, .06, .036)
-baked = [o for g, o in final.items() if g in ("Body", "Antenna", "Blade") or g.startswith(("Wheel", "Caster"))]
+for i in range(4):
+    t = final[f"Tooth{i}"]
+    t.parent = final["Blade"]
+    t.rotation_euler = (0, 0, i * math.pi / 2)
+baked = [o for g, o in final.items() if g in ("Body", "Antenna", "Blade") or g.startswith(("Wheel", "Caster", "Tooth"))]
 print("TRIS", sum(len(p.vertices) - 2 for o in final.values() for p in o.data.polygons))
 
 scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"
@@ -372,7 +375,8 @@ def bake_and_export(name, baked, everything, active):
         o.data.materials.clear(); o.data.materials.append(fin)
         for p in o.data.polygons: p.material_index = 0
     root = bpy.data.objects.new(name.capitalize(), None); scene.collection.objects.link(root)
-    for o in everything: o.parent = root
+    for o in everything:
+        if o.parent is None: o.parent = root
     bpy.ops.object.select_all(action="DESELECT")
     for o in [root, *everything]: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", use_selection=True, export_apply=True)
@@ -408,9 +412,11 @@ if "--no-bake" not in ARGS:
     for o in (dock, halo): o.location.x = 5       # keep the two bakes from occluding each other
     bake_and_export("mower", baked, list(final.values()), final["Body"])
     for o in (dock, halo): o.location.x = 0
-    for o in final.values(): o.location.x += 5
+    for o in final.values():
+        if o.parent is None or o.parent.type == "EMPTY": o.location.x += 5
     bake_and_export("dock", [dock], [dock, halo], dock)
-    for o in final.values(): o.location.x -= 5
+    for o in final.values():
+        if o.parent is None or o.parent.type == "EMPTY": o.location.x -= 5
 for o in (dock, halo): o.location.x += 1.0; o.location.y -= .1
 
 if "--render" in ARGS:

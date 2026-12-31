@@ -22,6 +22,7 @@ var strain := 0.0             ## 0..1, how hard the grass is resisting
 var _heading := 0.0
 var _model: Node3D
 var _parts: Dictionary[String, Node3D] = {}
+var _teeth: Array[Node3D] = []
 var _leds: Array[StandardMaterial3D] = []
 var _eye_mat: StandardMaterial3D
 var _clippings: GPUParticles3D
@@ -45,6 +46,9 @@ func _ready() -> void:
 	add_child(_model)
 	for n in ["EyeL", "EyeR", "WheelL", "WheelR", "CasterL", "CasterR", "Blade", "Antenna", "Glass", "Led0", "Led1", "Led2", "Led3", "Led4"]:
 		_parts[n] = _model.find_child(n, true, false)
+	for i in 4:
+		var tooth := _parts.Blade.find_child("Tooth%d" % i, true, false) as Node3D
+		if tooth: _teeth.append(tooth)
 	_eye_mat = StandardMaterial3D.new()
 	_eye_mat.albedo_color = Color.BLACK
 	_eye_mat.emission_enabled = true
@@ -167,9 +171,10 @@ func _process(dt: float) -> void:
 	for w: String in ["CasterL", "CasterR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.05)
 	_spin = lerpf(_spin, (34.0 - 16.0 * strain) if active else 0.0, 1.0 - exp(-dt * 3.0))
 	_parts.Blade.rotate_y(_spin * dt)
-	# blades fold in while parked
+	# blades fold in while parked; extend only the teeth so the hub disc stays tucked under the shell
 	_reach = lerpf(_reach, Game.cut_radius() * (cut_scale if not is_buddy else 1.0) / BLADE_MODEL_RADIUS if active else 0.95, 1.0 - exp(-dt * 6.0))
-	_parts.Blade.scale = Vector3(_reach, 1, _reach)
+	for tooth in _teeth:
+		tooth.scale = Vector3(_reach, 1, 1)
 
 	# body language: lean into acceleration
 	var accel := (velocity - _last_vel) / maxf(dt, 0.001)
