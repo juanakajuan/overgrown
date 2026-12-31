@@ -72,6 +72,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.launch_pressed.connect(launch)
 	hud.buy_pressed.connect(_buy)
+	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
 	hud.quit_pressed.connect(_quit)
 	Settings.changed.connect(_on_setting_changed)
@@ -145,9 +146,7 @@ func _add_buddy() -> void:
 	if buddies.size() >= 2: return
 	var b := _make_mower(buddies.size() + 1, true)
 	b.scale = Vector3.ONE * 0.62
-	b.cut_scale = 0.62
-	b.speed_scale = 0.62
-	b.active = true
+	b.configure_buddy()
 	b.place(lawn.dock + Vector2(-1.3 + 2.6 * buddies.size(), -0.6), 0.4)
 	b.cheer()
 	buddies.append(b)
@@ -193,6 +192,12 @@ func _power_down() -> void:
 	hud.fade(false)
 
 
+func _set_buddy_mode(index: int, mode: String) -> void:
+	Game.buddy_modes[index] = mode
+	buddies[index].configure_buddy()
+	Game.save_game(lawn.cut_data)
+
+
 func _buy(id: StringName) -> void:
 	if not Game.buy(id):
 		Sfx.play("click", -6, 0.7)
@@ -201,6 +206,8 @@ func _buy(id: StringName) -> void:
 	mower.cheer()
 	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
 	if id == &"buddy": _add_buddy()
+	if id in Game.BUDDY_PARTS:
+		for b in buddies: b.configure_buddy()
 	Game.save_game(lawn.cut_data)
 
 

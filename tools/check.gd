@@ -102,15 +102,32 @@ func _run() -> void:
 	click(center, true); await wait(0.05); click(center, false)
 	await wait(0.2)
 	expect("clicking a card buys it", Game.cut_radius() > before)
+	expect("buddy parts need a buddy", not Game.can_buy(&"buddy_motor"))
 	main._buy(&"buddy")
 	var cells: int = main.lawn.cut_cells
 	await wait(3.0)
 	expect("the little friend mows while docked", main.lawn.cut_cells > cells)
-	Game.save_game(main.lawn.cut_data)
+	main._buy(&"buddy_motor")
+	main._buy(&"buddy_blades")
+	main.hud.refresh_shop()
+	await wait(0.1)
+	var buddy: Mower = main.buddies[0]
+	expect("buddy upgrades stay below player stats", is_equal_approx(buddy.speed_scale, 0.69) and is_equal_approx(buddy.cut_scale, 0.69))
+	var pause: Button = main.hud.buddy_panel._buttons[2]
+	center = pause.get_global_rect().get_center()
+	click(center, true); await wait(0.05); click(center, false)
+	await wait(0.1)
+	expect("pause stops the buddy", not buddy.active and buddy.velocity == Vector2.ZERO)
+	Game.buddy_modes.fill("Roam")
+	Game.levels[&"buddy_motor"] = 0
 	var coins := Game.coins
 	Game.coins = 0
 	Game.levels[&"blades"] = 0
 	expect("a save restores coins, upgrades and the lawn", Game.load_game() == main.lawn.cut_data and is_equal_approx(Game.coins, coins) and Game.levels[&"blades"] == 1)
+	expect("dock choice and motor survive reload", Game.buddy_modes[0] == "Pause" and Game.levels[&"buddy_motor"] == 1)
+	main._set_buddy_mode(0, "Edges")
+	buddy.steer_self(0.016)
+	expect("edges heads for the fence", buddy.active and is_equal_approx(maxf(absf(buddy._target.x), absf(buddy._target.y)), Lawn.HALF - 0.55))
 	expect("the gate starts closed", main.garden.gate.visible and not main.hud._travel.visible)
 	main.launch()
 	_check_routes()
@@ -181,6 +198,7 @@ func _orchard() -> void:
 	Game.load_game()
 	main._build_lawn()
 	expect("legacy 97% save opens the gate", not main.garden.gate.visible and main.lawn.progress() >= 0.97 and main.lawn.progress() < 0.971)
+	expect("legacy buddies default to roaming", Game.buddy_modes[0] == "Roam")
 	expect("legacy wallet restored", Game.coins == 1234 and Game.runs == 9)
 	main.mower.place(Vector2(-5, -11.4), 0)
 	key(KEY_W, true)
