@@ -97,6 +97,11 @@ func _run() -> void:
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc opens settings and pauses the tree", main.hud.is_settings_open() and get_tree().paused)
+	var vp := get_viewport().get_visible_rect().size
+	var menu: Control = main.hud._settings_menu
+	var card: Control = menu.get_child(1)
+	var cr := card.get_global_rect()
+	expect("settings menu fills viewport and centers card", menu.size.is_equal_approx(vp) and cr.position.x > 0 and cr.position.y > 0 and cr.end.x < vp.x and cr.end.y < vp.y)
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)

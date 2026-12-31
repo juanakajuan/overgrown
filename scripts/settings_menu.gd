@@ -34,7 +34,7 @@ func setup(display_font: Font, body_font: Font, strong_font: Font) -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	Settings.changed.connect(_on_setting_changed)
@@ -61,7 +61,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _build() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.color = Color(0.06, 0.06, 0.02, 0.55)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
 
