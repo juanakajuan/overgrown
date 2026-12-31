@@ -20,6 +20,7 @@ var speed_scale := 1.0
 var strain := 0.0             ## 0..1, how hard the grass is resisting
 
 var gold_area := 0.0
+var _kit: MowerKit
 var _heading := 0.0
 var _model: Node3D
 var _parts: Dictionary[String, Node3D] = {}
@@ -71,7 +72,8 @@ func _ready() -> void:
 	(_parts.Glass as MeshInstance3D).material_override = glass
 	if is_buddy: _tint_body()
 	else:
-		_model.add_child(MowerKit.new())
+		_kit = MowerKit.new()
+		_model.add_child(_kit)
 	_headlight = SpotLight3D.new()
 	_headlight.position = Vector3(0, 0.19, -0.30)
 	_headlight.rotation.x = deg_to_rad(-9)
@@ -148,6 +150,16 @@ func _physics_process(dt: float) -> void:
 	lawn.push(slot, position, Game.cut_radius() * cut_scale + 0.42)
 
 
+func eco_active() -> bool:
+	return active and not is_buddy and Game.levels[&"battery"] >= Game.ECO_LEVEL \
+		and velocity.length() > 0.15 and _fresh < 0.05
+
+
+func battery_drain() -> float:
+	if velocity.length() <= 0.15: return 0.15
+	return 0.5 if eco_active() else 1.0
+
+
 func fresh() -> float: return _fresh
 
 
@@ -174,6 +186,7 @@ func steer_self(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	var speed := velocity.length()
+	if _kit: _kit.show_eco(eco_active())
 	var fwd := velocity.dot(forward())
 	for w: String in ["WheelL", "WheelR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.118)
 	for w: String in ["CasterL", "CasterR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.05)
