@@ -1,0 +1,321 @@
+extends Node3D
+## The loop: wake up, mow until the battery dies, dock, spend, go again.
+
+enum State { INTRO, MOWING, DYING, DOCKED }
+
+const COINS_PER_M2 := 8.0
+const WAKE_SPOT := Vector2(-1.05, 7.7)
+const GOAL := 0.97            ## the last stray blades are not worth hunting
+
+var state := State.INTRO
+var lawn: Lawn
+var garden: Garden
+var hud: Hud
+var mower: Mower
+var buddies: Array[Mower] = []
+var camera: Camera3D
+var flow := 0.0               ## 0..1, fills while cutting fresh grass
+var trip := {coins = 0.0, start = 0.0, flow = 0.0}
+var autopilot := false        ## tools/demo.gd drives for screenshots and pacing runs
+
+var _battery := 1.0
+var _grace := 0.0
+var _pending := 0.0           ## coins earned since the last pop-up
+var _pop_timer := 0.0
+var _zoom := 1.0
+var _cam_pos := Vector3.ZERO
+var _cam_look := Vector3.ZERO
+var _cam_blend := 1.0         ## 0 right after a cut to a new shot, 1 when settled
+var _shake := 0.0
+var _pollen: GPUParticles3D
+var _attributes := CameraAttributesPractical.new()
+var _milestone := 0
+var _won := false
+var _time := 0.0
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--demo" in args or "--fresh" in args: Game.persist = false
+	if "--check" in args:
+		Game.save_path = "user://check.json"
+		DirAccess.remove_absolute(Game.save_path)
+	var saved := Game.load_game()
+	lawn = Lawn.new()
+	add_child(lawn)
+	lawn.setup(saved)
+	garden = Garden.new()
+	add_child(garden)
+	garden.setup()
+	_milestone = int(lawn.progress() * 4)
+	_won = lawn.progress() >= GOAL
+	mower = _make_mower(0, false)
+	mower.place(WAKE_SPOT, PI * 0.90)      # facing us; it turns round when it starts
+	for i in Game.levels[&"buddy"]: _add_buddy()
+	if &"boombox" in Game.found: Sfx.start_music()
+
+	camera = Camera3D.new()
+	camera.fov = 42
+	camera.near = 0.05
+	camera.attributes = _attributes
+	add_child(camera)
+	camera.make_current()
+	_pollen = Effects.pollen()
+	add_child(_pollen)
+	hud = Hud.new()
+	add_child(hud)
+	get_viewport().size_changed.connect(_fit_resolution)
+	_fit_resolution()
+	hud.launch_pressed.connect(launch)
+	hud.buy_pressed.connect(_buy)
+	hud.reset_pressed.connect(_reset)
+	lawn.flower_cut.connect(_on_flower)
+	Game.treasure_found.connect(func(id: StringName, _r: int) -> void: if id == &"boombox": Sfx.start_music())
+	_snap_camera()
+	hud.show_intro(not saved.is_empty())
+	if "--check" in args: add_child((load("res://tools/check.gd") as GDScript).new())
+	if "--demo" in args: add_child((load("res://tools/demo.gd") as GDScript).new())
+
+
+## Grass is all sub-pixel edges, so 3D renders at up to 1440 lines and is upscaled past that.
+func _fit_resolution() -> void:
+	var v := get_viewport()
+	v.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	v.scaling_3d_scale = minf(1.0, 1440.0 / maxf(get_window().size.y, 1.0))
+
+
+func _make_mower(slot: int, buddy: bool) -> Mower:
+	var m := Mower.new()
+	m.lawn = lawn
+	m.slot = slot
+	m.is_buddy = buddy
+	add_child(m)
+	m.mowed.connect(_on_mowed.bind(m))
+	return m
+
+
+func _add_buddy() -> void:
+	if buddies.size() >= 2: return
+	var b := _make_mower(buddies.size() + 1, true)
+	b.scale = Vector3.ONE * 0.62
+	b.cut_scale = 0.62
+	b.speed_scale = 0.62
+	b.active = true
+	b.place(Lawn.DOCK + Vector2(-1.3 + 2.6 * buddies.size(), -0.6), 0.4)
+	b.cheer()
+	buddies.append(b)
+
+
+# ---------------------------------------------------------------- flow of a trip
+
+func launch() -> void:
+	if state == State.MOWING or state == State.DYING: return
+	state = State.MOWING
+	_battery = 1.0
+	flow = 0.0
+	trip = {coins = 0.0, start = lawn.progress(), flow = 0.0}
+	mower.charge = 1.0
+	mower.active = true
+	mower.cheer()
+	_cam_blend = 0.0
+	Sfx.play("power_up", -9)
+	Sfx.muffle(false)
+	garden.dock_glow(false)
+	hud.show_play(Game.runs == 0)
+
+
+func _power_down() -> void:
+	state = State.DYING
+	mower.active = false
+	Game.runs += 1
+	Sfx.play("power_down", -8)
+	hud.battery_dead()
+	await get_tree().create_timer(1.15).timeout
+	await hud.fade(true)
+	mower.place(Lawn.DOCK, 0)
+	state = State.DOCKED
+	_snap_camera()
+	garden.dock_glow(true)
+	Sfx.muffle(true)
+	Game.save_game(lawn.cut_data)
+	hud.show_shop(trip, lawn.progress())
+	hud.fade(false)
+
+
+func _buy(id: StringName) -> void:
+	if not Game.buy(id):
+		Sfx.play("click", -6, 0.7)
+		return
+	Sfx.play("upgrade", -7, randf_range(0.96, 1.06))
+	mower.cheer()
+	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
+	if id == &"buddy": _add_buddy()
+	Game.save_game(lawn.cut_data)
+
+
+func _reset() -> void:
+	Game.reset()
+	get_tree().reload_current_scene()
+
+
+# ---------------------------------------------------------------- earning
+
+func _on_mowed(area: float, toughness: float, by: Mower) -> void:
+	var value := area * COINS_PER_M2 * (1.0 + 1.6 * toughness) * Game.coin_multiplier()
+	if by == mower:
+		value *= 1.0 + flow
+		trip.coins += value
+		_pending += value
+		_grace = 0.55
+	Game.add_coins(value)
+
+
+func _on_flower(at: Vector3, color: Color) -> void:
+	Effects.burst(self, at, color, false)
+	if state != State.MOWING: return
+	var bonus := 2.5 * Game.coin_multiplier()
+	Game.add_coins(bonus)
+	trip.coins += bonus
+	flow = minf(flow + 0.03, 1.0)
+	Sfx.play("cut_4", -20, randf_range(1.2, 1.5))
+
+
+func _track_progress() -> void:
+	for def in garden.reveal(lawn):
+		Game.find_treasure(def.id, def.reward)
+		trip.coins += def.reward
+		hud.announce(def.name, def.line, "+%d" % def.reward)
+		Sfx.play("find", -5)
+		mower.cheer()
+	var p := lawn.progress()
+	if not _won and p >= GOAL:
+		_won = true
+		hud.announce("The lawn is yours again", "Beyond the gap in the fence, something rustles. To be continued.", "")
+		Sfx.play("find", -4, 0.8)
+		for i in 9:
+			Effects.burst(self, mower.position + Vector3(randf_range(-2, 2), 0.4, randf_range(-2, 2)), Color.from_hsv(randf(), 0.6, 1.0), true)
+	elif int(p * 4) > _milestone and p < GOAL:
+		_milestone = int(p * 4)
+		var bonus := 200 * _milestone
+		Game.add_coins(bonus)
+		trip.coins += bonus
+		hud.announce(["", "A quarter done", "Halfway there", "Nearly a garden"][_milestone], "It is starting to look like somebody lives here.", "+%d" % bonus)
+		Sfx.play("find", -7, 1.1)
+
+
+# ---------------------------------------------------------------- frame
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP: _zoom = maxf(_zoom - 0.08, 0.6)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN: _zoom = minf(_zoom + 0.08, 1.6)
+	var press: bool = (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo()
+	if not press: return
+	if event is InputEventKey:
+		match event.physical_keycode:
+			KEY_ESCAPE:
+				if state != State.MOWING: Game.save_game(lawn.cut_data)
+				get_tree().quit()
+				return
+			KEY_F11:
+				var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+				return
+			KEY_R:
+				if state == State.MOWING: _power_down()
+				return
+	if state == State.INTRO and _time > 0.6: launch()
+	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
+
+
+func _read_input() -> Vector2:
+	var v := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
+		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
+	if v == Vector2.ZERO: v = Input.get_vector(&"ui_left", &"ui_right", &"ui_up", &"ui_down")
+	if v == Vector2.ZERO and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		var mouse := get_viewport().get_mouse_position()
+		var hit: Variant = Plane(Vector3.UP, 0.1).intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
+		if hit != null:
+			v = Vector2(hit.x, hit.z) - mower.ground()
+			if v.length() < 0.25: return Vector2.ZERO
+			return v.normalized() * clampf(v.length() / 0.7, 0.4, 1.0)
+	return v.limit_length(1.0)
+
+
+func _process(dt: float) -> void:
+	_time += dt
+	if state == State.MOWING:
+		if not autopilot: mower.want = _read_input()
+		else: mower.steer_self(dt)
+		if mower.want != Vector2.ZERO: hud.hint_done()
+		if mower.velocity.length() > 0.15: _battery -= dt / Game.battery_seconds()
+		else: _battery -= dt * 0.15 / Game.battery_seconds()
+		mower.charge = _battery
+		_grace -= dt
+		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, 1)
+		trip.flow = maxf(trip.flow, flow)
+		_pop_timer -= dt
+		if _pending >= 5.0 and _pop_timer <= 0:
+			hud.pop_coins(_pending, camera.unproject_position(mower.position + Vector3.UP * 0.35))
+			_pending = 0
+			_pop_timer = 0.24
+			Sfx.coin(flow)
+		if mower.fresh() > 0.15: Sfx.snip(mower.fresh())
+		_track_progress()
+		if _battery <= 0: _power_down()
+	else:
+		mower.want = Vector2.ZERO
+		flow = 0.0
+	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
+	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
+	_move_camera(dt)
+
+
+# ---------------------------------------------------------------- camera
+
+## [position, look-at, fov, depth-of-field focus distance or 0]
+func _shot() -> Array:
+	var m := mower.position
+	match state:
+		State.INTRO:
+			var drift := sin(_time * 0.22) * 0.12
+			return [m + Vector3(-0.30 + drift, 0.50, 1.95), m + Vector3(-0.62, 0.47, 0.0), 40.0, 2.1]
+		State.DOCKED:
+			var sway := sin(_time * 0.3) * 0.05
+			return [m + Vector3(-0.95 + sway, 0.62, -1.75), m + Vector3(-0.50, 0.10, 0.0), 38.0, 1.95]
+		_:
+			var ahead := Vector3(mower.velocity.x, 0, mower.velocity.y) * 0.35
+			var dist := 3.9 * _zoom
+			return [m + ahead * 0.6 + Vector3(0, sin(0.68) * dist, cos(0.68) * dist), m + ahead + Vector3(0, 0.12, -0.55), 44.0 + mower.velocity.length() * 1.3, 0.0]
+
+
+func _snap_camera() -> void:
+	var s := _shot()
+	_cam_pos = s[0]
+	_cam_look = s[1]
+	camera.fov = s[2]
+	_cam_blend = 1.0
+
+
+func _move_camera(dt: float) -> void:
+	var s := _shot()
+	_cam_blend = minf(_cam_blend + dt / 2.2, 1.0)
+	var k := 1.0 - exp(-dt * lerpf(0.9, 5.5, _cam_blend * _cam_blend))
+	_cam_pos = _cam_pos.lerp(s[0], k)
+	_cam_look = _cam_look.lerp(s[1], k)
+	camera.fov = lerpf(camera.fov, s[2], k)
+	_shake = lerpf(_shake, mower.strain * 0.006 + mower.fresh() * 0.0012, dt * 6)
+	var jolt := Vector3(sin(_time * 61), cos(_time * 53), 0) * _shake
+	camera.look_at_from_position(_cam_pos + jolt, _cam_look + jolt * 0.5)
+	var close: bool = s[3] > 0
+	var focus: float = _cam_pos.distance_to(mower.position)
+	_attributes.dof_blur_far_enabled = true
+	_attributes.dof_blur_near_enabled = close
+	_attributes.dof_blur_far_distance = focus + (0.7 if close else 3.4)
+	_attributes.dof_blur_far_transition = 2.5 if close else 9.0
+	_attributes.dof_blur_near_distance = focus - 0.75
+	_attributes.dof_blur_near_transition = 0.8
+	_attributes.exposure_multiplier = lerpf(_attributes.exposure_multiplier, 0.72 if state == State.DOCKED else 1.0, k)
+	_attributes.dof_blur_amount = 0.09 if close else 0.045
+	_pollen.position = Vector3(_cam_look.x, 0, _cam_look.z)

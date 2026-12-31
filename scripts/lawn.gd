@@ -1,0 +1,338 @@
+class_name Lawn
+extends Node3D
+## Everything that grows: a field map (what grows where), a cut map (what has been
+## mown, and in which direction), the blades, and the flowers standing among them.
+
+signal flower_cut(at: Vector3, color: Color)
+
+const SIZE := 30.0        ## metres covered by the maps, centred on the origin
+const RES := 512
+const CELL := SIZE / RES
+const HALF := 12.0        ## the fence line
+const MOWABLE := HALF - 0.3  ## grass inside this counts and pays; the rest is trim
+const FIRST := int((SIZE / 2 - MOWABLE) / CELL)   ## first mowable row and column
+const MAX_HEIGHT := 0.6
+const CHUNK := 3.0
+const BLADES_PER_ROW := 92        ## per chunk edge; coverage is a jittered square grid
+const DOCK := Vector2(0.0, 9.6)
+
+## x, z, radius: things that stand on the lawn. No grass under them, nothing drives through.
+const OBSTACLES: Array[Vector3] = [
+	Vector3(6.4, -6.2, 0.62),    # jacaranda
+	Vector3(-7.6, 1.6, 1.25),    # picnic table (two circles)
+	Vector3(-6.6, 2.5, 1.10),
+	Vector3(-7.8, -7.4, 0.85),   # mossy rock
+	Vector3(8.6, 4.4, 0.78),     # stump
+	Vector3(10.7, 9.6, 0.50),    # barrel
+	Vector3(3.1, 11.0, 0.32),    # street lamp
+	Vector3(-3.4, 11.4, 0.52),   # planter
+	Vector3(-1.45, 10.5, 0.24),  # bare patch where the gnome belongs
+	Vector3(1.75, 10.6, 0.46),   # and the chest
+]
+
+const FLOWERS: Array[Dictionary] = [
+	{path = "res://assets/models/dandelion_01/dandelion_01.gltf", height = 0.36, count = 90, color = Color(1.0, 0.78, 0.1), clumps = 7},
+	{path = "res://assets/models/flower_ursinia/flower_ursinia.gltf", height = 0.40, count = 90, color = Color(1.0, 0.55, 0.08), clumps = 5},
+	{path = "res://assets/models/periwinkle_plant/periwinkle_plant.gltf", height = 0.46, count = 70, color = Color(0.55, 0.42, 1.0), clumps = 5},
+	{path = "res://assets/models/flower_empodium/flower_empodium.gltf", height = 0.40, count = 70, color = Color(1.0, 0.85, 0.2), clumps = 5},
+]
+
+var cut_data := PackedByteArray()     ## RGBA: cut, direction x, direction z, unused
+var field_data := PackedByteArray()   ## RGBA: height, toughness, tint, density
+var mowable_cells := 0
+var cut_cells := 0
+
+var _cut_image: Image
+var _cut_tex: ImageTexture
+var _dirty := false
+var _materials: Array[ShaderMaterial] = []
+var _pushers: Array[Vector4] = [Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01)]
+var _flowers: Dictionary[Vector2i, Array] = {}   ## 1 m bins of [position, multimesh, index, color]
+var _noise := FastNoiseLite.new()
+
+
+static func path_x(z: float) -> float: return 4.5 * sin((9.6 - z) * 0.22)
+
+
+static func path_distance(p: Vector2) -> float:
+	var a := (9.6 - p.y) * 0.22
+	var slope := 4.5 * 0.22 * cos(a)
+	return absf(p.x - path_x(p.y)) / sqrt(1.0 + slope * slope)
+
+
+func setup(saved_mask: PackedByteArray) -> void:
+	_noise.seed = 11
+	_noise.frequency = 0.11
+	_noise.fractal_octaves = 3
+	_build_maps(saved_mask)
+	var noise_tex := NoiseTexture2D.new()
+	noise_tex.seamless = true
+	noise_tex.generate_mipmaps = true
+	noise_tex.noise = FastNoiseLite.new()
+	(noise_tex.noise as FastNoiseLite).frequency = 0.012
+	var field_tex := ImageTexture.create_from_image(Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, field_data))
+	_build_ground(field_tex, noise_tex)
+	_build_blades(field_tex, noise_tex)
+	_build_flowers()
+
+
+func progress() -> float: return float(cut_cells) / mowable_cells
+
+
+# ---------------------------------------------------------------- maps
+
+func _build_maps(saved: PackedByteArray) -> void:
+	field_data.resize(RES * RES * 4)
+	var restore := saved.size() == RES * RES * 4
+	if restore:
+		cut_data = saved
+	else:
+		cut_data.resize(RES * RES * 4)
+	for y in RES:
+		for x in RES:
+			var p := Vector2((x + 0.5) * CELL - SIZE / 2, (y + 0.5) * CELL - SIZE / 2)
+			var i := (y * RES + x) * 4
+			var n := _noise.get_noise_2d(p.x, p.y)
+			var far := smoothstep(4.0, 17.0, p.distance_to(DOCK))
+			var tough := clampf(smoothstep(0.30, 0.85, far * 0.95 + n * 0.75), 0.0, 1.0)
+			var height := 0.40 + 0.13 * _noise.get_noise_2d(p.x * 2.3 + 60, p.y * 2.3) + 0.26 * tough
+			var density := smoothstep(0.52, 0.80, path_distance(p) + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if p.y > -13.2 and p.y < 9.7 else 1.0
+			density *= smoothstep(1.02, 1.35, ((p - DOCK) / Vector2(0.95, 1.05)).length())
+			for o in OBSTACLES:
+				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))
+			field_data[i] = int(clampf(height, 0, 1) * 255)
+			field_data[i + 1] = int(tough * 255)
+			field_data[i + 2] = int(clampf(0.5 + 0.9 * _noise.get_noise_2d(p.x * 3 - 40, p.y * 3), 0, 1) * 255)
+			field_data[i + 3] = roundi(density * 255)
+			if not restore:
+				cut_data[i + 1] = 128
+				cut_data[i + 2] = 128
+			if field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
+				mowable_cells += 1
+				if cut_data[i] >= 200: cut_cells += 1
+	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
+	_cut_tex = ImageTexture.create_from_image(_cut_image)
+
+
+func _index(p: Vector2) -> int:
+	var x := clampi(int((p.x + SIZE / 2) / CELL), 0, RES - 1)
+	var y := clampi(int((p.y + SIZE / 2) / CELL), 0, RES - 1)
+	return (y * RES + x) * 4
+
+
+func is_uncut(p: Vector2) -> bool:
+	var i := _index(p)
+	return cut_data[i] < 200 and field_data[i + 3] > 127 and absf(p.x) < MOWABLE and absf(p.y) < MOWABLE
+
+
+## Mows a disc. Returns (fresh square metres, average toughness of the fresh part).
+func cut(center: Vector2, radius: float, direction: Vector2) -> Vector2:
+	var fresh := 0
+	var tough := 0
+	var r := radius / CELL
+	var cx := (center.x + SIZE / 2) / CELL - 0.5
+	var cy := (center.y + SIZE / 2) / CELL - 0.5
+	var lo := int((SIZE / 2 - HALF + 0.05) / CELL)
+	var hi := RES - 1 - lo
+	var dx := int(direction.x * 127) + 128
+	var dy := int(direction.y * 127) + 128
+	for y in range(maxi(ceili(cy - r), lo), mini(floori(cy + r), hi) + 1):
+		for x in range(maxi(ceili(cx - r), lo), mini(floori(cx + r), hi) + 1):
+			var amount := r - Vector2(x - cx, y - cy).length()
+			if amount <= 0: continue
+			var i := (y * RES + x) * 4
+			var before := cut_data[i]
+			var after := maxi(before, int(minf(amount, 1.0) * 255))
+			if before < 200 and after >= 200 and field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
+				fresh += 1
+				tough += field_data[i + 1]
+			cut_data[i] = after
+			if amount > 1.5:
+				cut_data[i + 1] = dx
+				cut_data[i + 2] = dy
+	_dirty = true
+	cut_cells += fresh
+	_cut_flowers(center, radius)
+	return Vector2(fresh * CELL * CELL, tough / 255.0 / fresh if fresh > 0 else 0.0)
+
+
+## Bends grass away from a moving thing.
+func push(slot: int, at: Vector3, radius: float) -> void:
+	_pushers[slot] = Vector4(at.x, at.y, at.z, radius)
+
+
+func _process(_dt: float) -> void:
+	if _dirty:
+		_dirty = false
+		_cut_image.set_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
+		_cut_tex.update(_cut_image)
+	for m in _materials:
+		m.set_shader_parameter(&"pushers", _pushers)
+
+
+# ---------------------------------------------------------------- blades
+
+func _blade_mesh(segments: int) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for i in segments + 1:
+		var t := float(i) / segments
+		for s in [-1.0, 1.0]:
+			verts.append(Vector3(s * 0.005, t * 0.4, 0))
+			uvs.append(Vector2(s, t))
+		if i < segments:
+			var b := i * 2
+			idx.append_array([b, b + 1, b + 2, b + 1, b + 3, b + 2])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = verts
+	a[Mesh.ARRAY_TEX_UV] = uvs
+	a[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return mesh
+
+
+func _blade_multimesh(mesh: Mesh, side: int, rng: RandomNumberGenerator) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	var count := side * side
+	mm.instance_count = count
+	var buf := PackedFloat32Array()
+	buf.resize(count * 16)
+	for i in count:
+		# jittered grid: even coverage without visible rows
+		var px := ((i % side) + rng.randf()) / side * CHUNK - CHUNK / 2
+		var pz := ((i / side) + rng.randf()) / side * CHUNK - CHUNK / 2
+		var a := rng.randf() * TAU
+		var o := i * 16
+		buf[o] = cos(a); buf[o + 2] = sin(a); buf[o + 3] = px
+		buf[o + 5] = 1.0
+		buf[o + 8] = -sin(a); buf[o + 10] = cos(a); buf[o + 11] = pz
+		buf[o + 12] = rng.randf(); buf[o + 13] = rng.randf(); buf[o + 14] = rng.randf(); buf[o + 15] = rng.randf()
+	mm.buffer = buf
+	mm.custom_aabb = AABB(Vector3(-CHUNK / 2 - 0.4, -0.05, -CHUNK / 2 - 0.4), Vector3(CHUNK + 0.8, 0.95, CHUNK + 0.8))
+	return mm
+
+
+func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/grass.gdshader")
+	m.set_shader_parameter(&"field_tex", field_tex)
+	m.set_shader_parameter(&"cut_tex", _cut_tex)
+	m.set_shader_parameter(&"noise_tex", noise_tex)
+	m.set_shader_parameter(&"map_size", SIZE)
+	m.set_shader_parameter(&"max_height", MAX_HEIGHT)
+	for k: StringName in params:
+		m.set_shader_parameter(k, params[k])
+	_materials.append(m)
+	return m
+
+
+func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var near := _blade_material(field_tex, noise_tex, {})
+	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 2.3})
+	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.15})
+	var mesh := _blade_mesh(5)
+	var near_sets: Array[MultiMesh] = []
+	var far_sets: Array[MultiMesh] = []
+	for i in 4:
+		near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
+		far_sets.append(_blade_multimesh(_blade_mesh(3), 46, rng))
+	# a third of the blades, wider, stand in for all of them in the shadow maps
+	var caster := _blade_material(field_tex, noise_tex, {&"width_scale": 2.0})
+	var caster_set := _blade_multimesh(_blade_mesh(3), 52, rng)
+	var seed_set := _blade_multimesh(_blade_mesh(10), 16, rng)
+	var n := int(ceil(30.0 / CHUNK))
+	for gz in range(-n, n):
+		for gx in range(-n, n):
+			var at := Vector3((gx + 0.5) * CHUNK, 0, (gz + 0.5) * CHUNK)
+			var inside := absf(at.x) < HALF + 1.6 and absf(at.z) < HALF + 1.6
+			if at.z > 24 or absf(at.x) > 24: continue
+			var blades := _chunk(near_sets[rng.randi() % 4] if inside else far_sets[rng.randi() % 4], near if inside else far, at, rng)
+			if not inside: continue
+			blades.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_chunk(caster_set, caster, at, rng).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			_chunk(seed_set, seeds, at, rng)
+
+
+func _chunk(mm: MultiMesh, mat: Material, at: Vector3, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = mat
+	node.position = at
+	node.rotation.y = rng.randi() % 4 * PI / 2
+	node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	add_child(node)
+	return node
+
+
+func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/ground.gdshader")
+	m.set_shader_parameter(&"field_tex", field_tex)
+	m.set_shader_parameter(&"cut_tex", _cut_tex)
+	m.set_shader_parameter(&"noise_tex", noise_tex)
+	for k in {soil = "leafy_grass", stone = "cobblestone_floor_08"}:
+		var id: String = {soil = "leafy_grass", stone = "cobblestone_floor_08"}[k]
+		for s in {d = "diff", n = "nor", r = "arm"}:
+			var suffix: String = {d = "diff", n = "nor", r = "arm"}[s]
+			m.set_shader_parameter("%s_%s" % [k, s], load("res://assets/textures/%s/%s_%s.jpg" % [id, id, suffix]))
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(160, 160)
+	var node := MeshInstance3D.new()
+	node.mesh = plane
+	node.material_override = m
+	add_child(node)
+
+
+# ---------------------------------------------------------------- flowers
+
+func _build_flowers() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	for kind in FLOWERS:
+		var parts := Props.meshes(kind.path)
+		var lists: Array[Array] = []
+		for p in parts: lists.append([])
+		for c in kind.clumps:
+			var center := Vector2(rng.randf_range(-11, 11), rng.randf_range(-11, 10))
+			for i in kind.count / kind.clumps:
+				var at := center + Vector2.from_angle(rng.randf() * TAU) * absf(rng.randfn(0, 0.95))
+				if not is_uncut(at) or path_distance(at) < 0.75: continue
+				var part := rng.randi() % parts.size()
+				var size: Vector3 = parts[part].size
+				var s: float = kind.height * rng.randf_range(0.8, 1.15) / maxf(size.y, size.x * 0.75)
+				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s) * (parts[part].basis as Basis)
+				lists[part].append(Transform3D(b, Vector3(at.x, 0, at.y)))
+		for p in parts.size():
+			if lists[p].is_empty(): continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = parts[p].mesh
+			mm.instance_count = lists[p].size()
+			for i in lists[p].size():
+				var t: Transform3D = lists[p][i]
+				mm.set_instance_transform(i, t)
+				var bin := Vector2i(floori(t.origin.x), floori(t.origin.z))
+				if not _flowers.has(bin): _flowers[bin] = []
+				_flowers[bin].append([Vector2(t.origin.x, t.origin.z), mm, i, kind.color])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			add_child(node)
+
+
+func _cut_flowers(center: Vector2, radius: float) -> void:
+	for bx in range(floori(center.x - radius), floori(center.x + radius) + 1):
+		for bz in range(floori(center.y - radius), floori(center.y + radius) + 1):
+			var bin: Array = _flowers.get(Vector2i(bx, bz), [])
+			for i in range(bin.size() - 1, -1, -1):
+				if center.distance_to(bin[i][0]) < radius:
+					(bin[i][1] as MultiMesh).set_instance_transform(bin[i][2], Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -5, 0)))
+					flower_cut.emit(Vector3(bin[i][0].x, 0.25, bin[i][0].y), bin[i][3])
+					bin.remove_at(i)

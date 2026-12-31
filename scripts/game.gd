@@ -1,0 +1,122 @@
+extends Node
+## Economy and progress. Knows nothing about the scene; everything else reads from here.
+
+signal coins_changed(total: float)
+signal upgraded(id: StringName)
+signal treasure_found(id: StringName, reward: int)
+
+
+## cost of level n = base * growth^n
+const UPGRADES: Dictionary[StringName, Dictionary] = {
+	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 1.75, cap = 8, desc = "Cut a broader strip"},
+	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.65, cap = 8, desc = "Stay out longer"},
+	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 1.8, cap = 7, desc = "Drive faster"},
+	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, desc = "Thick grass slows you less"},
+	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 1.85, cap = 8, desc = "Every clipping pays more"},
+	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 3.0, cap = 2, desc = "Mows by itself, forever"},
+}
+
+var coins := 0.0
+var levels: Dictionary[StringName, int] = {}
+var found: Array[StringName] = []
+var runs := 0
+var persist := true
+var save_path := "user://overgrown.json"
+
+
+func _ready() -> void:
+	for id in UPGRADES:
+		levels[id] = 0
+
+
+func cut_radius() -> float: return 0.29 + 0.07 * levels[&"blades"]
+func speed() -> float: return 1.7 + 0.28 * levels[&"motor"]
+func battery_seconds() -> float: return 20.0 + 7.0 * levels[&"battery"]
+func sharpness() -> float: return 0.30 + 0.20 * levels[&"sharp"]
+func coin_multiplier() -> float: return 1.0 + 0.35 * levels[&"mulch"]
+
+
+## Speed factor when pushing through grass of the given toughness (0..1).
+func drag(toughness: float) -> float:
+	return clampf(1.0 - maxf(0.0, toughness - sharpness()) * 1.15, 0.35, 1.0)
+
+
+func cost(id: StringName) -> int:
+	var u := UPGRADES[id]
+	return roundi(u.base * pow(u.growth, levels[id]))
+
+
+func maxed(id: StringName) -> bool: return levels[id] >= UPGRADES[id].cap
+func can_buy(id: StringName) -> bool: return not maxed(id) and floorf(coins) >= cost(id)
+
+
+func effect_text(id: StringName) -> String:
+	var now := _stat(id)
+	if maxed(id): return now
+	levels[id] += 1
+	var next := _stat(id)
+	levels[id] -= 1
+	return "%s  →  %s" % [now, next]
+
+
+func _stat(id: StringName) -> String:
+	match id:
+		&"blades": return "%d cm" % roundi(cut_radius() * 200)
+		&"battery": return "%d s" % roundi(battery_seconds())
+		&"motor": return "%.1f m/s" % speed()
+		&"sharp": return "%d%%" % roundi(minf(sharpness(), 1.0) * 100)
+		&"mulch": return "×%.2f" % coin_multiplier()
+		_: return "%d" % levels[id]
+
+
+func add_coins(amount: float) -> void:
+	coins += amount
+	coins_changed.emit(coins)
+
+
+func buy(id: StringName) -> bool:
+	if not can_buy(id): return false
+	coins -= cost(id)
+	levels[id] += 1
+	coins_changed.emit(coins)
+	upgraded.emit(id)
+	return true
+
+
+func find_treasure(id: StringName, reward: int) -> void:
+	if id in found: return
+	found.append(id)
+	add_coins(reward)
+	treasure_found.emit(id, reward)
+
+
+func save_game(lawn_mask: PackedByteArray) -> void:
+	if not persist: return
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({
+		coins = coins, levels = levels, found = found, runs = runs,
+		mask = Marshalls.raw_to_base64(lawn_mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = lawn_mask.size()}))
+
+
+## Returns the saved lawn mask, or an empty array for a new game.
+func load_game() -> PackedByteArray:
+	if not persist or not FileAccess.file_exists(save_path): return PackedByteArray()
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs", "mask", "mask_size"]):
+		return PackedByteArray()
+	coins = data.coins
+	runs = int(data.runs)
+	for id in UPGRADES:
+		levels[id] = clampi(int(data.levels.get(id, 0)), 0, UPGRADES[id].cap)
+	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
+	return Marshalls.base64_to_raw(data.mask).decompress(int(data.mask_size), FileAccess.COMPRESSION_ZSTD)
+
+
+func reset() -> void:
+	coins = 0
+	runs = 0
+	found.clear()
+	for id in UPGRADES:
+		levels[id] = 0
+	if persist and FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
