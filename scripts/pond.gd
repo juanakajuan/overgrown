@@ -45,6 +45,7 @@ const STEPPING_STONES := Rect2(-11.6, -3.4, 2.2, 4.2)  # west stepping stones
 
 var reeds: Dictionary[Vector2, Node3D] = {}
 var _reed_work: Dictionary[Vector2, float] = {}
+var _cleared_reeds := 0
 var _lawn: Lawn
 var _time := 0.0
 var _pads: MultiMesh
@@ -325,6 +326,12 @@ func _build_reeds(lawn: Lawn) -> void:
 		var d := water_sdf(p)
 		if d < 0.22 or d > 1.25 or on_crossing(p): continue
 		if p.distance_to(DOCK) < 2.8: continue
+		var near_crossing := false
+		for r: Rect2 in [BRIDGES[0], BRIDGES[1], STEPPING_STONES]:
+			if r.grow(1.1).has_point(p):
+				near_crossing = true
+				break
+		if near_crossing: continue
 		var ok := true
 		for s in spots:
 			if s.distance_to(p) < 1.9:
@@ -389,13 +396,28 @@ func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
 		if cutter:
 			return at
 		if mower.active and mower.want.dot(away) < -0.05:
-			_reed_work[center] += dt / REED_CLEAR_SECONDS
-			clump.scale.y = 1.0 - 0.55 * minf(_reed_work[center], 1.0)
-			if _reed_work[center] >= 1.0:
-				_reed_work.erase(center)
+			var work: float = _reed_work.get(center, 0.0) + dt / REED_CLEAR_SECONDS
+			_reed_work[center] = work
+			clump.scale.y = 1.0 - 0.55 * minf(work, 1.0)
+			if work >= 1.0:
+				_clear_reed(center)
+				mower.lawn.cut(center, 0.3, mower.forward())
+				_cleared_reeds += 1
 				return at
 		return center + away.normalized() * REED_CONTACT
 	return at
+
+
+func _clear_reed(p: Vector2) -> void:
+	if not reeds.has(p): return
+	var clump := reeds[p]
+	reeds.erase(p)
+	_reed_work.erase(p)
+	var t := create_tween()
+	t.tween_property(clump, "position:y", 0.55, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(clump, "scale", Vector3.ZERO, 0.22)
+	t.tween_callback(Effects.burst.bind(self, clump.position + Vector3.UP * 0.45, Color("b9c97a"), false))
+	t.tween_callback(clump.queue_free)
 
 
 func hint(mower: Mower) -> String:
@@ -409,18 +431,12 @@ func hint(mower: Mower) -> String:
 
 
 func harvest(lawn: Lawn) -> int:
-	var count := 0
+	var count := _cleared_reeds
+	_cleared_reeds = 0
 	for p: Vector2 in reeds.keys():
 		if lawn.is_uncut(p): continue
-		var clump := reeds[p]
-		reeds.erase(p)
-		_reed_work.erase(p)
+		_clear_reed(p)
 		count += 1
-		var t := create_tween()
-		t.tween_property(clump, "position:y", 0.55, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		t.parallel().tween_property(clump, "scale", Vector3.ZERO, 0.22)
-		t.tween_callback(Effects.burst.bind(self, clump.position + Vector3.UP * 0.45, Color("b9c97a"), false))
-		t.tween_callback(clump.queue_free)
 	return count
 
 

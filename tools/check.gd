@@ -277,13 +277,21 @@ func _pond() -> void:
 	expect("mower rides on top of the bridge deck", main.mower.position.y > 0.12)
 	var rail_clamped: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.5, -1.0), 1.0 / 60)
 	expect("bridge rails keep mower on bridge instead of falling into water", Pond.on_crossing(rail_clamped) and absf(rail_clamped.x) <= 1.25 - Pond.CROSSING_MARGIN + 0.001 and is_equal_approx(rail_clamped.y, -1.0))
-	# Tall reeds resist starter mower and pay bonus coins + flow with Reed Cutter.
-	var reed_pos: Vector2 = main.garden.pond.reeds.keys()[0]
+	# Driving north all the way across the central bridge exits cleanly onto the north bank.
+	main.mower.place(Vector2(0.0, 3.8), 0)
+	main.mower.want = Vector2.UP
+	for i in 480: main.mower._physics_process(1.0 / 60)
+	expect("driving across central bridge reaches north bank (y=%.2f)" % main.mower.ground().y, main.mower.ground().y < -6.2)
+	# Tall reeds resist starter mower, clear cleanly on push without teleporting, and pay with Reed Cutter.
+	var push_reed: Vector2 = main.garden.pond.reeds.keys()[0]
+	var reed_pos: Vector2 = main.garden.pond.reeds.keys()[1]
 	var slow_before := Game.shallow_speed()
-	main.mower.place(reed_pos + Vector2.DOWN * 0.56, 0)
+	main.mower.place(push_reed + Vector2.DOWN * 0.56, 0)
 	main.mower.want = Vector2.UP
 	main.mower._physics_process(1.0 / 60)
-	expect("tall reeds resist without Reed Cutter", main.garden.pond.reeds.has(reed_pos) and slow_before < 0.7)
+	expect("tall reeds resist without Reed Cutter", main.garden.pond.reeds.has(push_reed) and slow_before < 0.7)
+	for i in 50: main.mower._physics_process(1.0 / 60)
+	expect("pushing through tall reeds clears them without teleporting to bridge", not main.garden.pond.reeds.has(push_reed) and main.mower.ground().distance_to(push_reed) < 1.5)
 	Game.add_coins(5000)
 	main._buy(&"reed_cutter")
 	expect("Reed Cutter improves marsh speed", Game.shallow_speed() > slow_before and Game.levels[&"reed_cutter"] == 1)
