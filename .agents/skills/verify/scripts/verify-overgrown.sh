@@ -16,6 +16,7 @@ Usage:
   verify-overgrown.sh check [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh preview-check [--mode standalone|inplace] [--render] [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh preview-shot --out FILE [--run-id ID] [--evidence-dir DIR] [-- <preview-flags...>]
+  verify-overgrown.sh preview-batch --shots-file FILE [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh demo [--render] [--run-id ID] [--evidence-dir DIR] [-- <demo-flags...>]
   verify-overgrown.sh campaign [--strategy cheap|solo|crew] [--seed N] [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh cleanup --run-id ID
@@ -155,6 +156,7 @@ main() {
 	local mode="standalone"
 	local render=0
 	local out_file=""
+	local shots_file=""
 	local strategy="cheap"
 	local seed="1"
 	local extra_args=()
@@ -166,6 +168,7 @@ main() {
 			--mode) mode="$2"; shift 2 ;;
 			--render) render=1; shift ;;
 			--out) out_file="$2"; shift 2 ;;
+			--shots-file) shots_file="$2"; shift 2 ;;
 			--strategy) strategy="$2"; shift 2 ;;
 			--seed) seed="$2"; shift 2 ;;
 			--) shift; extra_args=("$@"); break ;;
@@ -217,6 +220,16 @@ main() {
 				gamescope --backend headless -W 1600 -H 900 -w 1600 -h 900 -- \
 				godot --display-driver x11 --audio-driver Dummy --fixed-fps 30 --path . -- \
 				--preview "${extra_args[@]}" "--screenshot=$out_file" || exit_code=$?
+			;;
+		preview-batch)
+			if [ -z "$shots_file" ] || [ ! -f "$shots_file" ]; then
+				echo "preview-batch requires --shots-file FILE" >&2
+				exit 2
+			fi
+			run_tracked "$log_file" \
+				gamescope --backend headless -W 1600 -H 900 -w 1600 -h 900 -- \
+				godot --display-driver x11 --audio-driver Dummy --fixed-fps 30 --path . -- \
+				--preview "--shots-file=$shots_file" || exit_code=$?
 			;;
 		demo)
 			if [ "$render" -eq 1 ]; then
