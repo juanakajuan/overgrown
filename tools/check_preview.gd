@@ -33,7 +33,8 @@ func _run_standalone() -> void:
 	var settings := _digest(Settings.config_path)
 	var main := get_parent()
 	var menu: CanvasLayer = main.preview
-	await get_tree().create_timer(2.5).timeout
+	await get_tree().process_frame
+	main.hud._fade.modulate.a = 0.0
 	assert(not Game.persist and not Settings.persist and get_tree().paused)
 	menu.progress.value = 55
 	menu.upgrades[&"blades"].value = 4
@@ -43,10 +44,10 @@ func _run_standalone() -> void:
 	menu._apply()
 	var origin: Vector3 = main.camera.position
 	_press_key(KEY_E, true)
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(0.25).timeout
 	_press_key(KEY_E, false)
 	assert(main._battery == 1 and main.camera.position.y > origin.y and main.mower.ground() == main.lawn.dock)
-	await get_tree().create_timer(2.0).timeout
+	await get_tree().process_frame
 	await _snap("front")
 	_press_key(KEY_F3, true)
 	await get_tree().process_frame
@@ -55,12 +56,12 @@ func _run_standalone() -> void:
 	menu.progress.value = 100
 	for slider in menu.upgrades.values(): slider.value = slider.max_value
 	menu.fly.button_pressed = false
-	await get_tree().create_timer(0.25).timeout
+	await get_tree().process_frame
 	await _snap("menu")
 	menu._apply()
 	assert(Game.orchard and main._won and main.lawn.progress() == 1 and main.buddies.size() == 2)
 	assert(main.buddies[0].speed_scale == Game.buddy_scale(&"buddy_motor"))
-	await get_tree().create_timer(4.5).timeout
+	await get_tree().create_timer(0.3).timeout
 	await _snap("orchard")
 	_press_key(KEY_F3, true)
 	await get_tree().process_frame
@@ -69,7 +70,7 @@ func _run_standalone() -> void:
 	menu.upgrades[&"reed_cutter"].value = 3
 	menu._apply()
 	assert(Game.is_pond() and main._won and main.lawn.progress() == 1 and Game.levels[&"reed_cutter"] == 3 and main.garden.pond._lotus.visible_instance_count > 0)
-	await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(0.2).timeout
 	await _snap("pond")
 	await main._power_down()
 	assert(main.state == main.State.DOCKED)
@@ -93,10 +94,10 @@ func _run_inplace() -> void:
 	var save := _digest(Game.save_path)
 	var settings := _digest(Settings.config_path)
 	var main := get_parent()
-	await get_tree().create_timer(0.8).timeout
+	await get_tree().process_frame
 	main.launch()
 	_press_key(KEY_W, true)
-	await get_tree().create_timer(1.5).timeout
+	await get_tree().create_timer(0.8).timeout
 	_press_key(KEY_W, false)
 	await get_tree().process_frame
 	_press_key(KEY_F3, true)

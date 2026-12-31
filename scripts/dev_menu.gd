@@ -225,14 +225,18 @@ func _on_fly_toggled(on: bool) -> void:
 		main._move_camera(0.0)
 
 
-func _start_from_args() -> void:
-	var args := OS.get_cmdline_user_args()
-	if "--check-preview" in args: return
+func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var configured := false
 	var screenshot := ""
 	var open_menu := false
+	var wait_sec := 0.0
 	var cam_override: Array[float] = []
 	_syncing = true
+	lawn_choice.selected = 0
+	progress.value = 0
+	for slider in upgrades.values(): slider.value = 0
+	fly.button_pressed = false
+	battery.button_pressed = false
 	if "--max-upgrades" in args:
 		for slider in upgrades.values(): slider.value = slider.max_value
 	for arg in args:
@@ -253,6 +257,8 @@ func _start_from_args() -> void:
 				battery.button_pressed = true
 			"--menu" when arg == option:
 				open_menu = true
+			"--wait" when value.is_valid_float() and float(value) >= 0.0:
+				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
 				cam_override.clear()
 				for part in value.split(","): cam_override.append(float(part))
@@ -264,28 +270,70 @@ func _start_from_args() -> void:
 				if option == "--buddies": id = &"buddy"
 				if not option.begins_with("--") or not upgrades.has(id) or not value.is_valid_int() or int(value) < 0 or int(value) > upgrades[id].max_value:
 					printerr("Invalid preview option: ", arg, ". See Developer preview in README.md.")
-					get_tree().quit(2)
-					return
+					return {ok = false}
 				upgrades[id].value = int(value)
 	_syncing = false
-	if not configured: return
+	if not configured: return {ok = true, configured = false}
 	_apply_configured()
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
+	main.hud._fade.modulate.a = 0.0
 	if open_menu:
-		main.hud._fade.modulate.a = 0.0
 		_toggle(true)
 	print("PREVIEW lawn=", Game.lawn_id, " progress=", roundi(main.lawn.progress() * 100),
 		" free_camera=", flying, " unlimited_battery=", unlimited, " levels=", Game.levels)
-	if screenshot.is_empty(): return
-	if open_menu:
-		await get_tree().process_frame
-		await get_tree().process_frame
+	return {ok = true, configured = true, screenshot = screenshot, open_menu = open_menu, wait_sec = wait_sec}
+
+
+func _capture_png(path: String, open_menu: bool, wait_sec: float) -> Error:
+	if wait_sec > 0.0:
+		await get_tree().create_timer(wait_sec).timeout
 	else:
-		await get_tree().create_timer(4.5).timeout
+		var frames := 2 if open_menu else 3
+		for _i in frames:
+			await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	var error := get_viewport().get_texture().get_image().save_png(screenshot)
+	var error := get_viewport().get_texture().get_image().save_png(path)
 	if error != OK: printerr("Preview capture failed: ", error_string(error))
+	return error
+
+
+func _start_from_args() -> void:
+	var raw_args := OS.get_cmdline_user_args()
+	if "--check-preview" in raw_args: return
+	var shots_file := ""
+	for arg in raw_args:
+		if arg.begins_with("--shots-file="):
+			shots_file = arg.trim_prefix("--shots-file=")
+	if not shots_file.is_empty():
+		if DisplayServer.get_name() == "headless" or not FileAccess.file_exists(shots_file):
+			printerr("Batch shots require a display server and readable --shots-file: ", shots_file)
+			get_tree().quit(2)
+			return
+		var file := FileAccess.open(shots_file, FileAccess.READ)
+		var failed := false
+		while not file.eof_reached():
+			var line := file.get_line().strip_edges()
+			if line.is_empty() or line.begins_with("#"): continue
+			var tokens := line.split(" ", false)
+			var spec: Array[String] = ["--screenshot=" + tokens[0]]
+			for i in range(1, tokens.size()): spec.append(tokens[i])
+			var res := _parse_and_apply(spec)
+			if not res.ok:
+				get_tree().quit(2)
+				return
+			var err := await _capture_png(res.screenshot, res.open_menu, res.wait_sec)
+			if err != OK: failed = true
+		get_tree().quit(1 if failed else 0)
+		return
+	var args: Array[String] = []
+	for a in raw_args: args.append(a)
+	var res := _parse_and_apply(args)
+	if not res.ok:
+		get_tree().quit(2)
+		return
+	if not res.configured or (res.screenshot as String).is_empty(): return
+	var error := await _capture_png(res.screenshot, res.open_menu, res.wait_sec)
 	get_tree().quit(0 if error == OK else 1)
 
 
