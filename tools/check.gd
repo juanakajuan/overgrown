@@ -7,6 +7,7 @@ var failed := 0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	main = get_parent()
 	_run()
 
@@ -37,6 +38,9 @@ func wait(s: float) -> void: await get_tree().create_timer(s).timeout
 
 
 func _run() -> void:
+	expect("vsync defaults to off", Settings.get_value(&"vsync") == false)
+	expect("master volume defaults to 50%", Settings.get_value(&"master_volume") == 50 and is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)))
+	expect("camera shake defaults to 100%", Settings.get_value(&"camera_shake") == 100)
 	await wait(1.0)
 	key(KEY_SPACE, true); key(KEY_SPACE, false)
 	await wait(0.1)
@@ -80,5 +84,27 @@ func _run() -> void:
 		for x in range(-120, 121, 4): main.lawn.cut(Vector2(x, z) * 0.1, 0.5, Vector2.UP)
 	await wait(0.3)
 	expect("a fully mown lawn is exactly 100%% (%.4f) and wins" % main.lawn.progress(), main.lawn.progress() == 1.0 and main._won)
+	main.mower.velocity = Vector2(2.0, -1.5)
+	var shot_full: Array = main._shot(false)
+	Settings.set_value(&"camera_shake", 0)
+	var shot_calm: Array = main._shot(false)
+	expect("camera shake 0% removes look-ahead and speed FOV delta", is_equal_approx(float(shot_calm[2]), 44.0) and float(shot_full[2]) > 44.0 and shot_calm[1].distance_to(main.mower.position + Vector3(0, 0.12, -0.55)) < 0.001)
+	Settings.set_value(&"master_volume", 35)
+	Settings.set_value(&"vsync", true)
+	Settings.load_settings()
+	expect("settings persist and reload cleanly", Settings.get_value(&"camera_shake") == 0 and Settings.get_value(&"master_volume") == 35 and Settings.get_value(&"vsync") == true)
+	Settings.reset_defaults()
+	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+	await wait(0.1)
+	expect("Esc opens settings and pauses the tree", main.hud.is_settings_open() and get_tree().paused)
+	var vp := get_viewport().get_visible_rect().size
+	var menu: Control = main.hud._settings_menu
+	var card: Control = menu.get_child(1)
+	var cr := card.get_global_rect()
+	expect("settings menu fills viewport and centers card", menu.size.is_equal_approx(vp) and cr.position.x > 0 and cr.position.y > 0 and cr.end.x < vp.x and cr.end.y < vp.y)
+	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+	await wait(0.1)
+	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
 	DirAccess.remove_absolute(Game.save_path)
+	DirAccess.remove_absolute(Settings.config_path)
 	get_tree().quit(mini(failed, 1))

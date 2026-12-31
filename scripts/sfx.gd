@@ -12,26 +12,31 @@ var _last_cut := 0.0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	for i in 14:
 		var p := AudioStreamPlayer.new()
+		p.bus = &"SFX"
 		add_child(p)
 		_pool.append(p)
-	_motor = _loop("motor_loop", -60)
-	_loop("ambience", -13)
-	var bus := AudioServer.bus_count
-	AudioServer.add_bus(bus)
-	AudioServer.set_bus_name(bus, "Music")
+	_motor = _loop("motor_loop", -60, &"SFX")
+	_loop("ambience", -13, &"Ambience")
+	var bus := AudioServer.get_bus_index("Music")
+	if bus == -1:
+		bus = AudioServer.bus_count
+		AudioServer.add_bus(bus)
+		AudioServer.set_bus_name(bus, "Music")
 	_music_filter = AudioEffectLowPassFilter.new()
 	_music_filter.cutoff_hz = 20000
 	AudioServer.add_bus_effect(bus, _music_filter)
 
 
-func _loop(file: String, db: float) -> AudioStreamPlayer:
+func _loop(file: String, db: float, bus := &"Master") -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	var s: AudioStreamOggVorbis = load(DIR + file + ".ogg")
 	s.loop = true
 	p.stream = s
 	p.volume_db = db
+	p.bus = bus
 	add_child(p)
 	p.play()
 	return p
@@ -67,8 +72,7 @@ func motor(throttle: float, load_: float) -> void:
 
 func start_music() -> void:
 	if _music: return
-	_music = _loop("music", -40)
-	_music.bus = &"Music"
+	_music = _loop("music", -40, &"Music")
 	create_tween().tween_property(_music, "volume_db", -15.0, 2.5)
 
 

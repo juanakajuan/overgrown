@@ -19,6 +19,7 @@ const TREASURES: Array[Dictionary] = [
 
 var environment: Environment
 var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
+var _sun: DirectionalLight3D
 var _lamp: OmniLight3D
 var _blossom: ShaderMaterial
 var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
@@ -29,6 +30,7 @@ func setup() -> void:
 	_build_fence()
 	_build_trees()
 	_build_props()
+	Settings.changed.connect(_on_setting_changed)
 	for t in TREASURES:
 		var node := Props.spawn(t.model, self, Vector3.ZERO, t.yaw, t.size)
 		if t.id in Game.found:
@@ -77,21 +79,21 @@ func _celebrate(entry: Dictionary) -> void:
 
 
 func _build_light() -> void:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(SUN_PITCH, SUN_YAW, 0)
-	sun.light_color = Color(1.0, 0.76, 0.47)
-	sun.light_energy = 2.7
-	sun.light_angular_distance = 0.6
-	sun.light_volumetric_fog_energy = 1.4
-	sun.shadow_enabled = true
-	sun.shadow_bias = 0.02
-	sun.shadow_normal_bias = 0.6
-	sun.shadow_blur = 1.2
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 24
-	sun.directional_shadow_split_1 = 0.30
-	sun.directional_shadow_blend_splits = false
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation_degrees = Vector3(SUN_PITCH, SUN_YAW, 0)
+	_sun.light_color = Color(1.0, 0.76, 0.47)
+	_sun.light_energy = 2.7
+	_sun.light_angular_distance = 0.6
+	_sun.light_volumetric_fog_energy = 1.4
+	_sun.shadow_enabled = bool(Settings.get_value(&"shadows"))
+	_sun.shadow_bias = 0.02
+	_sun.shadow_normal_bias = 0.6
+	_sun.shadow_blur = 1.2
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = 24
+	_sun.directional_shadow_split_1 = 0.30
+	_sun.directional_shadow_blend_splits = false
+	add_child(_sun)
 
 	var e := Environment.new()
 	environment = e
@@ -304,3 +306,8 @@ func _build_props() -> void:
 
 func dock_glow(on: bool) -> void:
 	create_tween().tween_property(_lamp, "light_energy", 0.45 if on else 0.2, 0.8)
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == &"shadows" and _sun:
+		_sun.shadow_enabled = bool(value)
