@@ -6,6 +6,8 @@ signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
 
 
+const GOAL := 0.97
+
 ## cost of level n = base * growth^n
 const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 1.75, cap = 8, desc = "Cut a broader strip"},
@@ -16,6 +18,8 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 3.0, cap = 2, desc = "Mows by itself, forever"},
 }
 
+var orchard := false
+var masks := {"front": PackedByteArray(), "orchard": PackedByteArray()}
 var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
 var found: Array[StringName] = []
@@ -90,31 +94,50 @@ func find_treasure(id: StringName, reward: int) -> void:
 	treasure_found.emit(id, reward)
 
 
+func current_mask() -> PackedByteArray:
+	return masks["orchard" if orchard else "front"]
+
+
 func save_game(lawn_mask: PackedByteArray) -> void:
+	masks["orchard" if orchard else "front"] = lawn_mask
 	if not persist: return
+	var lawns := {}
+	for id: String in masks:
+		var mask: PackedByteArray = masks[id]
+		if not mask.is_empty():
+			lawns[id] = {mask = Marshalls.raw_to_base64(mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = mask.size()}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
-		mask = Marshalls.raw_to_base64(lawn_mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = lawn_mask.size()}))
+		orchard = orchard, lawns = lawns}))
 
 
-## Returns the saved lawn mask, or an empty array for a new game.
 func load_game() -> PackedByteArray:
 	if not persist or not FileAccess.file_exists(save_path): return PackedByteArray()
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs", "mask", "mask_size"]):
+	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
 		return PackedByteArray()
+	# Original saves stored the front lawn directly on the root object.
+	var lawns: Dictionary = data.get("lawns", {"front": data})
+	for id: String in masks:
+		var entry: Dictionary = lawns.get(id, {})
+		masks[id] = PackedByteArray()
+		if entry.has_all(["mask", "mask_size"]) and int(entry.mask_size) == Lawn.RES * Lawn.RES * 4:
+			masks[id] = Marshalls.base64_to_raw(entry.mask).decompress(int(entry.mask_size), FileAccess.COMPRESSION_ZSTD)
+	orchard = data.get("orchard", false)
 	coins = data.coins
 	runs = int(data.runs)
 	for id in UPGRADES:
 		levels[id] = clampi(int(data.levels.get(id, 0)), 0, UPGRADES[id].cap)
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
-	return Marshalls.base64_to_raw(data.mask).decompress(int(data.mask_size), FileAccess.COMPRESSION_ZSTD)
+	return current_mask()
 
 
 func reset() -> void:
 	coins = 0
 	runs = 0
+	orchard = false
+	for id: String in masks: masks[id] = PackedByteArray()
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0

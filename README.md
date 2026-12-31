@@ -17,11 +17,15 @@ An incremental game about cutting grass. You are a small robot mower in a garden
 | Space | Leave the dock |
 | F11 / Esc | Toggle fullscreen / settings |
 
-Progress saves at the dock. Add `-- --fresh` to start clean without touching the save.
+At 97% on the front lawn, follow the stone path through the fence to the Orchard. To return, follow the path back past the Orchard dock and through the entrance. You can also switch lawns at the dock. Coins and upgrades travel with you. Each lawn keeps its own cuts and finds.
+
+Mow fallen apples for extra coins and flow. Clear 97% of the Orchard for a golden apple at the dock and 1,500 coins.
+
+Progress saves at the dock, when you finish a lawn and when you switch lawns. Add `-- --fresh` to start clean without touching the save.
 
 ## Tools
 
-- `godot --headless --audio-driver Dummy --path . -- --check` plays the first trip with real input events and checks it.
+- `godot --headless --audio-driver Dummy --path . -- --check` checks the first trip, legacy saves and travel between lawns.
 - `godot --path . -- --demo --out=/abs/dir` plays unattended, takes screenshots and prints pacing.
 - `tools/build_mower.py`, `tools/build_fence.py` and `tools/build_tree.py` rebuild the Blender models.
 

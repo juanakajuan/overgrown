@@ -98,6 +98,7 @@ func _tint_body() -> void:
 func place(at: Vector2, heading: float) -> void:
 	position = Vector3(at.x, 0, at.y)
 	_heading = heading
+	_target = Vector2.INF
 	rotation.y = heading
 	velocity = Vector2.ZERO
 	_last_vel = Vector2.ZERO
@@ -121,7 +122,7 @@ func _physics_process(dt: float) -> void:
 		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain)
 	velocity = velocity.lerp(forward() * goal_speed, 1.0 - exp(-dt * (6.5 if throttle > 0.05 else 4.5)))
 	var at := ground() + velocity * dt
-	for o in Lawn.OBSTACLES:
+	for o in lawn.obstacles:
 		var away := at - Vector2(o.x, o.y)
 		var gap := o.z * 0.86 + BODY_RADIUS * 0.8
 		if away.length() < gap: at = Vector2(o.x, o.y) + away.normalized() * gap

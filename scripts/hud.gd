@@ -2,6 +2,7 @@ class_name Hud
 extends CanvasLayer
 ## All screen furniture. Warm paper, dark ink, one coral accent, same as the mower.
 
+signal travel_pressed
 signal launch_pressed
 signal buy_pressed(id: StringName)
 signal reset_pressed
@@ -23,6 +24,7 @@ var _strong := FontVariation.new()
 var _root: Control
 var _play: Control
 var _intro: Control
+var _travel := Button.new()
 var _shop: Control
 var _fade: ColorRect
 var _coin_label: Label
@@ -473,6 +475,13 @@ func _build_shop() -> void:
 	go.focus_mode = Control.FOCUS_NONE
 	go.pressed.connect(launch_pressed.emit)
 	col.add_child(go)
+	_travel.focus_mode = Control.FOCUS_NONE
+	_travel.add_theme_font_override("font", _display)
+	_travel.add_theme_font_size_override("font_size", 28)
+	for style in ["normal", "hover", "pressed"]:
+		_travel.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 24, Vector2(24, 12)))
+	_travel.pressed.connect(travel_pressed.emit)
+	_pin(_travel, _shop, Vector2(0, 1), Vector2(48, -154), Vector2(320, 66))
 	var again := Button.new()
 	again.text = "Start over"
 	again.flat = true
@@ -625,6 +634,8 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
 	_shop.visible = true
+	_travel.visible = Game.orchard or progress >= Game.GOAL
+	_travel.text = "Visit the front lawn" if Game.orchard else "Visit the Orchard"
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
 	refresh_shop()
 
@@ -655,12 +666,16 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_battery_bar.color = CORAL if low else PAPER
 	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
 	_progress_bar.value = progress
+	var title := "Orchard" if Game.orchard else "Front lawn"
 	if progress >= 1.0:
-		_progress_label.text = "Front lawn  100%"
+		_progress_label.text = title + "  100%"
 	elif progress >= 0.95:
-		_progress_label.text = "Front lawn  %.1f%%" % (floorf(progress * 1000.0) / 10.0)
+		_progress_label.text = title + "  %.1f%%" % (floorf(progress * 1000.0) / 10.0)
 	else:
-		_progress_label.text = "Front lawn  %d%%" % floori(progress * 100)
-	_found_label.text = "Lost things  %d / %d" % [Game.found.size(), Garden.TREASURES.size()]
+		_progress_label.text = title + "  %d%%" % floori(progress * 100)
+	var count := 0
+	for t in Garden.treasures():
+		if t.id in Game.found: count += 1
+	_found_label.text = "Lost things  %d / %d" % [count, Garden.treasures().size()]
 	_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	(_intro.get_node("Go") as Label).modulate.a = 0.65 + 0.35 * sin(_time * 2.6)

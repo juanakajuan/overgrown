@@ -17,6 +17,8 @@ const TREASURES: Array[Dictionary] = [
 	{id = &"chest", model = "treasure_chest", name = "An Actual Treasure Chest", line = "In a garden this size? Sure.", reward = 750, spot = Vector2(1.0, -9.6), shelf = Vector3(1.75, 0.0, 10.6), yaw = 200.0, size = 0.72},
 ]
 
+var orchard: Orchard
+var gate: MeshInstance3D
 var environment: Environment
 var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
 var _sun: DirectionalLight3D
@@ -25,13 +27,17 @@ var _blossom: ShaderMaterial
 var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
 
 
-func setup() -> void:
+static func treasures() -> Array[Dictionary]:
+	return Orchard.FINDS if Game.orchard else TREASURES
+
+
+func setup(lawn: Lawn) -> void:
 	_build_light()
 	_build_fence()
-	_build_trees()
-	_build_props()
+	_build_trees(lawn)
+	_build_props(lawn.dock)
 	Settings.changed.connect(_on_setting_changed)
-	for t in TREASURES:
+	for t in treasures():
 		var node := Props.spawn(t.model, self, Vector3.ZERO, t.yaw, t.size)
 		if t.id in Game.found:
 			node.position = t.shelf
@@ -162,9 +168,16 @@ func _build_fence() -> void:
 	var edge := Lawn.HALF + 0.25
 	for i in 12:
 		var a := -Lawn.HALF + i * 2.0 + 1.0
-		var gate := absf(a - Lawn.path_x(-edge)) < 1.2     # leave a gap where the path leaves
-		if not gate: spots.append(Transform3D(Basis.IDENTITY, Vector3(a, 0, -edge)))
-		spots.append(Transform3D(Basis(Vector3.UP, PI), Vector3(a, 0, edge)))
+		if Game.orchard or not Lawn.at_gate(a):
+			spots.append(Transform3D(Basis.IDENTITY, Vector3(a, 0, -edge)))
+		else:
+			gate = MeshInstance3D.new()
+			gate.mesh = mesh
+			gate.material_override = mat
+			gate.position = Vector3(a, 0, -edge)
+			add_child(gate)
+		if not Game.orchard or not Lawn.at_gate(a):
+			spots.append(Transform3D(Basis(Vector3.UP, PI), Vector3(a, 0, edge)))
 		spots.append(Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-edge, 0, a)))
 		spots.append(Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(edge, 0, a)))
 	var mm := MultiMesh.new()
@@ -206,7 +219,7 @@ func _thin_mesh(src: Mesh, stride: int) -> ArrayMesh:
 
 
 ## Swap the leaf material for lilac blossom.
-func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> void:
+func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> Node3D:
 	var node := Props.place(TREE, self, at, yaw, size)
 	for m: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 		m.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -230,13 +243,24 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> void:
 			m.set_surface_override_material(i, _blossom)
 		if not shadows and not is_leaves:
 			m.mesh = _thin_mesh(m.mesh, 3)
+	return node
 
 
-func _build_trees() -> void:
-	_tree(Vector3(6.4, 0, -6.2), 20, 0.42, true)
-	var petals := Effects.falling_petals()
-	petals.position = Vector3(6.4, 3.4, -6.2)
-	add_child(petals)
+func _build_trees(lawn: Lawn) -> void:
+	if Game.orchard:
+		orchard = Orchard.new()
+		add_child(orchard)
+		for p in Lawn.FRUIT_TREES:
+			var tree := _tree(Vector3(p.x, 0, p.y), p.x * 42 + p.y, 0.2, true)
+			tree.scale.y = 0.29
+			orchard.plant(tree, lawn)
+		_blossom.set_shader_parameter(&"shade", Color("365521"))
+		_blossom.set_shader_parameter(&"petal", Color("a6bd39"))
+	else:
+		_tree(Vector3(6.4, 0, -6.2), 20, 0.42, true)
+		var petals := Effects.falling_petals()
+		petals.position = Vector3(6.4, 3.4, -6.2)
+		add_child(petals)
 	for t: Array in [[-15.5, -10.5, 140, 0.55], [-7.5, -19, 80, 0.62], [3.5, -21, 200, 0.55], [14.5, -17, 300, 0.66], [17.5, -4, 45, 0.50], [-18.5, 2.5, 250, 0.52], [-9.0, 23.0, 120, 0.6], [6.5, 24.5, 10, 0.66], [19.0, 14.0, 170, 0.6], [-19.0, 15.0, 60, 0.62]]:
 		_tree(Vector3(t[0], 0, t[1]), t[2], t[3], false)
 	var rng := RandomNumberGenerator.new()
@@ -258,7 +282,7 @@ func _build_trees() -> void:
 		var a := rng.randf_range(-14.5, 13.0)
 		var out := Lawn.HALF + rng.randf_range(1.1, 2.6)
 		var at := Vector3(a, 0, -out) if side == 0 else Vector3(-out if side == 1 else out, 0, a)
-		if side == 0 and absf(a - Lawn.path_x(-out)) < 1.5: continue
+		if side == 0 and not Game.orchard and absf(a - Lawn.path_x(-out)) < 1.5: continue
 		var part := rng.randi() % shrub_parts.size()
 		var p := shrub_parts[part]
 		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.5)) * (p.basis as Basis)
@@ -279,7 +303,7 @@ func _build_trees() -> void:
 			add_child(node)
 
 
-func _build_props() -> void:
+func _front_props() -> void:
 	Props.spawn("wooden_picnic_table", self, Vector3(-7.05, 0, 2.1), 32)
 	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(-7.8, -0.22, -7.4), 30, 0.72)
 	Props.spawn_part("rock_moss_set_01", 2, self, Vector3(-9.9, -0.2, 11.2), 100, 0.5)
@@ -295,9 +319,13 @@ func _build_props() -> void:
 	shelf_light.light_energy = 1.2
 	shelf_light.omni_range = 2.6
 	add_child(shelf_light)
-	Props.place("res://assets/models/mower/dock.glb", self, Vector3(Lawn.DOCK.x, 0, Lawn.DOCK.y))
+
+
+func _build_props(dock: Vector2) -> void:
+	if not Game.orchard: _front_props()
+	Props.place("res://assets/models/mower/dock.glb", self, Vector3(dock.x, 0, dock.y))
 	_lamp = OmniLight3D.new()
-	_lamp.position = Vector3(Lawn.DOCK.x, 0.26, Lawn.DOCK.y + 0.18)
+	_lamp.position = Vector3(dock.x, 0.26, dock.y + 0.18)
 	_lamp.light_color = Color(1.0, 0.66, 0.32)
 	_lamp.light_energy = 0.2
 	_lamp.omni_range = 1.6
