@@ -77,6 +77,8 @@ var _uncut_bins := PackedInt32Array()
 var _last_touch := PackedInt32Array()
 var _cut_tick := 0
 
+static var _fields: Dictionary[bool, PackedByteArray] = {}   ## field_data by Game.orchard; fixed seeds, never written
+
 
 static func at_gate(x: float) -> bool:
 	return absf(x) < 1.8 if Game.orchard else absf(x - FRONT_GATE.x) < 0.9
@@ -133,7 +135,8 @@ func progress() -> float: return float(cut_cells) / mowable_cells
 # ---------------------------------------------------------------- maps
 
 func _build_maps(saved: PackedByteArray, percent := 0) -> void:
-	field_data.resize(RES * RES * 4)
+	if not _fields.has(Game.orchard): _fields[Game.orchard] = _grow_field()
+	field_data = _fields[Game.orchard]
 	_uncut_bins.resize(GUIDE_BINS * GUIDE_BINS)
 	_uncut_bins.fill(0)
 	_last_touch.resize(RES * RES)
@@ -143,7 +146,27 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 	if restore:
 		cut_data = saved
 	else:
-		cut_data.resize(RES * RES * 4)
+		var blank := PackedInt32Array()
+		blank.resize(RES * RES)
+		blank.fill(0x00808000)   # bytes 0, 128, 128, 0: uncut, no direction, no flags
+		cut_data = blank.to_byte_array()
+	for y in range(first, RES - first):
+		for x in range(first, RES - first):
+			var i := (y * RES + x) * 4
+			if field_data[i + 3] <= 127: continue
+			mowable_cells += 1
+			if cut_data[i] >= 200: cut_cells += 1
+			else: _uncut_bins[_cell_bin(x, y)] += 1
+	if percent > 0 and not restore: _preview_stripes(percent)
+	add_child(routes)
+	if not Game.get("orchard"): routes.setup(self)
+	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
+	_cut_tex = ImageTexture.create_from_image(_cut_image)
+
+
+func _grow_field() -> PackedByteArray:
+	var field := PackedByteArray()
+	field.resize(RES * RES * 4)
 	for y in RES:
 		var z := (y + 0.5) * cell - map_size / 2.0
 		var center := path_x(z)
@@ -164,22 +187,11 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
 			for o in obstacles:
 				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))
-			field_data[i] = int(clampf(height, 0, 1) * 255)
-			field_data[i + 1] = int(tough * 255)
-			field_data[i + 2] = int(clampf(0.5 + 0.9 * _noise.get_noise_2d(p.x * 3 - 40, p.y * 3), 0, 1) * 255)
-			field_data[i + 3] = roundi(density * 255)
-			if not restore:
-				cut_data[i + 1] = 128
-				cut_data[i + 2] = 128
-			if field_data[i + 3] > 127 and x >= first and x < RES - first and y >= first and y < RES - first:
-				mowable_cells += 1
-				if cut_data[i] >= 200: cut_cells += 1
-				else: _uncut_bins[_cell_bin(x, y)] += 1
-	if percent > 0 and not restore: _preview_stripes(percent)
-	add_child(routes)
-	if not Game.get("orchard"): routes.setup(self)
-	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
-	_cut_tex = ImageTexture.create_from_image(_cut_image)
+			field[i] = int(clampf(height, 0, 1) * 255)
+			field[i + 1] = int(tough * 255)
+			field[i + 2] = int(clampf(0.5 + 0.9 * _noise.get_noise_2d(p.x * 3 - 40, p.y * 3), 0, 1) * 255)
+			field[i + 3] = roundi(density * 255)
+	return field
 
 
 ## Fill from the dock northward, before routes, flowers and props read the map.

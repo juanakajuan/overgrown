@@ -93,8 +93,8 @@ func _ready() -> void:
 
 
 func _build_lawn(percent := 0) -> void:
-	if lawn: lawn.free()
-	if garden: garden.free()
+	# Freed after the new lawn is built, so shared models and textures stay cached.
+	var old: Array[Node] = [lawn, garden]
 	lawn = Lawn.new()
 	add_child(lawn)
 	lawn.setup(Game.current_mask(), percent)
@@ -104,6 +104,8 @@ func _build_lawn(percent := 0) -> void:
 	garden = Garden.new()
 	add_child(garden)
 	garden.setup(lawn)
+	for node in old:
+		if node: node.free()
 	_milestone = int(lawn.progress() * 4)
 	_won = lawn.progress() >= Game.GOAL
 	if Game.orchard: Game.unlock_orchard()
