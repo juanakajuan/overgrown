@@ -37,6 +37,38 @@ func click(at: Vector2, down: bool) -> void:
 func wait(s: float) -> void: await get_tree().create_timer(s).timeout
 
 
+func _check_routes() -> void:
+	var lawn: Lawn = main.lawn
+	var player: Mower = main.mower
+	var start := Vector2(-6, -9)
+	var cut := lawn.cut(start, 0.25, Vector2.UP)
+	expect("gold pays only on fresh cuts", cut.z > 0 and is_equal_approx(cut.z, cut.x) and lawn.cut(start, 0.25, Vector2.UP).z == 0)
+	var centers := lawn.routes.piles.keys()
+	var first: Vector2 = centers[0]
+	player.place(first + Vector2.DOWN * 0.7, 0)
+	player.want = Vector2.UP
+	for i in 30: player._physics_process(1.0 / 60)
+	expect("brush blocks the starter mower", player.ground().distance_to(first) >= 0.67 and lawn.routes.piles.has(first))
+	for i in 60: player._physics_process(1.0 / 60)
+	expect("pushing clears a passage", not lawn.routes.piles.has(first) and player.ground().distance_to(first) < 0.5)
+	Game.save_game(lawn.cut_data)
+	var restored := Lawn.new()
+	restored.cut_data = Game.load_game()
+	restored.routes.setup(restored)
+	expect("cleared brush stays gone after reload", not restored.routes.piles.has(first) and restored.routes.piles.has(centers[1]))
+	restored.routes.free()
+	restored.free()
+	Game.buy(&"sharp")
+	player.place(centers[1] + Vector2.DOWN * 0.68, 0)
+	player._physics_process(1.0 / 60)
+	expect("brush cutter clears on contact", not lawn.routes.piles.has(centers[1]))
+	Game.buy(&"mulch")
+	player.gold_area = 1.0
+	var before := Game.coins
+	main._on_mowed(1.0, 0.0, player)
+	expect("collector doubles the golden bonus", is_equal_approx(Game.coins - before, (8.0 * Game.coin_multiplier() + 16.0) * (1.0 + main.flow)))
+
+
 func _run() -> void:
 	expect("vsync defaults to off", Settings.get_value(&"vsync") == false)
 	expect("master volume defaults to 50%", Settings.get_value(&"master_volume") == 50 and is_equal_approx(AudioServer.get_bus_volume_db(0), linear_to_db(0.5)))
@@ -80,6 +112,7 @@ func _run() -> void:
 	Game.levels[&"blades"] = 0
 	expect("a save restores coins, upgrades and the lawn", Game.load_game() == main.lawn.cut_data and is_equal_approx(Game.coins, coins) and Game.levels[&"blades"] == 1)
 	main.launch()
+	_check_routes()
 	var patch := Vector2(-8.0, -5.0)
 	for z in range(-120, 121, 4):
 		for x in range(-120, 121, 4):

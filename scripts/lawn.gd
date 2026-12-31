@@ -38,10 +38,11 @@ const FLOWERS: Array[Dictionary] = [
 	{path = "res://assets/models/flower_empodium/flower_empodium.gltf", height = 0.40, count = 70, color = Color(1.0, 0.85, 0.2), clumps = 5},
 ]
 
-var cut_data := PackedByteArray()     ## RGBA: cut, direction x, direction z, unused
+var cut_data := PackedByteArray()     ## RGBA: cut, direction x, direction z, route flags
 var field_data := PackedByteArray()   ## RGBA: height, toughness, tint, density
 var mowable_cells := 0
 var cut_cells := 0
+var routes := LawnRoutes.new()
 
 var _cut_image: Image
 var _cut_tex: ImageTexture
@@ -117,6 +118,8 @@ func _build_maps(saved: PackedByteArray) -> void:
 				mowable_cells += 1
 				if cut_data[i] >= 200: cut_cells += 1
 				else: _uncut_bins[_cell_bin(x, y)] += 1
+	add_child(routes)
+	if not Game.get("orchard"): routes.setup(self)
 	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
 	_cut_tex = ImageTexture.create_from_image(_cut_image)
 
@@ -199,8 +202,9 @@ func uncut_patches(from: Vector2, max_count := 6, min_spacing := 1.8) -> Array[V
 	return out
 
 
-## Mows a disc. Returns (fresh square metres, average toughness of the fresh part).
-func cut(center: Vector2, radius: float, direction: Vector2) -> Vector2:
+## Mows a disc. Returns (fresh square metres, average toughness, fresh golden square metres).
+func cut(center: Vector2, radius: float, direction: Vector2) -> Vector3:
+	var gold_cells := 0
 	var fresh := 0
 	var tough := 0
 	var r := radius / CELL
@@ -219,6 +223,7 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector2:
 			var after := maxi(before, int(minf(amount, 1.0) * 255))
 			if before < 200 and after >= 200 and field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
 				fresh += 1
+				if cut_data[i + 3] & 128: gold_cells += 1
 				tough += field_data[i + 1]
 				_uncut_bins[_cell_bin(x, y)] -= 1
 			cut_data[i] = after
@@ -228,7 +233,7 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector2:
 	_dirty = true
 	cut_cells += fresh
 	_cut_flowers(center, radius)
-	return Vector2(fresh * CELL * CELL, tough / 255.0 / fresh if fresh > 0 else 0.0)
+	return Vector3(fresh * CELL * CELL, tough / 255.0 / fresh if fresh > 0 else 0.0, gold_cells * CELL * CELL)
 
 
 ## Bends grass away from a moving thing.

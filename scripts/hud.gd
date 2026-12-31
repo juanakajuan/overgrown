@@ -43,6 +43,8 @@ var _banner_line: Label
 var _banner_reward: Label
 var _banner_tween: Tween
 var _hint: Control
+var _route_hint: Label
+var _hint_time := 0.0
 var _hint_done := false
 var _patch_pointer: PatchPointer
 var _cards: Dictionary[StringName, Dictionary] = {}
@@ -315,6 +317,10 @@ func _build_play() -> void:
 	var h := _label("WASD, or hold the mouse, to drive", _strong, 22, PAPER)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_child(h)
+	_route_hint = _label("", _strong, 21, GOLD, 5)
+	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 19, Vector2(14, 7)))
+	_route_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pin(_route_hint, _play, Vector2(0.5, 1), Vector2(-160, -134), Vector2(320, 40))
 	_patch_pointer = PatchPointer.new()
 	_patch_pointer.font = _strong
 	_play.add_child(_patch_pointer)
@@ -388,6 +394,14 @@ func pop_coins(amount: float, at: Vector2) -> void:
 	t.tween_callback(l.queue_free)
 	_coin_label.scale = Vector2.ONE * 1.09
 	_coin_icon.scale = Vector2.ONE * 1.16
+
+
+func route_hint(message: String, dt: float) -> void:
+	_hint_time -= dt
+	if message != "":
+		_route_hint.text = message
+		_hint_time = 0.45
+	_route_hint.visible = _hint_time > 0 and (not _hint.visible or _hint.modulate.a < 0.1)
 
 
 func hint_done() -> void:
