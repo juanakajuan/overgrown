@@ -7,23 +7,42 @@ const DARK := Color("303339")
 const STEEL := Color("aab8b9")
 const GOLD := Color("ffb838")
 
+var _eco_lamps: Array[StandardMaterial3D] = []
+
+
+func show_eco(enabled: bool) -> void:
+	for lamp in _eco_lamps:
+		if lamp.emission_enabled != enabled: lamp.emission_enabled = enabled
+
 
 func _ready() -> void:
 	Game.upgraded.connect(_fit)
 	_fit()
 
 
-func _fit(_id := &"") -> void:
+func _fit(id := &"") -> void:
+	if id == &"buddy": return
+	_eco_lamps.clear()
 	for part in get_children(): part.queue_free()
 	var power := Game.levels[&"battery"]
 	var motor := Game.levels[&"motor"]
 	for side in [-1.0, 1.0]:
 		var wheel := get_parent().find_child("WheelL" if side < 0 else "WheelR", true, false) as Node3D
 		wheel.scale.x = 1.0 + 0.055 * motor
+		if Game.levels[&"blades"]:
+			_guard(side, Game.levels[&"blades"])
 		if power:
 			var length := 0.10 + 0.016 * power
 			_rod(Vector3(side * 0.186, 0.157, -0.088), length, 0.041, DARK)
 			_rod(Vector3(side * 0.186, 0.157, -0.088), length - 0.034, 0.043, CORAL)
+			if power >= Game.ECO_LEVEL:
+				var at := Vector3(side * 0.186, 0.192, -0.088)
+				_rod(at, length * 0.63, 0.026, DARK)
+				var light := _rod(at, length * 0.48, 0.028, Color("239a79"))
+				var lamp := light.material_override as StandardMaterial3D
+				lamp.emission = Color("54ffbf")
+				lamp.emission_energy_multiplier = 3.0
+				_eco_lamps.append(lamp)
 	if Game.levels[&"sharp"]:
 		# Comb below the visor, with teeth ahead of the bumper.
 		_rod(Vector3(0, 0.075, -0.327), 0.51, 0.028, CORAL, true)
@@ -37,7 +56,23 @@ func _fit(_id := &"") -> void:
 			_rod(Vector3(x, 0.148, 0.32), 0.024, 0.09, DARK, true)
 
 
-func _rod(at: Vector3, length: float, radius: float, color: Color, across := false, tip := -1.0) -> void:
+func _guard(side: float, level: int) -> void:
+	var radius := 0.076 + level * 0.006
+	var hub := Vector3(side * (0.204 + level * 0.009), 0.084, -0.116)
+	_rod(Vector3(side * 0.2, 0.087, hub.z), 0.14, 0.014, STEEL, true)
+	_disc(hub, radius, 0.032, DARK)
+	_disc(hub + Vector3.UP * 0.018, radius - 0.006, 0.024, CORAL)
+	if level >= 4:
+		_disc(hub + Vector3.UP * 0.032, radius * 0.73, 0.016, GOLD if level >= 7 else STEEL)
+		_disc(hub + Vector3.UP * 0.042, radius * 0.50, 0.016, DARK)
+	_disc(hub + Vector3.UP * (0.052 if level >= 4 else 0.032), 0.026, 0.014, STEEL)
+
+
+func _disc(at: Vector3, radius: float, height: float, color: Color) -> void:
+	_rod(at, height, radius, color).rotation = Vector3.ZERO
+
+
+func _rod(at: Vector3, length: float, radius: float, color: Color, across := false, tip := -1.0) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
 	var shape := CylinderMesh.new()
 	shape.height = length
@@ -48,8 +83,9 @@ func _rod(at: Vector3, length: float, radius: float, color: Color, across := fal
 	paint.albedo_color = color
 	paint.metallic = 0.65 if color == STEEL else 0.1
 	paint.roughness = 0.34
-	shape.material = paint
+	part.material_override = paint
 	part.mesh = shape
 	part.position = at
 	part.rotation = Vector3(0, 0, PI / 2) if across else Vector3(-PI / 2, 0, 0)
 	add_child(part)
+	return part

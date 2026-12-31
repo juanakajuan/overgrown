@@ -350,8 +350,7 @@ func _process(dt: float) -> void:
 		else: mower.steer_self(dt)
 		if mower.want != Vector2.ZERO: hud.hint_done()
 		hud.route_hint(lawn.routes.hint(mower), dt)
-		if mower.velocity.length() > 0.15: _battery -= dt / Game.battery_seconds()
-		else: _battery -= dt * 0.15 / Game.battery_seconds()
+		_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
 		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, 1)

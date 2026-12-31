@@ -19,6 +19,8 @@ An incremental game about cutting grass. You are a small robot mower in a garden
 
 At 97% on the front lawn, follow the stone path through the fence to the Orchard. To return, follow the path back past the Orchard dock and through the entrance. You can also switch lawns at the dock. Coins and upgrades travel with you. Each lawn keeps its own cuts and finds.
 
+Wider Blades adds side guards with steel rims at level 4 and gold rims at level 7. Bigger Battery level 3 adds Eco packs. They glow mint when driving across mowed ground at half battery drain.
+
 Mow fallen apples for extra coins and flow. Clear 97% of the Orchard for a golden apple at the dock and 1,500 coins.
 
 Progress saves at the dock, when you finish a lawn and when you switch lawns. Add `-- --fresh` to start clean without touching the save.
