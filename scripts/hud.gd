@@ -26,6 +26,7 @@ var _play: Control
 var _intro: Control
 var _travel := Button.new()
 var _shop: Control
+var buddy_panel := BuddyPanel.new()
 var _fade: ColorRect
 var _coin_label: Label
 var _coin_icon: Control
@@ -51,6 +52,7 @@ var _hint_done := false
 var _patch_pointer: PatchPointer
 var _cards: Dictionary[StringName, Dictionary] = {}
 var _summary: Label
+var _next_price := INF
 var _shown_coins := 0.0
 var _time := 0.0
 
@@ -462,7 +464,10 @@ func _build_shop() -> void:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 14)
 	col.add_child(grid)
-	for id in Game.UPGRADES: grid.add_child(_card(id))
+	for id in Game.UPGRADES:
+		if id not in Game.BUDDY_PARTS: grid.add_child(_card(id))
+	_pin(buddy_panel, _shop, Vector2.ZERO, Vector2(48, 90), Vector2(668, 0))
+	buddy_panel.setup(self)
 	var go := Button.new()
 	go.text = "Back to the grass"
 	go.custom_minimum_size.y = 68
@@ -553,9 +558,13 @@ func _card(id: StringName) -> Button:
 
 
 func refresh_shop() -> void:
+	buddy_panel.refresh()
+	_next_price = INF
 	for id in _cards:
 		var c := _cards[id]
 		var can := Game.can_buy(id)
+		if not Game.maxed(id) and Game.cost(id) > Game.coins:
+			_next_price = minf(_next_price, Game.cost(id))
 		var b: Button = c.button
 		(c.effect as Label).text = Game.effect_text(id)
 		(c.price as Label).text = "Max" if Game.maxed(id) else str(Game.cost(id))
@@ -653,6 +662,7 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_time += dt
 	_shown_coins = lerpf(_shown_coins, coins, 1.0 - exp(-dt * 12))
 	if absf(_shown_coins - coins) < 0.6: _shown_coins = coins
+	if _shop.visible and coins >= _next_price: refresh_shop()
 	_coin_label.text = str(floori(_shown_coins))
 	(_shop.find_child("Money", true, false) as Label).text = str(floori(_shown_coins))
 	_coin_label.scale = _coin_label.scale.lerp(Vector2.ONE, dt * 9)

@@ -6,6 +6,8 @@ signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
 
 
+const BUDDY_MODES := ["Roam", "Edges", "Pause"]
+const BUDDY_PARTS := [&"buddy_motor", &"buddy_blades"]
 const ECO_LEVEL := 3
 const GOAL := 0.97
 
@@ -16,9 +18,12 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 1.8, cap = 7, desc = "Drive faster"},
 	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, desc = "Cut brush and thick grass faster"},
 	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 1.85, cap = 8, desc = "More coins, double gold bonus"},
-	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 3.0, cap = 2, desc = "Mows by itself, forever"},
+	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 3.0, cap = 2, desc = "Mows even while docked"},
+	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, desc = "Share of your speed"},
+	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, desc = "Share of your cut width"},
 }
 
+var buddy_modes: Array[String] = ["Roam", "Roam"]
 var orchard := false
 var masks := {"front": PackedByteArray(), "orchard": PackedByteArray()}
 var coins := 0.0
@@ -52,7 +57,15 @@ func cost(id: StringName) -> int:
 
 
 func maxed(id: StringName) -> bool: return levels[id] >= UPGRADES[id].cap
-func can_buy(id: StringName) -> bool: return not maxed(id) and floorf(coins) >= cost(id)
+
+
+func buddy_scale(id: StringName) -> float:
+	return 0.62 + levels[id] * 0.07
+
+
+func can_buy(id: StringName) -> bool:
+	if id in BUDDY_PARTS and levels[&"buddy"] == 0: return false
+	return not maxed(id) and floorf(coins) >= cost(id)
 
 
 func effect_text(id: StringName) -> String:
@@ -66,6 +79,7 @@ func effect_text(id: StringName) -> String:
 
 func _stat(id: StringName) -> String:
 	match id:
+		&"buddy_motor", &"buddy_blades": return "%d%%" % roundi(100 * buddy_scale(id))
 		&"blades": return "%d cm" % roundi(cut_radius() * 200)
 		&"battery": return "%d s" % roundi(battery_seconds())
 		&"motor": return "%.1f m/s" % speed()
@@ -110,7 +124,7 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
-		orchard = orchard, lawns = lawns}))
+		buddy_modes = buddy_modes, orchard = orchard, lawns = lawns}))
 
 
 func load_game() -> PackedByteArray:
@@ -130,11 +144,17 @@ func load_game() -> PackedByteArray:
 	runs = int(data.runs)
 	for id in UPGRADES:
 		levels[id] = clampi(int(data.levels.get(id, 0)), 0, UPGRADES[id].cap)
+	var modes: Variant = data.get("buddy_modes", [])
+	buddy_modes.fill("Roam")
+	if modes is Array:
+		for i in mini(modes.size(), levels[&"buddy"]):
+			if modes[i] in BUDDY_MODES: buddy_modes[i] = modes[i]
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
 	return current_mask()
 
 
 func reset() -> void:
+	buddy_modes.fill("Roam")
 	coins = 0
 	runs = 0
 	orchard = false

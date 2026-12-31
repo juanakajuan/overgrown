@@ -40,6 +40,7 @@ var _last_vel := Vector2.ZERO
 var _fresh := 0.0
 var _target := Vector2.INF
 var _retarget := 0.0
+var _edge_retry := 0.0
 
 
 func _ready() -> void:
@@ -101,6 +102,7 @@ func place(at: Vector2, heading: float) -> void:
 	position = Vector3(at.x, 0, at.y)
 	_heading = heading
 	_target = Vector2.INF
+	_edge_retry = 0.0
 	rotation.y = heading
 	velocity = Vector2.ZERO
 	_last_vel = Vector2.ZERO
@@ -113,7 +115,7 @@ func cheer() -> void: _joy = 1.0
 
 
 func _physics_process(dt: float) -> void:
-	if is_buddy: steer_self(dt)
+	if is_buddy and active: steer_self(dt)
 	var max_speed := Game.speed() * speed_scale
 	var throttle := minf(want.length(), 1.0) if active else 0.0
 	var goal_speed := 0.0
@@ -163,11 +165,46 @@ func battery_drain() -> float:
 func fresh() -> float: return _fresh
 
 
+func configure_buddy() -> void:
+	speed_scale = Game.buddy_scale(&"buddy_motor")
+	cut_scale = Game.buddy_scale(&"buddy_blades")
+	active = Game.buddy_modes[slot - 1] != "Pause"
+	want = Vector2.ZERO
+	_target = Vector2.INF
+	_edge_retry = 0.0
+	if not active: velocity = Vector2.ZERO
+
+
+## Sample just inside the fence. When a tree blocks the route, roam for a while.
+func _edge_target(at: Vector2) -> Vector2:
+	var best := Vector2.INF
+	var distance := INF
+	for side in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
+		for step in range(-23, 24):
+			var p: Vector2 = side * (Lawn.HALF - 0.55) + side.orthogonal() * step * 0.5
+			var d := at.distance_squared_to(p)
+			if d < distance and d > 0.04 and lawn.is_uncut(p):
+				best = p
+				distance = d
+	return best
+
+
 ## Heads for uncut grass, preferring to keep going straight.
 func steer_self(dt: float) -> void:
+	if lawn.cut_cells >= lawn.mowable_cells:
+		want = Vector2.ZERO
+		return
 	_retarget -= dt
+	_edge_retry -= dt
 	var at := ground()
-	if _target == Vector2.INF or at.distance_to(_target) < 0.25 or _retarget < 0 or not lawn.is_uncut(_target):
+	if is_buddy and Game.buddy_modes[slot - 1] == "Edges" and _edge_retry <= 0:
+		if _target != Vector2.INF and lawn.is_uncut(_target) and _retarget <= 0:
+			_edge_retry = 6.0
+		elif _target == Vector2.INF or not lawn.is_uncut(_target):
+			_target = _edge_target(at)
+			_retarget = 5.0
+			if _target == Vector2.INF: _edge_retry = 10.0
+	if _target == Vector2.INF or at.distance_to(_target) < 0.15 or _retarget < 0 or not lawn.is_uncut(_target):
 		_retarget = 5.0
 		_target = Vector2.INF
 		# prefer something nearby and ahead, widen the search when the area is done
@@ -193,7 +230,7 @@ func _process(dt: float) -> void:
 	_spin = lerpf(_spin, (34.0 - 16.0 * strain) if active else 0.0, 1.0 - exp(-dt * 3.0))
 	_parts.Blade.rotate_y(_spin * dt)
 	# blades fold in while parked; extend only the teeth so the hub disc stays tucked under the shell
-	_reach = lerpf(_reach, Game.cut_radius() * (cut_scale if not is_buddy else 1.0) / BLADE_MODEL_RADIUS if active else 0.95, 1.0 - exp(-dt * 6.0))
+	_reach = lerpf(_reach, Game.cut_radius() * (cut_scale / scale.x if is_buddy else cut_scale) / BLADE_MODEL_RADIUS if active else 0.95, 1.0 - exp(-dt * 6.0))
 	for tooth in _teeth:
 		tooth.scale = Vector3(_reach, 1, 1)
 
