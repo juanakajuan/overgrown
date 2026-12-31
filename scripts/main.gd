@@ -101,7 +101,7 @@ func _build_lawn() -> void:
 	if mower: mower.lawn = lawn
 	for i in buddies.size():
 		buddies[i].lawn = lawn
-		buddies[i].place(Lawn.DOCK + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
+		buddies[i].place(lawn.dock + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
 
 
 func _open_reward() -> void:
@@ -111,14 +111,18 @@ func _open_reward() -> void:
 
 func _travel() -> void:
 	if state not in [State.MOWING, State.DOCKED] or not (Game.orchard or _won): return
-	if state == State.MOWING: Game.runs += 1
+	var through_gate := state == State.MOWING
+	if through_gate: Game.runs += 1
 	state = State.TRAVEL
 	mower.active = false
 	await hud.fade(true)
 	Game.save_game(lawn.cut_data)
 	Game.orchard = not Game.orchard
 	_build_lawn()
-	mower.place(Lawn.DOCK, 0)
+	if through_gate:
+		mower.place(Lawn.ORCHARD_GATE if Game.orchard else Lawn.FRONT_GATE, 0.0 if Game.orchard else PI)
+	else:
+		mower.place(lawn.dock, 0)
 	Game.save_game(lawn.cut_data)
 	_pending = 0
 	state = State.DOCKED
@@ -144,7 +148,7 @@ func _add_buddy() -> void:
 	b.cut_scale = 0.62
 	b.speed_scale = 0.62
 	b.active = true
-	b.place(Lawn.DOCK + Vector2(-1.3 + 2.6 * buddies.size(), -0.6), 0.4)
+	b.place(lawn.dock + Vector2(-1.3 + 2.6 * buddies.size(), -0.6), 0.4)
 	b.cheer()
 	buddies.append(b)
 
@@ -179,7 +183,7 @@ func _power_down() -> void:
 	hud.battery_dead()
 	await get_tree().create_timer(1.15).timeout
 	await hud.fade(true)
-	mower.place(Lawn.DOCK, 0)
+	mower.place(lawn.dock, 0)
 	state = State.DOCKED
 	_snap_camera()
 	garden.dock_glow(true)
@@ -359,9 +363,10 @@ func _process(dt: float) -> void:
 		if mower.fresh() > 0.15: Sfx.snip(mower.fresh())
 		_track_progress()
 		var at := mower.ground()
+		var exit_direction := 1.0 if Game.orchard else -1.0
 		if _battery <= 0:
 			_power_down()
-		elif (Game.orchard or _won) and at.y < -11.5 and mower.want.y < -0.5 and Lawn.at_gate(at.x):
+		elif (Game.orchard or _won) and Lawn.at_gate(at.x) and at.y * exit_direction > 11.5 and mower.want.y * exit_direction > 0.5:
 			_travel()
 	else:
 		mower.want = Vector2.ZERO
@@ -415,7 +420,7 @@ func _shot(interpolated := true) -> Array:
 			return [m + Vector3(-0.30 + drift, 0.50, 1.95), m + Vector3(-0.62, 0.47, 0.0), 40.0, 2.1]
 		State.DOCKED:
 			var sway := sin(_time * 0.3) * 0.05 * shake
-			return [m + Vector3(-0.95 + sway, 0.62, -1.75), m + Vector3(-0.50, 0.10, 0.0), 38.0, 1.95]
+			return [m + Vector3(-0.95 + sway, 0.62, -1.75), m + Vector3(-0.50, 0.10, 0.0), 48.0 if Game.orchard else 38.0, 1.95]
 		_:
 			var ahead := Vector3(mower.velocity.x, 0, mower.velocity.y) * 0.35 * shake
 			var dist := 3.9 * _zoom

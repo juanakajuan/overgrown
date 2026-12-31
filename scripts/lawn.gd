@@ -15,6 +15,8 @@ const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
 const BLADES_PER_ROW := 54        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
+const FRONT_GATE := Vector2(-5.0, -11.0)
+const ORCHARD_GATE := Vector2(0.0, 11.0)
 const GUIDE_BINS := 24
 
 ## x, z, radius: things that stand on the lawn. No grass under them, nothing drives through.
@@ -36,6 +38,7 @@ const FRUIT_TREES: Array[Vector3] = [
 	Vector3(-5, -1, 0.55), Vector3(5, -1, 0.55),
 	Vector3(-4, -7, 0.55), Vector3(4, -7, 0.55),
 ]
+var dock := Vector2(-0.9, 9.6) if Game.orchard else DOCK
 var obstacles: Array[Vector3] = OBSTACLES
 
 const FLOWERS: Array[Dictionary] = [
@@ -63,7 +66,7 @@ var _uncut_bins := PackedInt32Array()
 
 
 static func at_gate(x: float) -> bool:
-	return absf(x) < 1.8 if Game.orchard else absf(x + 5.0) < 0.9
+	return absf(x) < 1.8 if Game.orchard else absf(x - FRONT_GATE.x) < 0.9
 
 
 static func path_x(z: float) -> float: return 0.0 if Game.orchard else 4.5 * sin((9.6 - z) * 0.22)
@@ -111,8 +114,10 @@ func _build_maps(saved: PackedByteArray) -> void:
 	else:
 		cut_data.resize(RES * RES * 4)
 	for y in RES:
+		var z := (y + 0.5) * CELL - SIZE / 2
+		var on_path := z >= -HALF - 0.25 if Game.orchard else z < 9.7
 		for x in RES:
-			var p := Vector2((x + 0.5) * CELL - SIZE / 2, (y + 0.5) * CELL - SIZE / 2)
+			var p := Vector2((x + 0.5) * CELL - SIZE / 2, z)
 			var i := (y * RES + x) * 4
 			var n := _noise.get_noise_2d(p.x, p.y)
 			var far := smoothstep(4.0, 17.0, p.distance_to(DOCK))
@@ -122,8 +127,8 @@ func _build_maps(saved: PackedByteArray) -> void:
 				var weeds := smoothstep(0.1, 0.65, n + 0.45 * absf(sin(p.x * 0.75)))
 				tough = maxf(tough, 0.48 + weeds * 0.52)
 				height += 0.24 * weeds
-			var density := smoothstep(0.52, 0.80, path_distance(p) + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if p.y < 9.7 else 1.0
-			density *= smoothstep(1.02, 1.35, ((p - DOCK) / Vector2(0.95, 1.05)).length())
+			var density := smoothstep(0.52, 0.80, path_distance(p) + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
+			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
 			for o in obstacles:
 				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))
 			field_data[i] = int(clampf(height, 0, 1) * 255)
@@ -376,6 +381,7 @@ func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/ground.gdshader")
 	m.set_shader_parameter(&"orchard", Game.orchard)
+	m.set_shader_parameter(&"dock", dock)
 	m.set_shader_parameter(&"field_tex", field_tex)
 	m.set_shader_parameter(&"cut_tex", _cut_tex)
 	m.set_shader_parameter(&"noise_tex", noise_tex)

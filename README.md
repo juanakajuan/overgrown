@@ -17,7 +17,7 @@ An incremental game about cutting grass. You are a small robot mower in a garden
 | Space | Leave the dock |
 | F11 / Esc | Toggle fullscreen / settings |
 
-At 97% on the front lawn, follow the stone path through the fence to the Orchard. Drive through the far gate or use the dock to switch lawns. Coins and upgrades travel with you. Each lawn keeps its own cuts and finds.
+At 97% on the front lawn, follow the stone path through the fence to the Orchard. To return, follow the path back past the Orchard dock and through the entrance. You can also switch lawns at the dock. Coins and upgrades travel with you. Each lawn keeps its own cuts and finds.
 
 Mow fallen apples for extra coins and flow. Clear 97% of the Orchard for a golden apple at the dock and 1,500 coins.
 

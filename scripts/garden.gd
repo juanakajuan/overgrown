@@ -35,7 +35,7 @@ func setup(lawn: Lawn) -> void:
 	_build_light()
 	_build_fence()
 	_build_trees(lawn)
-	_build_props()
+	_build_props(lawn.dock)
 	Settings.changed.connect(_on_setting_changed)
 	for t in treasures():
 		var node := Props.spawn(t.model, self, Vector3.ZERO, t.yaw, t.size)
@@ -168,15 +168,16 @@ func _build_fence() -> void:
 	var edge := Lawn.HALF + 0.25
 	for i in 12:
 		var a := -Lawn.HALF + i * 2.0 + 1.0
-		if not Lawn.at_gate(a):
+		if Game.orchard or not Lawn.at_gate(a):
 			spots.append(Transform3D(Basis.IDENTITY, Vector3(a, 0, -edge)))
-		elif not Game.orchard:
+		else:
 			gate = MeshInstance3D.new()
 			gate.mesh = mesh
 			gate.material_override = mat
 			gate.position = Vector3(a, 0, -edge)
 			add_child(gate)
-		spots.append(Transform3D(Basis(Vector3.UP, PI), Vector3(a, 0, edge)))
+		if not Game.orchard or not Lawn.at_gate(a):
+			spots.append(Transform3D(Basis(Vector3.UP, PI), Vector3(a, 0, edge)))
 		spots.append(Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-edge, 0, a)))
 		spots.append(Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(edge, 0, a)))
 	var mm := MultiMesh.new()
@@ -281,7 +282,7 @@ func _build_trees(lawn: Lawn) -> void:
 		var a := rng.randf_range(-14.5, 13.0)
 		var out := Lawn.HALF + rng.randf_range(1.1, 2.6)
 		var at := Vector3(a, 0, -out) if side == 0 else Vector3(-out if side == 1 else out, 0, a)
-		if side == 0 and absf(a - Lawn.path_x(-out)) < 1.5: continue
+		if side == 0 and not Game.orchard and absf(a - Lawn.path_x(-out)) < 1.5: continue
 		var part := rng.randi() % shrub_parts.size()
 		var p := shrub_parts[part]
 		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.5)) * (p.basis as Basis)
@@ -320,11 +321,11 @@ func _front_props() -> void:
 	add_child(shelf_light)
 
 
-func _build_props() -> void:
+func _build_props(dock: Vector2) -> void:
 	if not Game.orchard: _front_props()
-	Props.place("res://assets/models/mower/dock.glb", self, Vector3(Lawn.DOCK.x, 0, Lawn.DOCK.y))
+	Props.place("res://assets/models/mower/dock.glb", self, Vector3(dock.x, 0, dock.y))
 	_lamp = OmniLight3D.new()
-	_lamp.position = Vector3(Lawn.DOCK.x, 0.26, Lawn.DOCK.y + 0.18)
+	_lamp.position = Vector3(dock.x, 0.26, dock.y + 0.18)
 	_lamp.light_color = Color(1.0, 0.66, 0.32)
 	_lamp.light_energy = 0.2
 	_lamp.omni_range = 1.6
