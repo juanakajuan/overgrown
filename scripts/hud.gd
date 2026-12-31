@@ -5,6 +5,7 @@ extends CanvasLayer
 signal launch_pressed
 signal buy_pressed(id: StringName)
 signal reset_pressed
+signal quit_pressed
 
 const PAPER := Color("f6ecd6")
 const PAPER_DIM := Color("e8dabd")
@@ -34,6 +35,8 @@ var _progress_bar: Bar
 var _progress_label: Label
 var _found_label: Label
 var _fps_label: Label
+var _settings_btn: Button
+var _settings_menu: SettingsMenu
 var _banner: PanelContainer
 var _banner_title: Label
 var _banner_line: Label
@@ -93,6 +96,7 @@ class Coin extends Control:
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_display.base_font = load("res://assets/fonts/Fraunces.ttf")
 	_display.variation_opentype = _axes({wght = 620, SOFT = 100, opsz = 72, WONK = 0})
 	_body.base_font = load("res://assets/fonts/Figtree.ttf")
@@ -109,7 +113,15 @@ func _ready() -> void:
 	_build_banner()
 	_fps_label = _label("", _strong, 17, PAPER, 6)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-148, 10), Vector2(124, 24))
+	_fps_label.visible = bool(Settings.get_value(&"show_fps"))
+	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-274, 14), Vector2(124, 24))
+	_build_settings_button()
+	_settings_menu = SettingsMenu.new()
+	_root.add_child(_settings_menu)
+	_settings_menu.setup(_display, _body, _strong)
+	_settings_menu.closed.connect(_on_settings_closed)
+	_settings_menu.quit_pressed.connect(quit_pressed.emit)
+	Settings.changed.connect(_on_setting_changed)
 	_fade = ColorRect.new()
 	_fade.color = Color(0.05, 0.045, 0.03)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -217,7 +229,7 @@ func _build_play() -> void:
 
 	_found_label = _label("", _strong, 21, PAPER, 8)
 	_found_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_pin(_found_label, _play, Vector2(1, 0), Vector2(-344, 40), Vector2(300, 30))
+	_pin(_found_label, _play, Vector2(1, 0), Vector2(-344, 48), Vector2(300, 30))
 
 	_battery_bar = Bar.new()
 	_pin(_battery_bar, _play, Vector2(0.5, 1), Vector2(-150, -62), Vector2(330, 20))
@@ -463,6 +475,53 @@ func refresh_shop() -> void:
 
 func show_intro(returning: bool) -> void:
 	if returning: (_intro.get_node("Go") as Label).text = "Press any key to continue"
+
+
+func _build_settings_button() -> void:
+	_settings_btn = Button.new()
+	_settings_btn.text = "Settings"
+	_settings_btn.focus_mode = Control.FOCUS_NONE
+	_settings_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_settings_btn.add_theme_font_override("font", _strong)
+	_settings_btn.add_theme_font_size_override("font_size", 15)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_settings_btn.add_theme_color_override(s, PAPER)
+	_settings_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
+	_settings_btn.add_theme_stylebox_override("hover", _box(CORAL, 16, Vector2(14, 4)))
+	_settings_btn.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 16, Vector2(14, 4)))
+	_pin(_settings_btn, _root, Vector2(1, 0), Vector2(-140, 10), Vector2(116, 32))
+	_settings_btn.pressed.connect(func() -> void:
+		Sfx.play("click", -18, 1.15)
+		toggle_settings())
+
+
+func is_settings_open() -> bool:
+	return _settings_menu != null and _settings_menu.visible
+
+
+func open_settings() -> void:
+	if is_settings_open(): return
+	get_tree().paused = true
+	_settings_menu.open()
+
+
+func close_settings() -> void:
+	if not is_settings_open(): return
+	_settings_menu.close()
+
+
+func toggle_settings() -> void:
+	if is_settings_open(): close_settings()
+	else: open_settings()
+
+
+func _on_settings_closed() -> void:
+	get_tree().paused = false
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == &"show_fps":
+		_fps_label.visible = bool(value)
 
 
 func show_play(first: bool) -> void:

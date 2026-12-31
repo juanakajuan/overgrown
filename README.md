@@ -13,7 +13,7 @@ An incremental game about cutting grass. You are a small robot mower in a garden
 | Mouse wheel | Zoom |
 | R | Return to the dock early |
 | Space | Leave the dock |
-| F11 / Esc | Toggle fullscreen / quit |
+| F11 / Esc | Toggle fullscreen / settings |
 
 Progress saves at the dock. Add `-- --fresh` to start clean without touching the save.
 

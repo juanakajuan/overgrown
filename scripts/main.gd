@@ -62,12 +62,16 @@ func _ready() -> void:
 	camera.make_current()
 	_pollen = Effects.pollen()
 	_pollen.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_pollen.visible = bool(Settings.get_value(&"pollen"))
 	add_child(_pollen)
+	_zoom = clampf(float(Settings.get_value(&"camera_zoom")) / 100.0, 0.6, 1.6)
 	hud = Hud.new()
 	add_child(hud)
 	hud.launch_pressed.connect(launch)
 	hud.buy_pressed.connect(_buy)
 	hud.reset_pressed.connect(_reset)
+	hud.quit_pressed.connect(_quit)
+	Settings.changed.connect(_on_setting_changed)
 	lawn.flower_cut.connect(_on_flower)
 	Game.treasure_found.connect(func(id: StringName, _r: int) -> void: if id == &"boombox": Sfx.start_music())
 	_snap_camera()
@@ -150,6 +154,20 @@ func _reset() -> void:
 	get_tree().reload_current_scene()
 
 
+func _quit() -> void:
+	get_tree().paused = false
+	if state != State.MOWING: Game.save_game(lawn.cut_data)
+	get_tree().quit()
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	match key:
+		&"camera_zoom":
+			_zoom = clampf(float(value) / 100.0, 0.6, 1.6)
+		&"pollen":
+			if _pollen: _pollen.visible = bool(value)
+
+
 # ---------------------------------------------------------------- earning
 
 func _on_mowed(area: float, toughness: float, by: Mower) -> void:
@@ -199,19 +217,24 @@ func _track_progress() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP: _zoom = maxf(_zoom - 0.08, 0.6)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN: _zoom = minf(_zoom + 0.08, 1.6)
+		var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom = clampf(_zoom - 0.08 * inv, 0.6, 1.6)
+			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
+			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
 	var press: bool = (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo()
 	if not press: return
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_ESCAPE:
-				if state != State.MOWING: Game.save_game(lawn.cut_data)
-				get_tree().quit()
+				hud.toggle_settings()
+				get_viewport().set_input_as_handled()
 				return
 			KEY_F11:
-				var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+				var cur := int(Settings.get_value(&"window_mode"))
+				Settings.set_value(&"window_mode", 1 if cur == 0 else 0)
 				return
 			KEY_R:
 				if state == State.MOWING: _power_down()
@@ -225,7 +248,7 @@ func _read_input() -> Vector2:
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 	if v == Vector2.ZERO: v = Input.get_vector(&"ui_left", &"ui_right", &"ui_up", &"ui_down")
-	if v == Vector2.ZERO and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+	if v == Vector2.ZERO and bool(Settings.get_value(&"mouse_drive")) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		var mouse := get_viewport().get_mouse_position()
 		var hit: Variant = Plane(Vector3.UP, 0.1).intersects_ray(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse))
 		if hit != null:
@@ -269,17 +292,18 @@ func _process(dt: float) -> void:
 ## [position, look-at, fov, depth-of-field focus distance or 0]
 func _shot(interpolated := true) -> Array:
 	var m := mower.get_global_transform_interpolated().origin if interpolated and state == State.MOWING else mower.position
+	var shake := float(Settings.get_value(&"camera_shake")) / 100.0
 	match state:
 		State.INTRO:
-			var drift := sin(_time * 0.22) * 0.12
+			var drift := sin(_time * 0.22) * 0.12 * shake
 			return [m + Vector3(-0.30 + drift, 0.50, 1.95), m + Vector3(-0.62, 0.47, 0.0), 40.0, 2.1]
 		State.DOCKED:
-			var sway := sin(_time * 0.3) * 0.05
+			var sway := sin(_time * 0.3) * 0.05 * shake
 			return [m + Vector3(-0.95 + sway, 0.62, -1.75), m + Vector3(-0.50, 0.10, 0.0), 38.0, 1.95]
 		_:
-			var ahead := Vector3(mower.velocity.x, 0, mower.velocity.y) * 0.35
+			var ahead := Vector3(mower.velocity.x, 0, mower.velocity.y) * 0.35 * shake
 			var dist := 3.9 * _zoom
-			return [m + ahead * 0.6 + Vector3(0, sin(0.68) * dist, cos(0.68) * dist), m + ahead + Vector3(0, 0.12, -0.55), 44.0 + mower.velocity.length() * 1.3, 0.0]
+			return [m + ahead * 0.6 + Vector3(0, sin(0.68) * dist, cos(0.68) * dist), m + ahead + Vector3(0, 0.12, -0.55), 44.0 + mower.velocity.length() * 1.3 * shake, 0.0]
 
 
 func _snap_camera() -> void:
@@ -299,9 +323,10 @@ func _move_camera(dt: float) -> void:
 	camera.fov = lerpf(camera.fov, s[2], k)
 	camera.look_at_from_position(_cam_pos, _cam_look)
 	var close: bool = s[3] > 0
+	var dof: bool = close and bool(Settings.get_value(&"dof"))
 	var focus: float = _cam_pos.distance_to(mower.get_global_transform_interpolated().origin if state == State.MOWING else mower.position)
-	_attributes.dof_blur_far_enabled = close
-	_attributes.dof_blur_near_enabled = close
+	_attributes.dof_blur_far_enabled = dof
+	_attributes.dof_blur_near_enabled = dof
 	_attributes.dof_blur_far_distance = focus + 0.7
 	_attributes.dof_blur_far_transition = 2.5
 	_attributes.dof_blur_near_distance = focus - 0.75
