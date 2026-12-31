@@ -99,7 +99,8 @@ func _tint_body() -> void:
 
 
 func place(at: Vector2, heading: float) -> void:
-	position = Vector3(at.x, 0, at.y)
+	var y := Pond.surface_height(at) if lawn and lawn.pond else 0.0
+	position = Vector3(at.x, y, at.y)
 	_heading = heading
 	_target = Vector2.INF
 	_edge_retry = 0.0
@@ -137,7 +138,8 @@ func _physics_process(dt: float) -> void:
 		at = lawn.pond.collide(self, at, dt)
 	var lim := lawn.half - 0.42
 	at = at.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
-	position = Vector3(at.x, 0, at.y)
+	var y := Pond.surface_height(at) if lawn.pond else 0.0
+	position = Vector3(at.x, y, at.y)
 	rotation.y = _heading
 
 	var speed := velocity.length()

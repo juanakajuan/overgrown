@@ -268,10 +268,15 @@ func _pond() -> void:
 	expect("driving north from completed Orchard enters a fresh Pond", Game.is_pond() and main.lawn.progress() == 0 and main.lawn.half == Pond.HALF)
 	if not Game.is_pond(): return
 	expect("Pond water is excluded from mowable cells", not main.lawn.is_uncut(Vector2(0, -1.0)))
-	# Deep water blocks the mower, while bridges and stepping stones are drivable.
-	var pushed: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.8, -1.0), 1.0 / 60)
-	expect("deep water blocks the mower", not Pond.is_blocked_water(pushed))
+	# Deep water blocks the mower without teleporting, and bridge rails keep it on top of the deck.
+	main.mower.place(Vector2(2.8, 3.6), 0)
+	var pushed: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.8, 2.2), 1.0 / 60)
+	expect("deep water blocks the mower without teleporting", not Pond.is_blocked_water(pushed) and pushed.distance_to(Vector2(2.8, 3.6)) < 0.5)
 	expect("bridges and stepping stones cross water dry", not Pond.is_blocked_water(Vector2(0.0, -1.0)) and not Pond.is_blocked_water(Vector2(-10.5, -1.2)))
+	main.mower.place(Vector2(0.0, -1.0), 0)
+	expect("mower rides on top of the bridge deck", main.mower.position.y > 0.12)
+	var rail_clamped: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.5, -1.0), 1.0 / 60)
+	expect("bridge rails keep mower on bridge instead of falling into water", Pond.on_crossing(rail_clamped) and absf(rail_clamped.x) <= 1.25 - Pond.CROSSING_MARGIN + 0.001 and is_equal_approx(rail_clamped.y, -1.0))
 	# Tall reeds resist starter mower and pay bonus coins + flow with Reed Cutter.
 	var reed_pos: Vector2 = main.garden.pond.reeds.keys()[0]
 	var slow_before := Game.shallow_speed()

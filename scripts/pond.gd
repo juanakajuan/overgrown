@@ -8,6 +8,8 @@ const SIZE := 38.0
 const DOCK := Vector2(-1.2, 13.6)
 const SOUTH_GATE := Vector2(0.0, 15.0)
 const SHALLOW_BAND := 1.35
+const WATER_MARGIN := 0.36
+const CROSSING_MARGIN := 0.38
 const REED_CONTACT := 0.58
 const REED_CLEAR_SECONDS := 0.55
 
@@ -81,10 +83,31 @@ static func water_sdf(p: Vector2) -> float:
 	return d + 0.22 * sin(p.x * 0.55) * cos(p.y * 0.55)
 
 
-static func on_crossing(p: Vector2) -> bool:
+static func _crossing_at(p: Vector2) -> Rect2:
 	for b in BRIDGES:
-		if b.has_point(p): return true
-	return STEPPING_STONES.has_point(p)
+		if b.has_point(p): return b
+	if STEPPING_STONES.has_point(p): return STEPPING_STONES
+	return Rect2()
+
+
+static func on_crossing(p: Vector2) -> bool:
+	return _crossing_at(p).size != Vector2.ZERO
+
+
+static func _bridge_top(rect: Rect2, z: float) -> float:
+	var t := clampf((z - rect.position.y) / rect.size.y, 0.0, 1.0)
+	var ramp := smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t)
+	return ramp * (0.07 + sin(t * PI) * 0.08)
+
+
+## Ground elevation for the mower: bridges and stepping stones lift the robot above water.
+static func surface_height(p: Vector2) -> float:
+	for b in BRIDGES:
+		if b.has_point(p): return _bridge_top(b, p.y)
+	if STEPPING_STONES.has_point(p):
+		var t := clampf((p.y - STEPPING_STONES.position.y) / STEPPING_STONES.size.y, 0.0, 1.0)
+		return smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.88, t) * 0.08
+	return 0.0
 
 
 static func is_water(p: Vector2) -> bool:
@@ -92,7 +115,7 @@ static func is_water(p: Vector2) -> bool:
 
 
 static func is_blocked_water(p: Vector2) -> bool:
-	return water_sdf(p) < 0.0 and not on_crossing(p)
+	return water_sdf(p) < WATER_MARGIN and not on_crossing(p)
 
 
 static func is_shallow(p: Vector2) -> bool:
@@ -185,13 +208,13 @@ func _build_bridges() -> void:
 		for i in plank_count:
 			var t := (i + 0.5) / plank_count
 			var z := lerpf(z0, z1, t)
-			var arch := sin(t * PI) * 0.08
+			var top_y := _bridge_top(rect, z)
 			var plank := MeshInstance3D.new()
 			var box := BoxMesh.new()
 			box.size = Vector3(rect.size.x - 0.12, 0.06, 0.28)
 			plank.mesh = box
 			plank.material_override = plank_mat
-			plank.position = Vector3(cx, 0.06 + arch, z)
+			plank.position = Vector3(cx, top_y - 0.03, z)
 			add_child(plank)
 		for side: float in [-1.0, 1.0]:
 			var sx: float = cx + side * (rect.size.x * 0.5 - 0.06)
@@ -202,6 +225,13 @@ func _build_bridges() -> void:
 			beam.material_override = rail_mat
 			beam.position = Vector3(sx, 0.09, (z0 + z1) * 0.5)
 			add_child(beam)
+			var handrail := MeshInstance3D.new()
+			var hmesh := BoxMesh.new()
+			hmesh.size = Vector3(0.07, 0.06, rect.size.y - 0.3)
+			handrail.mesh = hmesh
+			handrail.material_override = rail_mat
+			handrail.position = Vector3(sx, 0.46, (z0 + z1) * 0.5)
+			add_child(handrail)
 			var posts := maxi(3, int(rect.size.y / 2.2) + 1)
 			for p in posts:
 				var pt := float(p) / (posts - 1)
@@ -227,16 +257,16 @@ func _build_stepping_stones() -> void:
 	for i in count:
 		var t := (i + 0.5) / count
 		var z := lerpf(r.position.y + 0.25, r.position.y + r.size.y - 0.25, t)
-		var x := cx + sin(i * 1.9) * 0.28
+		var x := cx + sin(i * 1.9) * 0.22
 		var slab := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
 		cyl.radial_segments = 10
 		cyl.top_radius = 0.58 + 0.08 * sin(i * 2.7)
 		cyl.bottom_radius = cyl.top_radius * 1.12
-		cyl.height = 0.12
+		cyl.height = 0.10
 		slab.mesh = cyl
 		slab.material_override = stone_mat
-		slab.position = Vector3(x, 0.04, z)
+		slab.position = Vector3(x, 0.03, z)
 		slab.rotation.y = i * 0.8
 		add_child(slab)
 
@@ -319,18 +349,38 @@ func _build_reeds(lawn: Lawn) -> void:
 			_reed_work[p] = 0.0
 
 
-## Blocks deep water (except bridges/stones) and resists tall reeds without Reed Cutter.
+## Keeps the mower inside bridge rails, blocks water without teleporting, and resists tall reeds.
 func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
-	if is_blocked_water(at):
-		var eps := 0.15
-		var gx := water_sdf(at + Vector2(eps, 0)) - water_sdf(at - Vector2(eps, 0))
-		var gz := water_sdf(at + Vector2(0, eps)) - water_sdf(at - Vector2(0, eps))
-		var grad := Vector2(gx, gz)
-		if grad.length_squared() > 0.0001:
-			var push := -water_sdf(at) + 0.08
-			at += grad.normalized() * push
+	var prev := mower.ground()
+	var crossing := _crossing_at(prev)
+	if crossing.size != Vector2.ZERO:
+		var clamped_x := clampf(at.x, crossing.position.x + CROSSING_MARGIN, crossing.end.x - CROSSING_MARGIN)
+		if at.y >= crossing.position.y and at.y <= crossing.end.y:
+			at.x = clamped_x
+		elif is_blocked_water(at):
+			at.x = clamped_x
+			at.y = clampf(at.y, crossing.position.y, crossing.end.y)
+	else:
+		var entering := _crossing_at(at)
+		if entering.size != Vector2.ZERO and prev.y >= entering.position.y and prev.y <= entering.end.y:
+			at.x = prev.x
 		if is_blocked_water(at):
-			at = mower.ground()
+			var eps := 0.15
+			var gx := water_sdf(prev + Vector2(eps, 0)) - water_sdf(prev - Vector2(eps, 0))
+			var gz := water_sdf(prev + Vector2(0, eps)) - water_sdf(prev - Vector2(0, eps))
+			var grad := Vector2(gx, gz)
+			if grad.length_squared() > 0.0001:
+				var normal := grad.normalized()
+				var move := at - prev
+				var into := move.dot(normal)
+				if into < 0.0:
+					move -= normal * into
+				var candidate := prev + move
+				if is_blocked_water(candidate):
+					candidate += normal * clampf(WATER_MARGIN - water_sdf(candidate), 0.0, 0.12)
+				at = prev if is_blocked_water(candidate) else candidate
+			else:
+				at = prev
 	for center: Vector2 in reeds.keys():
 		var away := at - center
 		if away.length_squared() >= REED_CONTACT * REED_CONTACT: continue
