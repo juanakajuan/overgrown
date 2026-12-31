@@ -89,7 +89,7 @@ static func path_distance(p: Vector2) -> float:
 	return absf(p.x - path_x(p.y)) / path_scale(p.y)
 
 
-func setup(saved_mask: PackedByteArray) -> void:
+func setup(saved_mask: PackedByteArray, percent := 0) -> void:
 	if Game.orchard:
 		obstacles = FRUIT_TREES.duplicate()
 		obstacles.append_array([Vector3(-2, 10.6, 0.5), Vector3(2, 10.6, 0.5),
@@ -97,7 +97,7 @@ func setup(saved_mask: PackedByteArray) -> void:
 	_noise.seed = 37 if Game.orchard else 11
 	_noise.frequency = 0.11
 	_noise.fractal_octaves = 3
-	_build_maps(saved_mask)
+	_build_maps(saved_mask, percent)
 	var noise_tex := NoiseTexture2D.new()
 	noise_tex.seamless = true
 	noise_tex.generate_mipmaps = true
@@ -114,12 +114,13 @@ func progress() -> float: return float(cut_cells) / mowable_cells
 
 # ---------------------------------------------------------------- maps
 
-func _build_maps(saved: PackedByteArray) -> void:
+func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 	if not _fields.has(Game.orchard): _fields[Game.orchard] = _grow_field()
 	field_data = _fields[Game.orchard]
 	_uncut_bins.resize(GUIDE_BINS * GUIDE_BINS)
 	_uncut_bins.fill(0)
-	if saved.size() == RES * RES * 4:
+	var restore := saved.size() == RES * RES * 4
+	if restore:
 		cut_data = saved
 	else:
 		var blank := PackedInt32Array()
@@ -133,6 +134,7 @@ func _build_maps(saved: PackedByteArray) -> void:
 			mowable_cells += 1
 			if cut_data[i] >= 200: cut_cells += 1
 			else: _uncut_bins[_cell_bin(x, y)] += 1
+	if percent > 0 and not restore: _preview_stripes(percent)
 	add_child(routes)
 	if not Game.get("orchard"): routes.setup(self)
 	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
@@ -167,6 +169,20 @@ func _grow_field() -> PackedByteArray:
 			field[i + 2] = int(clampf(0.5 + 0.9 * _noise.get_noise_2d(p.x * 3 - 40, p.y * 3), 0, 1) * 255)
 			field[i + 3] = roundi(density * 255)
 	return field
+
+
+## Fill from the dock northward, before routes, flowers and props read the map.
+func _preview_stripes(percent: int) -> void:
+	var target := ceili(mowable_cells * percent / 100.0)
+	for y in range(RES - FIRST - 1, FIRST - 1, -1):
+		for x in range(FIRST, RES - FIRST):
+			if cut_cells >= target: return
+			var i := (y * RES + x) * 4
+			cut_data[i] = 255
+			cut_data[i + 2] = 255 if (x / 16) % 2 else 1
+			if field_data[i + 3] > 127:
+				cut_cells += 1
+				_uncut_bins[_cell_bin(x, y)] -= 1
 
 
 func _index(p: Vector2) -> int:
