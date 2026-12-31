@@ -41,6 +41,8 @@ const AUDIO_BUSES: Dictionary[StringName, String] = {
 	&"ambience_volume": "Ambience",
 }
 
+const UNFOCUSED_FPS := 30
+
 var config_path := "user://settings.cfg"
 var persist := true
 
@@ -59,6 +61,12 @@ func _ready() -> void:
 		DirAccess.remove_absolute(config_path)
 	load_settings()
 	apply_all()
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT: Engine.max_fps = UNFOCUSED_FPS
+		NOTIFICATION_APPLICATION_FOCUS_IN: _apply_key(&"fps_limit")
 
 
 func _ensure_audio_buses() -> void:
