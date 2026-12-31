@@ -27,13 +27,14 @@ Progress saves at the dock, when you finish a lawn and when you switch lawns. Ad
 
 ## Developer preview
 
-Press **F3** from the title, mower or dock in a debug build. The original game pauses in Settings. A separate silent window opens with a temporary game. You can also launch it directly with `godot --audio-driver Dummy --path . -- --preview`.
+Press **F3** from the title, mower or dock in a debug build to open the developer menu in place. You can also launch a standalone session directly with `godot --audio-driver Dummy --path . -- --preview`.
 
-Pick a lawn, restoration percentage and upgrade levels, then choose **Apply & restart**. Each application clears the preview wallet and both temporary lawns, paints stripes from the dock and starts a full battery. Set A Little Friend to 1 or 2 to see the buddy upgrades. Use 97% for the open gate or golden apple.
+Changes apply immediately in real time without restarting your run. Pick a lawn, drag restoration percentage, adjust upgrade levels, or toggle unlimited battery and free camera, then choose **Apply** (or press F3 / Esc) to keep playing. Set A Little Friend to 1 or 2 to see the buddy upgrades. Use 97% for the open gate or golden apple.
 
-- Unlimited battery stops drain. R still docks.
+- Your first edit in a live run snapshots the current state and pauses saving so real saves and settings never write to disk.
+- Choose **Restore run** to undo temporary edits, return to your exact pre-F3 state and re-enable saving.
+- Unlimited battery stops drain and refills charge. R still docks.
 - Free camera parks your mower. WASD flies, Q/E lowers/raises, right drag looks around. Buddies keep working.
-- F3 reopens the menu. F3 or Esc dismisses pending edits. **Exit preview** or close the preview window, then press Esc in the original game to resume. Preview progress, purchases, resets and settings never write to disk.
 
 ### Start a configured preview
 

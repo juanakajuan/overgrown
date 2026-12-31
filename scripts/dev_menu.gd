@@ -1,7 +1,9 @@
 extends CanvasLayer
-## Only instantiated in a disposable --preview process.
+## In-place developer menu (F3) and standalone --preview controller.
 
 var main: Node3D
+var standalone := false
+var dirty := false
 var unlimited := false
 var flying := false
 var panel := PanelContainer.new()
@@ -12,16 +14,23 @@ var battery := CheckBox.new()
 var fly := CheckBox.new()
 var badge: Label
 
+var _status: Label
+var _secondary_btn: Button
+var _syncing := false
+var _dragging_progress := false
+var _snapshot: Dictionary = {}
+
 
 func _ready() -> void:
 	main = get_parent()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 20
 	var hud: Hud = main.hud
-	DisplayServer.window_set_title("Overgrown · Developer preview")
-	main._move_camera(0.0)
-	hud._intro.hide()
-	badge = hud._label("PREVIEW   ·   F3 menu", hud._strong, 18, Hud.GOLD, 4)
+	if standalone:
+		DisplayServer.window_set_title("Overgrown · Developer preview")
+		main._move_camera(0.0)
+		hud._intro.hide()
+	badge = hud._label("PREVIEW   ·   F3 menu" if standalone else "DEV MODE   ·   F3 menu", hud._strong, 18, Hud.GOLD, 4)
 	add_child(badge)
 	badge.position = Vector2(46, 138)
 	var cover := Control.new()
@@ -33,17 +42,26 @@ func _ready() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 11)
 	panel.add_child(box)
-	box.add_child(hud._label("Developer preview", hud._display, 38, Hud.INK))
-	box.add_child(hud._label("Temporary session   ·   Saving disabled", hud._strong, 19, Hud.LEAF))
+	box.add_child(hud._label("Developer preview" if standalone else "Developer menu", hud._display, 38, Hud.INK))
+	_status = hud._label("", hud._strong, 19, Hud.LEAF)
+	box.add_child(_status)
 	lawn_choice.add_item("Front lawn")
 	lawn_choice.add_item("Orchard")
+	lawn_choice.item_selected.connect(_on_lawn_selected)
 	box.add_child(lawn_choice)
 	_slider(box, "Restoration", progress, 100)
+	progress.drag_started.connect(func() -> void: _dragging_progress = true)
+	progress.drag_ended.connect(func(_changed: bool) -> void:
+		_dragging_progress = false
+		if not _syncing: _apply_progress(int(progress.value)))
+	progress.value_changed.connect(func(val: float) -> void:
+		if not _syncing and not _dragging_progress: _apply_progress(int(val)))
 	box.add_child(HSeparator.new())
 	for id in Game.UPGRADES:
 		var slider := HSlider.new()
 		upgrades[id] = slider
 		_slider(box, Game.UPGRADES[id].name, slider, Game.UPGRADES[id].cap)
+		slider.value_changed.connect(_on_upgrade_changed.bind(id))
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
 		toggle.add_theme_font_override("font", hud._strong)
@@ -51,23 +69,156 @@ func _ready() -> void:
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 			toggle.add_theme_color_override(state, Hud.INK)
 		box.add_child(toggle)
+	battery.toggled.connect(_on_battery_toggled)
+	fly.toggled.connect(_on_fly_toggled)
 	box.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
 	var actions := HBoxContainer.new()
 	box.add_child(actions)
-	for title in ["Apply & restart", "Exit preview"]:
+	var secondary_title := "Exit preview" if standalone else "Restore run"
+	for title in ["Apply", secondary_title]:
 		var button := Button.new()
 		button.text = title
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_override("font", hud._strong)
 		button.add_theme_font_size_override("font_size", 21)
-		var color := Hud.CORAL if title == "Apply & restart" else Hud.INK
+		var color := Hud.CORAL if title == "Apply" else Hud.INK
 		for style in ["normal", "hover", "pressed"]:
 			button.add_theme_stylebox_override(style, hud._box(color if style == "normal" else color.lightened(0.14), 16, Vector2(14, 12)))
+		button.add_theme_stylebox_override("disabled", hud._box(Hud.INK_SOFT, 16, Vector2(14, 12)))
 		actions.add_child(button)
-		if title == "Apply & restart": button.pressed.connect(_apply)
-		else: button.pressed.connect(main._quit)
+		if title == "Apply":
+			button.pressed.connect(_apply)
+		else:
+			_secondary_btn = button
+			button.pressed.connect(main._quit if standalone else _restore_run)
+	_update_status()
 	_toggle(true)
-	_start_from_args.call_deferred()
+	if standalone: _start_from_args.call_deferred()
+
+
+func _update_status() -> void:
+	if standalone:
+		_status.text = "Temporary session   ·   Saving disabled"
+	elif dirty:
+		_status.text = "Temporary changes   ·   Saving paused"
+	else:
+		_status.text = "Live edit   ·   Changes apply immediately"
+	if _secondary_btn and not standalone:
+		_secondary_btn.disabled = not dirty
+
+
+func _capture_snapshot() -> void:
+	var saved_masks := {
+		"front": Game.masks["front"].duplicate(),
+		"orchard": Game.masks["orchard"].duplicate(),
+	}
+	saved_masks["orchard" if Game.orchard else "front"] = main.lawn.cut_data.duplicate()
+	var buddy_states: Array[Dictionary] = []
+	for b in main.buddies:
+		buddy_states.append({pos = b.ground(), heading = b._heading, active = b.active})
+	_snapshot = {
+		orchard = Game.orchard,
+		masks = saved_masks,
+		coins = Game.coins,
+		levels = Game.levels.duplicate(),
+		found = Game.found.duplicate(),
+		runs = Game.runs,
+		buddy_modes = Game.buddy_modes.duplicate(),
+		game_persist = Game.persist,
+		settings_persist = Settings.persist,
+		state = main.state,
+		battery = main._battery,
+		flow = main.flow,
+		trip = main.trip.duplicate(),
+		pending = main._pending,
+		grace = main._grace,
+		mower_pos = main.mower.ground(),
+		mower_heading = main.mower._heading,
+		mower_active = main.mower.active,
+		buddies = buddy_states,
+	}
+
+
+func _mark_dirty() -> void:
+	if standalone or dirty: return
+	_capture_snapshot()
+	dirty = true
+	Game.persist = false
+	Settings.persist = false
+	_update_status()
+
+
+func _sync_buddies() -> void:
+	var want := Game.levels[&"buddy"]
+	while main.buddies.size() > want:
+		var b: Mower = main.buddies.pop_back()
+		main.lawn.push(b.slot, Vector3(0, -9, 0), 0.01)
+		b.free()
+	while main.buddies.size() < want:
+		main._add_buddy()
+
+
+func _on_lawn_selected(idx: int) -> void:
+	if _syncing: return
+	var next_orchard := idx == 1
+	if Game.orchard == next_orchard: return
+	_mark_dirty()
+	Game.masks["orchard" if Game.orchard else "front"] = main.lawn.cut_data.duplicate()
+	Game.orchard = next_orchard
+	main._build_lawn()
+	main.mower.place(main.lawn.dock, 0)
+	main._snap_camera()
+	main._move_camera(0.0)
+	_syncing = true
+	progress.value = roundf(main.lawn.progress() * 100)
+	_syncing = false
+	if main.state == main.State.DOCKED:
+		main.hud.show_shop(main.trip, main.lawn.progress())
+
+
+func _apply_progress(pct: int) -> void:
+	_mark_dirty()
+	var key := "orchard" if Game.orchard else "front"
+	Game.masks[key] = PackedByteArray()
+	for item in Garden.treasures():
+		Game.found.erase(item.id)
+	main._build_lawn(pct)
+	main.hud._banner.modulate.a = 0
+	if main.state == main.State.DOCKED:
+		main.hud.show_shop(main.trip, main.lawn.progress())
+
+
+func _on_upgrade_changed(val: float, id: StringName) -> void:
+	if _syncing: return
+	var level := int(val)
+	if Game.levels[id] == level: return
+	_mark_dirty()
+	Game.levels[id] = level
+	if id == &"buddy":
+		_sync_buddies()
+	elif id in Game.BUDDY_PARTS:
+		for b in main.buddies: b.configure_buddy()
+	Game.upgraded.emit(id)
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_battery_toggled(on: bool) -> void:
+	if _syncing: return
+	_mark_dirty()
+	unlimited = on
+	if on:
+		main._battery = 1.0
+		main.mower.charge = 1.0
+
+
+func _on_fly_toggled(on: bool) -> void:
+	if _syncing: return
+	_mark_dirty()
+	flying = on
+	if not on:
+		main._snap_camera()
+		main._move_camera(0.0)
 
 
 func _start_from_args() -> void:
@@ -75,6 +226,7 @@ func _start_from_args() -> void:
 	if "--check-preview" in args: return
 	var configured := false
 	var screenshot := ""
+	_syncing = true
 	if "--max-upgrades" in args:
 		for slider in upgrades.values(): slider.value = slider.max_value
 	for arg in args:
@@ -103,8 +255,9 @@ func _start_from_args() -> void:
 					get_tree().quit(2)
 					return
 				upgrades[id].value = int(value)
+	_syncing = false
 	if not configured: return
-	_apply()
+	_apply_configured()
 	print("PREVIEW lawn=", "orchard" if Game.orchard else "front", " progress=", roundi(main.lawn.progress() * 100),
 		" free_camera=", flying, " unlimited_battery=", unlimited, " levels=", Game.levels)
 	if screenshot.is_empty(): return
@@ -113,6 +266,29 @@ func _start_from_args() -> void:
 	var error := get_viewport().get_texture().get_image().save_png(screenshot)
 	if error != OK: printerr("Preview capture failed: ", error_string(error))
 	get_tree().quit(0 if error == OK else 1)
+
+
+func _apply_configured() -> void:
+	Game.reset()
+	Game.orchard = lawn_choice.selected == 1
+	for id in upgrades: Game.levels[id] = int(upgrades[id].value)
+	unlimited = battery.button_pressed
+	flying = fly.button_pressed
+	for buddy in main.buddies: buddy.free()
+	main.buddies.clear()
+	main._build_lawn(int(progress.value))
+	main.mower.place(main.lawn.dock, 0)
+	main._pending = 0
+	main._grace = 0
+	main.hud._banner.modulate.a = 0
+	Game.upgraded.emit(&"blades")
+	for i in Game.levels[&"buddy"]: main._add_buddy()
+	main.state = main.State.DOCKED
+	main.launch()
+	main._snap_camera()
+	main._move_camera(0.0)
+	main.hud.hint_done()
+	_toggle(false)
 
 
 func _slider(box: VBoxContainer, title: String, slider: HSlider, cap: int) -> void:
@@ -139,38 +315,94 @@ func _slider(box: VBoxContainer, title: String, slider: HSlider, cap: int) -> vo
 
 func _toggle(open: bool) -> void:
 	panel.get_parent().visible = open
-	badge.visible = not open
+	badge.visible = not open and (standalone or dirty)
 	get_tree().paused = open
 	if not open:
-		if main.state == main.State.INTRO: main.launch()
+		if main.state == main.State.INTRO and (standalone or dirty):
+			main.mower.place(main.lawn.dock, 0)
+			main.launch()
+			main._snap_camera()
+			main._move_camera(0.0)
+			main.hud.hint_done()
 		return
+	_syncing = true
 	lawn_choice.selected = int(Game.orchard)
 	progress.value = roundf(main.lawn.progress() * 100)
 	for id in upgrades: upgrades[id].value = Game.levels[id]
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
+	_syncing = false
+	_update_status()
 
 
 func _apply() -> void:
-	Game.reset()
-	Game.orchard = lawn_choice.selected == 1
-	for id in upgrades: Game.levels[id] = int(upgrades[id].value)
-	unlimited = battery.button_pressed
-	flying = fly.button_pressed
+	var target_pct := int(progress.value)
+	if Game.orchard != (lawn_choice.selected == 1):
+		_on_lawn_selected(lawn_choice.selected)
+		if int(progress.value) != target_pct:
+			_syncing = true
+			progress.value = target_pct
+			_syncing = false
+			_apply_progress(target_pct)
+	elif _dragging_progress:
+		_dragging_progress = false
+		_apply_progress(target_pct)
+	_toggle(false)
+
+
+func _restore_run() -> void:
+	if _snapshot.is_empty():
+		_toggle(false)
+		return
+	unlimited = false
+	flying = false
+	Game.orchard = _snapshot.orchard
+	Game.masks["front"] = (_snapshot.masks["front"] as PackedByteArray).duplicate()
+	Game.masks["orchard"] = (_snapshot.masks["orchard"] as PackedByteArray).duplicate()
+	Game.coins = _snapshot.coins
+	Game.levels = (_snapshot.levels as Dictionary).duplicate()
+	Game.found.assign(_snapshot.found)
+	Game.runs = _snapshot.runs
+	Game.buddy_modes.assign(_snapshot.buddy_modes)
+	Game.persist = _snapshot.game_persist
+	Settings.persist = _snapshot.settings_persist
 	for buddy in main.buddies: buddy.free()
 	main.buddies.clear()
-	main._build_lawn(int(progress.value))
-	main.mower.place(main.lawn.dock, 0)
-	main._pending = 0
-	main._grace = 0
-	main.hud._banner.modulate.a = 0
+	main._build_lawn()
+	main.mower.place(_snapshot.mower_pos, _snapshot.mower_heading)
+	main.mower.active = _snapshot.mower_active
+	main._battery = _snapshot.battery
+	main.mower.charge = _snapshot.battery
+	main.flow = _snapshot.flow
+	main.trip = (_snapshot.trip as Dictionary).duplicate()
+	main._pending = _snapshot.pending
+	main._grace = _snapshot.grace
+	main.state = _snapshot.state
 	Game.upgraded.emit(&"blades")
-	for i in Game.levels[&"buddy"]: main._add_buddy()
-	main.state = main.State.DOCKED
-	main.launch()
+	Game.coins_changed.emit(Game.coins)
+	for b_state in _snapshot.buddies:
+		main._add_buddy()
+		var b: Mower = main.buddies.back()
+		b.place(b_state.pos, b_state.heading)
+		b.active = b_state.active
+	match main.state:
+		main.State.INTRO:
+			main.hud._intro.show()
+			main.hud._intro.modulate.a = 1.0
+			main.hud._play.modulate.a = 0.0
+			main.hud._shop.visible = false
+		main.State.DOCKED:
+			main.hud._intro.hide()
+			main.hud.show_shop(main.trip, main.lawn.progress())
+		main.State.MOWING:
+			main.hud._intro.hide()
+			main.hud._shop.visible = false
+			main.hud._play.modulate.a = 1.0
 	main._snap_camera()
 	main._move_camera(0.0)
-	main.hud.hint_done()
+	_snapshot.clear()
+	dirty = false
+	_update_status()
 	_toggle(false)
 
 

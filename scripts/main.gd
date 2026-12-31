@@ -84,8 +84,9 @@ func _ready() -> void:
 	if "--preview" in args:
 		Settings.persist = false
 		preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
+		preview.standalone = true
 		add_child(preview)
-		if "--check-preview" in args: add_child((load("res://tools/check_preview.gd") as GDScript).new())
+	if "--check-preview" in args: add_child((load("res://tools/check_preview.gd") as GDScript).new())
 	if "--check" in args: add_child((load("res://tools/check.gd") as GDScript).new())
 	if "--demo" in args: add_child((load("res://tools/demo.gd") as GDScript).new())
 	if "--campaign" in args: add_child((load("res://tools/campaign.gd") as GDScript).new())
@@ -332,12 +333,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			KEY_F3:
-				if OS.is_debug_build() and not preview and state not in [State.DYING, State.TRAVEL]:
-					var pid := OS.create_instance(["--path", ProjectSettings.globalize_path("res://"),
-						"--display-driver", DisplayServer.get_name().to_lower(),
-						"--audio-driver", "Dummy", "--", "--preview"])
-					if pid > 0: hud.open_settings()
-					else: push_error("Could not launch preview. Run with -- --preview.")
+				if OS.is_debug_build() and not preview and not hud.is_settings_open() and state not in [State.DYING, State.TRAVEL]:
+					preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
+					add_child(preview)
+					get_viewport().set_input_as_handled()
 				return
 			KEY_F11:
 				var cur := int(Settings.get_value(&"window_mode"))
