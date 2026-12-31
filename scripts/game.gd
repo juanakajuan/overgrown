@@ -13,12 +13,12 @@ const GOAL := 0.97
 
 ## cost of level n = base * growth^n
 const UPGRADES: Dictionary[StringName, Dictionary] = {
-	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 1.75, cap = 8, desc = "Cut a broader strip"},
-	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.65, cap = 8, desc = "Eco at Lv %d · ½ drain on cut grass" % ECO_LEVEL},
-	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 1.8, cap = 7, desc = "Drive faster"},
+	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 2.05, cap = 8, desc = "Cut a broader strip"},
+	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.95, cap = 8, desc = "Eco at Lv %d · ½ drain on cut grass" % ECO_LEVEL},
+	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 2.1, cap = 7, desc = "Drive faster"},
 	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, desc = "Cut brush and thick grass faster"},
-	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 1.85, cap = 8, desc = "More coins, double gold bonus"},
-	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 3.0, cap = 2, desc = "Mows even while docked"},
+	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 2.0, cap = 8, desc = "More coins, double gold bonus"},
+	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 5.0, cap = 2, desc = "Mows even while docked"},
 	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, desc = "Share of your speed"},
 	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, desc = "Share of your cut width"},
 }
