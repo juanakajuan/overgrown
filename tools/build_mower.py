@@ -1,6 +1,6 @@
-"""Builds the robot mower: blender -b --factory-startup -P tools/build_mower.py -- [--render out.png] [--no-bake] [--only=mower|dock]
+"""Builds the robot mower: blender -b --factory-startup -P tools/build_mower.py -- [--render out.png] [--no-bake] [--only=mower|dock] [--hq]
 
---only bakes and exports just that model. Each bake keeps every core busy for minutes.
+--only bakes and exports just that model. --hq restores 4K supersampled baking for release assets.
 
 The shell is one analytic surface. Every detail that sits on it (visor, eyes,
 stripes, vents, LEDs) is a patch projected onto that surface, so nothing floats
@@ -11,6 +11,7 @@ from mathutils import Vector
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 ONLY = next((a.split("=")[1] for a in ARGS if a.startswith("--only=")), "")
+HQ = "--hq" in ARGS
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets/models/mower")
 
@@ -164,7 +165,7 @@ def worn(name, col, rough, metal=0.0, chip=(.16, .15, .14), chip_amt=.5, dirt_am
             mp = node("ShaderNodeMapping"); mp.inputs["Scale"].default_value = stretch; L.new(tc, mp.inputs["Vector"]); v = mp.outputs[0]
         L.new(v, n.inputs["Vector"]); return n.outputs["Fac"]
     # edges: difference between the bevelled and the true normal
-    bev = node("ShaderNodeBevel", samples=8); bev.inputs["Radius"].default_value = .006
+    bev = node("ShaderNodeBevel", samples=8 if HQ else 4); bev.inputs["Radius"].default_value = .006
     geo = node("ShaderNodeNewGeometry")
     dot = node("ShaderNodeVectorMath", operation="DOT_PRODUCT")
     L.new(bev.outputs[0], dot.inputs[0]); L.new(geo.outputs["Normal"], dot.inputs[1])
@@ -172,7 +173,7 @@ def worn(name, col, rough, metal=0.0, chip=(.16, .15, .14), chip_amt=.5, dirt_am
     chips = ramp(math_("ADD", math_("MULTIPLY", edge, .34), noise(42, 9)), .70, .73)
     chips = math_("MULTIPLY", chips, chip_amt * 1.6)
     scr = math_("MULTIPLY", ramp(noise(60, 3, (1, .05, 1)), .66, .72), .22 * chip_amt)
-    ao = node("ShaderNodeAmbientOcclusion", samples=16); ao.inputs["Distance"].default_value = .05
+    ao = node("ShaderNodeAmbientOcclusion", samples=16 if HQ else 4); ao.inputs["Distance"].default_value = .05
     cav = ramp(ao.outputs["AO"], .85, .35)
     pos = node("ShaderNodeSeparateXYZ"); L.new(tc, pos.inputs[0])
     low = ramp(pos.outputs["Z"], .17, .03)
@@ -359,16 +360,17 @@ def bake_and_export(name, baked, everything, active):
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=.002, area_weight=0.3)
     bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.002)
     bpy.ops.object.mode_set(mode="OBJECT")
-    scene.cycles.samples = 6; scene.render.bake.margin = 6
+    scene.cycles.samples = 6 if HQ else 2; scene.render.bake.margin = 6 if HQ else 4
+    bake_res = 4096 if HQ else 2048
     imgs = {}
     for kind in ("COL", "ORM"):
-        im = bpy.data.images.new(f"{name}_{kind.lower()}", 4096, 4096); imgs[kind] = im
+        im = bpy.data.images.new(f"{name}_{kind.lower()}", bake_res, bake_res); imgs[kind] = im
         if kind == "ORM": im.colorspace_settings.name = "Non-Color"
         for m in MATS:
             nt = m.node_tree; t = nt.nodes.new("ShaderNodeTexImage"); t.image = im; nt.nodes.active = t
             nt.links.new(nt.nodes["EMIT_" + kind].outputs[0], nt.nodes["Material Output"].inputs["Surface"])
         bpy.ops.object.bake(type="EMIT")
-        im.scale(2048, 2048)
+        if bake_res != 2048: im.scale(2048, 2048)
         im.filepath_raw = os.path.join(OUT, im.name + ".png"); im.file_format = "PNG"; im.save()
     fin = bpy.data.materials.new(name + "_baked"); fin.use_nodes = True; nt = fin.node_tree; b = nt.nodes["Principled BSDF"]
     tc = nt.nodes.new("ShaderNodeTexImage"); tc.image = imgs["COL"]; to = nt.nodes.new("ShaderNodeTexImage"); to.image = imgs["ORM"]
