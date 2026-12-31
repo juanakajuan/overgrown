@@ -31,6 +31,13 @@ const OBSTACLES: Array[Vector3] = [
 	Vector3(1.75, 10.6, 0.46),   # and the chest
 ]
 
+const FRUIT_TREES: Array[Vector3] = [
+	Vector3(-4, 5, 0.55), Vector3(4, 5, 0.55),
+	Vector3(-5, -1, 0.55), Vector3(5, -1, 0.55),
+	Vector3(-4, -7, 0.55), Vector3(4, -7, 0.55),
+]
+var obstacles: Array[Vector3] = OBSTACLES
+
 const FLOWERS: Array[Dictionary] = [
 	{path = "res://assets/models/dandelion_01/dandelion_01.gltf", height = 0.36, count = 90, color = Color(1.0, 0.78, 0.1), clumps = 7},
 	{path = "res://assets/models/flower_ursinia/flower_ursinia.gltf", height = 0.40, count = 90, color = Color(1.0, 0.55, 0.08), clumps = 5},
@@ -55,17 +62,26 @@ var _noise := FastNoiseLite.new()
 var _uncut_bins := PackedInt32Array()
 
 
-static func path_x(z: float) -> float: return 4.5 * sin((9.6 - z) * 0.22)
+static func at_gate(x: float) -> bool:
+	return absf(x) < 1.8 if Game.orchard else absf(x + 5.0) < 0.9
+
+
+static func path_x(z: float) -> float: return 0.0 if Game.orchard else 4.5 * sin((9.6 - z) * 0.22)
 
 
 static func path_distance(p: Vector2) -> float:
+	if Game.orchard: return absf(p.x)
 	var a := (9.6 - p.y) * 0.22
 	var slope := 4.5 * 0.22 * cos(a)
 	return absf(p.x - path_x(p.y)) / sqrt(1.0 + slope * slope)
 
 
 func setup(saved_mask: PackedByteArray) -> void:
-	_noise.seed = 11
+	if Game.orchard:
+		obstacles = FRUIT_TREES.duplicate()
+		obstacles.append_array([Vector3(-2, 10.6, 0.5), Vector3(2, 10.6, 0.5),
+			Vector3(-2.85, 10.6, 0.45), Vector3(1.1, 10.6, 0.3)])
+	_noise.seed = 37 if Game.orchard else 11
 	_noise.frequency = 0.11
 	_noise.fractal_octaves = 3
 	_build_maps(saved_mask)
@@ -102,9 +118,13 @@ func _build_maps(saved: PackedByteArray) -> void:
 			var far := smoothstep(4.0, 17.0, p.distance_to(DOCK))
 			var tough := clampf(smoothstep(0.30, 0.85, far * 0.95 + n * 0.75), 0.0, 1.0)
 			var height := 0.40 + 0.13 * _noise.get_noise_2d(p.x * 2.3 + 60, p.y * 2.3) + 0.26 * tough
-			var density := smoothstep(0.52, 0.80, path_distance(p) + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if p.y > -13.2 and p.y < 9.7 else 1.0
+			if Game.orchard:
+				var weeds := smoothstep(0.1, 0.65, n + 0.45 * absf(sin(p.x * 0.75)))
+				tough = maxf(tough, 0.48 + weeds * 0.52)
+				height += 0.24 * weeds
+			var density := smoothstep(0.52, 0.80, path_distance(p) + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if p.y < 9.7 else 1.0
 			density *= smoothstep(1.02, 1.35, ((p - DOCK) / Vector2(0.95, 1.05)).length())
-			for o in OBSTACLES:
+			for o in obstacles:
 				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))
 			field_data[i] = int(clampf(height, 0, 1) * 255)
 			field_data[i + 1] = int(tough * 255)
@@ -355,6 +375,7 @@ func _chunk(mm: MultiMesh, mat: Material, at: Vector3, rng: RandomNumberGenerato
 func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/ground.gdshader")
+	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"field_tex", field_tex)
 	m.set_shader_parameter(&"cut_tex", _cut_tex)
 	m.set_shader_parameter(&"noise_tex", noise_tex)
@@ -380,7 +401,7 @@ func _build_flowers() -> void:
 		var parts := Props.meshes(kind.path)
 		var lists: Array[Array] = []
 		for p in parts: lists.append([])
-		for c in kind.clumps:
+		for c in kind.clumps * (2 if Game.orchard else 1):
 			var center := Vector2(rng.randf_range(-11, 11), rng.randf_range(-11, 10))
 			for i in kind.count / kind.clumps:
 				var at := center + Vector2.from_angle(rng.randf() * TAU) * absf(rng.randfn(0, 0.95))

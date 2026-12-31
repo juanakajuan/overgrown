@@ -79,6 +79,7 @@ func _run() -> void:
 	Game.coins = 0
 	Game.levels[&"blades"] = 0
 	expect("a save restores coins, upgrades and the lawn", Game.load_game() == main.lawn.cut_data and is_equal_approx(Game.coins, coins) and Game.levels[&"blades"] == 1)
+	expect("the gate starts closed", main.garden.gate.visible and not main.hud._travel.visible)
 	main.launch()
 	var patch := Vector2(-8.0, -5.0)
 	for z in range(-120, 121, 4):
@@ -123,6 +124,66 @@ func _run() -> void:
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
+	await _orchard()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	get_tree().quit(mini(failed, 1))
+
+
+func _orchard() -> void:
+	# Recreate a pre-Orchard save just over the threshold, with no unlock flag.
+	main.buddies[0].active = false
+	var mask: PackedByteArray = main.lawn.cut_data.duplicate()
+	var remove := floori(main.lawn.mowable_cells * 0.03)
+	for y in range(Lawn.FIRST, Lawn.RES - Lawn.FIRST):
+		for x in range(Lawn.FIRST, Lawn.RES - Lawn.FIRST):
+			var i := (y * Lawn.RES + x) * 4
+			if main.lawn.field_data[i + 3] > 127 and remove > 0:
+				mask[i] = 0
+				remove -= 1
+	var file := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({coins = 1234, levels = Game.levels, runs = 9, found = Game.found,
+		mask = Marshalls.raw_to_base64(mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = mask.size()}))
+	file.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy 97% save opens the gate", not main.garden.gate.visible and main.lawn.progress() >= 0.97 and main.lawn.progress() < 0.971)
+	expect("legacy wallet restored", Game.coins == 1234 and Game.runs == 9)
+	main.mower.place(Vector2(-5, -11.4), 0)
+	key(KEY_W, true)
+	await wait(0.35)
+	# Driving onto the threshold can cut the edge of the path.
+	var wallet := Game.coins
+	mask = main.lawn.cut_data.duplicate()
+	key(KEY_W, false)
+	await wait(0.8)
+	expect("driving through enters a fresh Orchard", Game.orchard and main.lawn.progress() == 0)
+	if not Game.orchard: return
+	expect("wallet, upgrades and buddies travel", is_equal_approx(Game.coins, wallet) and Game.levels[&"blades"] == 1 and main.buddies[0].lawn == main.lawn)
+	var apple: Vector2 = main.garden.orchard._fallen.keys()[0]
+	main.lawn.cut(apple, 0.2, Vector2.UP)
+	await wait(0.1)
+	expect("apple pays and boosts flow", Game.coins >= wallet + 35 and main.flow >= 0.17)
+	main.lawn.cut(Orchard.FINDS[0].spot, 0.45, Vector2.UP)
+	await wait(0.1)
+	await main._power_down()
+	var cells: int = main.lawn.cut_cells
+	var coins := Game.coins
+	Game.orchard = false
+	Game.found.clear()
+	Game.load_game()
+	main._build_lawn()
+	expect("resume restores Orchard, finds and picked fruit", Game.orchard and main.lawn.cut_cells == cells and &"pail" in Game.found and apple not in main.garden.orchard._fallen)
+	main.hud._travel.pressed.emit()
+	await wait(0.8)
+	expect("dock returns to the original lawn", not Game.orchard and main.lawn.cut_data == mask and &"gnome" in Game.found)
+	await main._travel()
+	expect("revisit keeps progress without repaying fruit or finds", main.lawn.cut_cells == cells and is_equal_approx(Game.coins, coins))
+	main.lawn.cut(Vector2.ZERO, 20, Vector2.UP)
+	await wait(0.2)
+	expect("Orchard completion earns the golden apple", main._won and main.hud._banner_title.text == "Harvest complete" and Game.coins >= coins + 1500)
+	coins = Game.coins
+	Game.load_game()
+	main._build_lawn()
+	await wait(0.1)
+	expect("completed Orchard pays only once", main._won and is_equal_approx(Game.coins, coins))

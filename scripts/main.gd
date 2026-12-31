@@ -1,11 +1,10 @@
 extends Node3D
 ## The loop: wake up, mow until the battery dies, dock, spend, go again.
 
-enum State { INTRO, MOWING, DYING, DOCKED }
+enum State { INTRO, MOWING, DYING, DOCKED, TRAVEL }
 
 const COINS_PER_M2 := 8.0
 const WAKE_SPOT := Vector2(-1.05, 7.7)
-const GOAL := 0.97            ## the last stray blades are not worth hunting
 const GUIDE_THRESHOLD := 0.90
 const GUIDE_BEACONS := 6
 
@@ -46,15 +45,7 @@ func _ready() -> void:
 		Game.save_path = "user://check.json"
 		DirAccess.remove_absolute(Game.save_path)
 	var saved := Game.load_game()
-	lawn = Lawn.new()
-	add_child(lawn)
-	lawn.setup(saved)
-	garden = Garden.new()
-	add_child(garden)
-	garden.setup()
-	_milestone = int(lawn.progress() * 4)
-	_won = lawn.progress() >= GOAL
-	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
+	_build_lawn()
 	for i in GUIDE_BEACONS:
 		var beacon := Effects.patch_beacon()
 		beacon.visible = false
@@ -84,12 +75,56 @@ func _ready() -> void:
 	hud.reset_pressed.connect(_reset)
 	hud.quit_pressed.connect(_quit)
 	Settings.changed.connect(_on_setting_changed)
-	lawn.flower_cut.connect(_on_flower)
+	hud.travel_pressed.connect(_travel)
 	Game.treasure_found.connect(func(id: StringName, _r: int) -> void: if id == &"boombox": Sfx.start_music())
 	_snap_camera()
 	hud.show_intro(not saved.is_empty())
 	if "--check" in args: add_child((load("res://tools/check.gd") as GDScript).new())
 	if "--demo" in args: add_child((load("res://tools/demo.gd") as GDScript).new())
+
+
+func _build_lawn() -> void:
+	if lawn: lawn.free()
+	if garden: garden.free()
+	lawn = Lawn.new()
+	add_child(lawn)
+	lawn.setup(Game.current_mask())
+	garden = Garden.new()
+	add_child(garden)
+	garden.setup(lawn)
+	_milestone = int(lawn.progress() * 4)
+	_won = lawn.progress() >= Game.GOAL
+	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
+	lawn.flower_cut.connect(_on_flower)
+	_guide_patches.clear()
+	if _won: _open_reward()
+	if mower: mower.lawn = lawn
+	for i in buddies.size():
+		buddies[i].lawn = lawn
+		buddies[i].place(Lawn.DOCK + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
+
+
+func _open_reward() -> void:
+	if Game.orchard: garden.orchard.trophy()
+	else: garden.gate.visible = false
+
+
+func _travel() -> void:
+	if state not in [State.MOWING, State.DOCKED] or not (Game.orchard or _won): return
+	if state == State.MOWING: Game.runs += 1
+	state = State.TRAVEL
+	mower.active = false
+	await hud.fade(true)
+	Game.save_game(lawn.cut_data)
+	Game.orchard = not Game.orchard
+	_build_lawn()
+	mower.place(Lawn.DOCK, 0)
+	Game.save_game(lawn.cut_data)
+	_pending = 0
+	state = State.DOCKED
+	launch()
+	_snap_camera()
+	hud.fade(false)
 
 
 func _make_mower(slot: int, buddy: bool) -> Mower:
@@ -117,7 +152,7 @@ func _add_buddy() -> void:
 # ---------------------------------------------------------------- flow of a trip
 
 func launch() -> void:
-	if state == State.MOWING or state == State.DYING: return
+	if state not in [State.INTRO, State.DOCKED]: return
 	state = State.MOWING
 	_battery = 1.0
 	flow = 0.0
@@ -130,6 +165,10 @@ func launch() -> void:
 	Sfx.muffle(false)
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
+	if Game.orchard:
+		hud.announce("The Orchard", "Golden apple earned." if _won else "Mow fallen apples for coins and a burst of flow.", "")
+	elif _won:
+		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "")
 
 
 func _power_down() -> void:
@@ -202,6 +241,36 @@ func _on_flower(at: Vector3, color: Color) -> void:
 	Sfx.play("cut_4", -20, randf_range(1.2, 1.5))
 
 
+func _harvest() -> void:
+	if Game.orchard:
+		var apples := garden.orchard.harvest(lawn)
+		if apples:
+			var bonus := apples * 35
+			Game.add_coins(bonus)
+			if state != State.MOWING: return
+			trip.coins += bonus
+			_pending += bonus
+			flow = minf(flow + 0.18 * apples, 1.0)
+			_grace = 0.8
+			Sfx.play("cut_4", -5, 0.75 + flow * 0.5)
+
+
+func _complete() -> void:
+	_won = true
+	_open_reward()
+	if Game.orchard:
+		Game.add_coins(1500)
+		trip.coins += 1500
+		hud.announce("Harvest complete", "A golden apple awaits you at the dock.", "+1500")
+	else:
+		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "")
+	Game.save_game(lawn.cut_data)
+	Sfx.play("find", -4, 0.8)
+	for i in 9:
+		Effects.burst(self, mower.position + Vector3(randf_range(-2, 2), 0.4, randf_range(-2, 2)), Color.from_hsv(randf(), 0.6, 1.0), true)
+	if state == State.DOCKED: hud.show_shop(trip, lawn.progress())
+
+
 func _track_progress() -> void:
 	for def in garden.reveal(lawn):
 		Game.find_treasure(def.id, def.reward)
@@ -210,13 +279,9 @@ func _track_progress() -> void:
 		Sfx.play("find", -5)
 		mower.cheer()
 	var p := lawn.progress()
-	if not _won and p >= GOAL:
-		_won = true
-		hud.announce("The lawn is yours again", "Beyond the gap in the fence, something rustles. To be continued.", "")
-		Sfx.play("find", -4, 0.8)
-		for i in 9:
-			Effects.burst(self, mower.position + Vector3(randf_range(-2, 2), 0.4, randf_range(-2, 2)), Color.from_hsv(randf(), 0.6, 1.0), true)
-	elif int(p * 4) > _milestone and p < GOAL:
+	if not _won and p >= Game.GOAL:
+		_complete()
+	elif int(p * 4) > _milestone and p < Game.GOAL:
 		_milestone = int(p * 4)
 		var bonus := 200 * _milestone
 		Game.add_coins(bonus)
@@ -272,6 +337,9 @@ func _read_input() -> Vector2:
 
 func _process(dt: float) -> void:
 	_time += dt
+	_harvest()
+	if state != State.MOWING and not _won and lawn.progress() >= Game.GOAL:
+		_complete()
 	if state == State.MOWING:
 		if not autopilot: mower.want = _read_input()
 		else: mower.steer_self(dt)
@@ -290,13 +358,18 @@ func _process(dt: float) -> void:
 			Sfx.coin(flow)
 		if mower.fresh() > 0.15: Sfx.snip(mower.fresh())
 		_track_progress()
-		if _battery <= 0: _power_down()
+		var at := mower.ground()
+		if _battery <= 0:
+			_power_down()
+		elif (Game.orchard or _won) and at.y < -11.5 and mower.want.y < -0.5 and Lawn.at_gate(at.x):
+			_travel()
 	else:
 		mower.want = Vector2.ZERO
 		flow = 0.0
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
 	_move_camera(dt)
+	if Game.orchard: garden.orchard.clear_view(camera.position, mower.position)
 	_update_guide(dt)
 
 

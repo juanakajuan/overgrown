@@ -10,12 +10,14 @@ uniform sampler2D soil_r : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_r : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform bool orchard;
 uniform vec2 tree_at = vec2(6.4, -6.2);
 uniform float map_size = 30.0;
 
 varying vec3 wp;
 
 float path_dist(vec2 p) { // keep in step with Lawn.path_x
+	if (orchard) return abs(p.x);
 	float a = (9.6 - p.y) * 0.22;
 	float slope = 4.5 * 0.22 * cos(a);
 	return abs(p.x - 4.5 * sin(a)) / sqrt(1.0 + slope * slope);
@@ -37,7 +39,7 @@ void fragment() {
 	vec3 stone = texture(stone_d, pu).rgb;
 	vec3 stone_arm = texture(stone_r, pu).rgb;
 	float pad = length((wp.xz - vec2(0.0, 9.6)) / vec2(1.05, 1.15)) * 0.55;
-	float inside = step(-13.2, wp.z) * step(wp.z, 9.7);
+	float inside = step(wp.z, 9.7);
 	float d = min(mix(9.0, path_dist(wp.xz), inside), pad);
 	float k = smoothstep(0.66, 0.46, d + (n - 0.5) * 0.28);
 	// stones win over soil by their own height, so the edge follows the cobbles
@@ -51,7 +53,7 @@ void fragment() {
 	vec3 col = mix(under, stone, k);
 	// fallen blossom under the jacaranda
 	float litter = smoothstep(0.60, 0.72, texture(noise_tex, wp.xz * 1.7).r + 0.32 * smoothstep(5.2, 1.0, distance(wp.xz, tree_at)) - 0.14);
-	col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
+	if (!orchard) col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
 	ALBEDO = col;
 	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
 	NORMAL_MAP_DEPTH = 1.1;
