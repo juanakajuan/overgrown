@@ -1,0 +1,107 @@
+shader_type spatial;
+render_mode cull_disabled, world_vertex_coords, diffuse_burley;
+
+// Each instance is one blade. Position, height, lean and colour all come from
+// two maps: field (what grows here) and cut (what the mower did to it).
+
+uniform sampler2D field_tex : repeat_disable, filter_linear; // R height, G toughness, B tint, A density
+uniform sampler2D cut_tex : repeat_disable, filter_linear;   // R cut, GB mowing direction, A freshness
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform float map_size = 30.0;
+uniform float max_height = 0.6;
+uniform vec4 pushers[3];                                     // xyz, radius
+uniform vec2 wind_dir = vec2(0.8, 0.6);
+uniform float wind_strength = 1.0;
+uniform float width_scale = 1.0;
+uniform bool seed_heads = false;
+
+uniform vec3 root_col : source_color = vec3(0.10, 0.17, 0.07);
+uniform vec3 mid_col : source_color = vec3(0.38, 0.54, 0.15);
+uniform vec3 tip_col : source_color = vec3(0.76, 0.79, 0.33);
+uniform vec3 dry_col : source_color = vec3(0.80, 0.66, 0.36);
+uniform vec3 thick_col : source_color = vec3(0.17, 0.38, 0.22);
+uniform vec3 lawn_col : source_color = vec3(0.45, 0.66, 0.20);
+
+varying vec3 v_normal;
+varying vec4 v_data;   // t, cut, tint, random
+varying vec3 v_extra;  // toughness, stripe, gust
+
+void vertex() {
+	vec3 root = MODEL_MATRIX[3].xyz;
+	vec2 facing = normalize(MODEL_MATRIX[0].xz);
+	vec4 r = INSTANCE_CUSTOM;
+	vec2 uv = root.xz / map_size + 0.5;
+	vec4 field = textureLod(field_tex, uv, 0.0);
+	vec4 cut = textureLod(cut_tex, uv, 0.0);
+	float t = UV.y;
+	float c = smoothstep(0.25, 0.75, cut.r);
+	float presence = seed_heads ? step(0.45, field.g) * step(0.7, field.a) * (1.0 - step(0.35, cut.r)) : field.a;
+	float to_cam = distance(root, CAMERA_POSITION_WORLD);
+
+	float h = field.r * max_height * (0.62 + 0.62 * r.y * r.y);
+	if (seed_heads) h *= 1.28;
+	h = mix(h, min(h, 0.026 + 0.012 * r.y), c);
+
+	// resting lean, then wind, then whatever is driving past
+	vec2 lean = facing * (0.18 + 0.55 * r.z);
+	float gust = textureLod(noise_tex, root.xz * 0.035 - wind_dir * TIME * 0.055, 0.0).r;
+	gust = smoothstep(0.35, 0.8, gust);
+	float flutter = sin(TIME * (3.0 + 2.5 * r.w) + r.x * 6.283 + root.x * 2.0) * 0.06;
+	lean += wind_dir * wind_strength * (0.10 + 0.62 * gust + flutter);
+	vec2 mow_dir = cut.gb * 2.0 - 1.0;
+	lean = mix(lean, mow_dir * 0.85 + facing * 0.28, c);
+	float squash = 1.0;
+	for (int i = 0; i < 3; i++) {
+		vec2 away = root.xz - pushers[i].xz;
+		float d = length(away);
+		float f = smoothstep(pushers[i].w, pushers[i].w * 0.45, d) * (1.0 - c);
+		lean = mix(lean, away / max(d, 0.001) * 1.25, f);
+		squash *= 1.0 - 0.45 * f;
+	}
+	h *= squash;
+	float bend = min(length(lean), 1.3);
+	vec2 dir = lean / max(length(lean), 0.001);
+	float a = bend * t * 0.95;
+	vec3 pos = root;
+	pos.xz += dir * h * t * sin(a);
+	pos.y += h * t * cos(a * 0.9);
+	vec3 tangent = normalize(vec3(dir.x * sin(a), cos(a), dir.y * sin(a)));
+
+	vec3 side = normalize(vec3(-facing.y, 0.0, facing.x));
+	vec3 cam_side = normalize(cross(vec3(0.0, 1.0, 0.0), CAMERA_POSITION_WORLD - root));
+	side = normalize(mix(side, cam_side * sign(dot(side, cam_side) + 0.0001), 0.45));
+	float w = mix(0.0030, 0.0052, r.x) * width_scale * (1.0 + to_cam * 0.085);
+	float shape = seed_heads
+		? mix(0.32, 1.55 * sin(clamp((t - 0.72) / 0.28, 0.0, 1.0) * 3.14159), step(0.72, t))
+		: mix(1.0 - pow(t, 2.2), 1.05, c * 0.75);
+	pos += side * UV.x * w * shape * step(r.x * 0.96 + 0.02, presence);
+	if (presence < r.x * 0.96 + 0.02) pos = root - vec3(0.0, 0.05, 0.0);
+
+	vec3 n = normalize(cross(side, tangent));
+	n *= sign(dot(n, CAMERA_POSITION_WORLD - root) + 0.0001);
+	v_normal = normalize(n * 0.55 + side * UV.x * 0.45 + vec3(0.0, mix(0.75, 1.3, c), 0.0));
+	VERTEX = pos;
+	NORMAL = v_normal;
+	v_data = vec4(t, c, field.b, r.w);
+	v_extra = vec3(field.g, dot(mow_dir, normalize((root - CAMERA_POSITION_WORLD).xz)), gust);
+}
+
+void fragment() {
+	float t = v_data.x, c = v_data.y;
+	vec3 tall = mix(root_col, mid_col, smoothstep(0.0, 0.55, t));
+	tall = mix(tall, tip_col, smoothstep(0.45, 1.0, t) * (0.35 + 0.65 * v_data.z));
+	tall = mix(tall, thick_col * (0.35 + 0.95 * t), smoothstep(0.35, 0.7, v_extra.x) * 0.62);
+	tall = mix(tall, dry_col, step(0.88, v_data.w) * smoothstep(0.15, 0.8, t) * 0.8);
+	tall *= 0.92 + 0.22 * v_extra.z;
+	if (seed_heads) tall = mix(mid_col * 0.8, dry_col, smoothstep(0.35, 0.8, t));
+	vec3 lawn = lawn_col * mix(0.42, 1.08, t) * (1.0 + 0.36 * v_extra.y);
+	lawn = mix(lawn, lawn * vec3(1.22, 1.06, 0.72), v_data.z * 0.45);
+	vec3 col = mix(tall, lawn, c) * (0.84 + 0.32 * v_data.w);
+	ALBEDO = col;
+	BACKLIGHT = col * mix(1.15, 0.45, c) * smoothstep(0.05, 0.7, t);
+	ROUGHNESS = 0.62;
+	SPECULAR = 0.28;
+	AO = mix(mix(0.22, 1.0, smoothstep(0.0, 0.65, t)), mix(0.6, 1.0, t), c);
+	AO_LIGHT_AFFECT = 0.55;
+	NORMAL = normalize((VIEW_MATRIX * vec4(v_normal, 0.0)).xyz);
+}

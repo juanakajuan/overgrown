@@ -1,0 +1,61 @@
+shader_type spatial;
+render_mode world_vertex_coords;
+
+uniform sampler2D field_tex : repeat_disable, filter_linear;
+uniform sampler2D cut_tex : repeat_disable, filter_linear;
+uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D soil_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D soil_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D soil_r : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D stone_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D stone_r : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec2 tree_at = vec2(6.4, -6.2);
+uniform float map_size = 30.0;
+
+varying vec3 wp;
+
+float path_dist(vec2 p) { // keep in step with Lawn.path_x
+	float a = (9.6 - p.y) * 0.22;
+	float slope = 4.5 * 0.22 * cos(a);
+	return abs(p.x - 4.5 * sin(a)) / sqrt(1.0 + slope * slope);
+}
+
+void vertex() {
+	wp = VERTEX;
+	TANGENT = vec3(1.0, 0.0, 0.0);
+	BINORMAL = vec3(0.0, 0.0, 1.0);
+}
+
+void fragment() {
+	vec2 uv = wp.xz / map_size + 0.5;
+	vec4 field = texture(field_tex, uv);
+	float cut = texture(cut_tex, uv).r;
+	vec2 su = wp.xz / 1.9, pu = wp.xz / 1.7;
+	float n = texture(noise_tex, wp.xz * 0.21).r;
+	vec3 soil = texture(soil_d, su).rgb;
+	vec3 stone = texture(stone_d, pu).rgb;
+	vec3 stone_arm = texture(stone_r, pu).rgb;
+	float pad = length((wp.xz - vec2(0.0, 9.6)) / vec2(1.05, 1.15)) * 0.55;
+	float inside = step(-13.2, wp.z) * step(wp.z, 9.7);
+	float d = min(mix(9.0, path_dist(wp.xz), inside), pad);
+	float k = smoothstep(0.66, 0.46, d + (n - 0.5) * 0.28);
+	// stones win over soil by their own height, so the edge follows the cobbles
+	k = smoothstep(0.35, 0.65, k * 0.75 + k * stone_arm.r * 0.5);
+	vec3 moss = vec3(0.10, 0.14, 0.035);
+	stone = mix(stone * vec3(1.02, 0.94, 0.82), moss, smoothstep(0.62, 0.35, stone_arm.r) * 0.75);
+	stone = mix(stone, moss * 1.1, smoothstep(0.55, 0.75, texture(noise_tex, wp.xz * 0.09 + 0.3).r) * 0.45);
+	vec3 lawn = mix(soil * vec3(0.42, 0.62, 0.26), vec3(0.055, 0.105, 0.022), 0.55);
+	vec3 under = mix(vec3(0.020, 0.030, 0.010), lawn, cut) * (0.8 + 0.5 * n);
+	under = mix(soil * vec3(0.36, 0.38, 0.20), under, smoothstep(0.05, 0.6, field.a));
+	vec3 col = mix(under, stone, k);
+	// fallen blossom under the jacaranda
+	float litter = smoothstep(0.60, 0.72, texture(noise_tex, wp.xz * 1.7).r + 0.32 * smoothstep(5.2, 1.0, distance(wp.xz, tree_at)) - 0.14);
+	col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
+	ALBEDO = col;
+	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
+	NORMAL_MAP_DEPTH = 1.1;
+	ROUGHNESS = mix(0.95, texture(stone_r, pu).g * 0.9, k);
+	SPECULAR = mix(0.15, 0.4, k);
+	AO = mix(mix(0.6, 1.0, cut), stone_arm.r, k);
+}

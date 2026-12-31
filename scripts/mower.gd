@@ -1,0 +1,213 @@
+class_name Mower
+extends Node3D
+## The robot: drives, cuts and emotes. A buddy is the same machine steering itself.
+
+signal mowed(area: float, toughness: float)
+
+const MODEL := "res://assets/models/mower/mower.glb"
+const BODY_RADIUS := 0.30
+const BLADE_MODEL_RADIUS := 0.262
+
+var lawn: Lawn
+var slot := 0                 ## which grass pusher this mower owns
+var active := false
+var want := Vector2.ZERO      ## requested direction on the ground plane, length 0..1
+var velocity := Vector2.ZERO
+var charge := 1.0
+var is_buddy := false
+var cut_scale := 1.0
+var speed_scale := 1.0
+var strain := 0.0             ## 0..1, how hard the grass is resisting
+
+var _heading := 0.0
+var _model: Node3D
+var _parts: Dictionary[String, Node3D] = {}
+var _leds: Array[StandardMaterial3D] = []
+var _eye_mat: StandardMaterial3D
+var _clippings: GPUParticles3D
+var _dust: GPUParticles3D
+var _headlight: SpotLight3D
+var _spin := 0.0
+var _reach := 0.95
+var _blink := 2.0
+var _joy := 0.0
+var _wobble := Vector2.ZERO
+var _wobble_vel := Vector2.ZERO
+var _last_vel := Vector2.ZERO
+var _fresh := 0.0
+var _target := Vector2.INF
+var _retarget := 0.0
+
+
+func _ready() -> void:
+	_model = (load(MODEL) as PackedScene).instantiate()
+	add_child(_model)
+	for n in ["EyeL", "EyeR", "WheelL", "WheelR", "CasterL", "CasterR", "Blade", "Antenna", "Glass", "Led0", "Led1", "Led2", "Led3", "Led4"]:
+		_parts[n] = _model.find_child(n, true, false)
+	_eye_mat = StandardMaterial3D.new()
+	_eye_mat.albedo_color = Color.BLACK
+	_eye_mat.emission_enabled = true
+	_eye_mat.emission = Color(1.0, 0.62, 0.24) if not is_buddy else Color(0.4, 0.9, 1.0)
+	_eye_mat.emission_energy_multiplier = 0.0
+	(_parts.EyeL as MeshInstance3D).material_override = _eye_mat
+	(_parts.EyeR as MeshInstance3D).material_override = _eye_mat
+	for i in 5:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.02, 0.03, 0.02)
+		m.emission_enabled = true
+		(_parts["Led%d" % i] as MeshInstance3D).material_override = m
+		_leds.append(m)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.012, 0.014, 0.018)
+	glass.roughness = 0.06
+	glass.metallic_specular = 0.8
+	glass.clearcoat_enabled = true
+	(_parts.Glass as MeshInstance3D).material_override = glass
+	if is_buddy: _tint_body()
+	_headlight = SpotLight3D.new()
+	_headlight.position = Vector3(0, 0.19, -0.30)
+	_headlight.rotation.x = deg_to_rad(-9)
+	_headlight.light_color = _eye_mat.emission
+	_headlight.spot_range = 3.2
+	_headlight.spot_angle = 38
+	_headlight.light_energy = 0
+	add_child(_headlight)
+	_clippings = Effects.clippings()
+	_clippings.position = Vector3(0, 0.07, 0)
+	add_child(_clippings)
+	_dust = Effects.dust()
+	add_child(_dust)
+
+
+func _tint_body() -> void:
+	for m: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
+		if m.material_override: continue
+		var mat := (m.mesh.surface_get_material(0) as BaseMaterial3D).duplicate() as BaseMaterial3D
+		mat.albedo_color = Color(0.62, 0.86, 0.95)
+		m.material_override = mat
+
+
+func place(at: Vector2, heading: float) -> void:
+	position = Vector3(at.x, 0, at.y)
+	_heading = heading
+	rotation.y = heading
+	velocity = Vector2.ZERO
+	_last_vel = Vector2.ZERO
+
+
+func forward() -> Vector2: return Vector2(-sin(_heading), -cos(_heading))
+func ground() -> Vector2: return Vector2(position.x, position.z)
+func cheer() -> void: _joy = 1.0
+
+
+func _physics_process(dt: float) -> void:
+	if is_buddy: steer_self(dt)
+	var max_speed := Game.speed() * speed_scale
+	var throttle := minf(want.length(), 1.0) if active else 0.0
+	var goal_speed := 0.0
+	if throttle > 0.05:
+		var target := atan2(-want.x, -want.y)
+		var diff := angle_difference(_heading, target)
+		_heading += clampf(diff, -5.2 * dt, 5.2 * dt) * (0.35 + 0.65 * minf(absf(diff) * 2.0, 1.0))
+		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain)
+	velocity = velocity.lerp(forward() * goal_speed, 1.0 - exp(-dt * (6.5 if throttle > 0.05 else 4.5)))
+	var at := ground() + velocity * dt
+	for o in Lawn.OBSTACLES:
+		var away := at - Vector2(o.x, o.y)
+		var gap := o.z * 0.86 + BODY_RADIUS * 0.8
+		if away.length() < gap: at = Vector2(o.x, o.y) + away.normalized() * gap
+	var lim := Lawn.HALF - 0.42
+	at = at.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
+	position = Vector3(at.x, 0, at.y)
+	rotation.y = _heading
+
+	var speed := velocity.length()
+	var got := Vector2.ZERO
+	if active and speed > 0.08:
+		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward())
+	var resist := 0.0
+	if got.x > 0:
+		resist = (1.0 - Game.drag(got.y)) / 0.65
+		mowed.emit(got.x, got.y)
+	strain = lerpf(strain, resist, 1.0 - exp(-dt * 7.0))
+	var expect := maxf(speed * dt * Game.cut_radius() * cut_scale * 2.0, 0.0001)
+	_fresh = lerpf(_fresh, clampf(got.x / expect, 0, 1), 1.0 - exp(-dt * 9.0))
+	lawn.push(slot, position, Game.cut_radius() * cut_scale + 0.42)
+
+
+func fresh() -> float: return _fresh
+
+
+## Heads for uncut grass, preferring to keep going straight.
+func steer_self(dt: float) -> void:
+	_retarget -= dt
+	var at := ground()
+	if _target == Vector2.INF or at.distance_to(_target) < 0.25 or _retarget < 0 or not lawn.is_uncut(_target):
+		_retarget = 5.0
+		_target = Vector2.INF
+		# prefer something nearby and ahead, widen the search when the area is done
+		for ring in [0.8, 1.6, 3.0, 6.0, 12.0, 20.0]:
+			var best := -INF
+			for i in 14:
+				var d := Vector2.from_angle(randf() * TAU)
+				var p: Vector2 = at + d * ring * randf_range(0.6, 1.0)
+				if lawn.is_uncut(p) and d.dot(forward()) > best:
+					best = d.dot(forward())
+					_target = p
+			if _target != Vector2.INF: break
+	want = Vector2.ZERO if _target == Vector2.INF else (_target - at).normalized()
+
+
+func _process(dt: float) -> void:
+	var speed := velocity.length()
+	var fwd := velocity.dot(forward())
+	for w: String in ["WheelL", "WheelR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.118)
+	for w: String in ["CasterL", "CasterR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.05)
+	_spin = lerpf(_spin, (34.0 - 16.0 * strain) if active else 0.0, 1.0 - exp(-dt * 3.0))
+	_parts.Blade.rotate_y(_spin * dt)
+	# blades fold in while parked
+	_reach = lerpf(_reach, Game.cut_radius() * (cut_scale if not is_buddy else 1.0) / BLADE_MODEL_RADIUS if active else 0.95, 1.0 - exp(-dt * 6.0))
+	_parts.Blade.scale = Vector3(_reach, 1, _reach)
+
+	# body language: lean into acceleration, tremble when the grass fights back
+	var accel := (velocity - _last_vel) / maxf(dt, 0.001)
+	_last_vel = velocity
+	var side := Vector2(cos(_heading), -sin(_heading))
+	var t := Time.get_ticks_msec() / 1000.0
+	var tremble := (strain * 0.018 + minf(speed, 2.0) * 0.0035) * float(active)
+	_model.rotation.x = lerpf(_model.rotation.x, clampf(accel.dot(forward()) * 0.012, -0.08, 0.08), dt * 8) + sin(t * 47) * tremble * 0.5
+	_model.rotation.z = lerpf(_model.rotation.z, clampf(accel.dot(side) * 0.010, -0.09, 0.09), dt * 8) + sin(t * 39 + 1) * tremble * 0.5
+	_joy = maxf(0, _joy - dt * 1.4)
+	_model.position.y = absf(sin(_joy * PI * 2.5)) * _joy * 0.12
+
+	_wobble_vel += (-_wobble * 190.0 - _wobble_vel * 5.0 - Vector2(accel.dot(side), accel.dot(forward())) * 1.6) * dt
+	_wobble += _wobble_vel * dt
+	_wobble = _wobble.limit_length(0.6)
+	_parts.Antenna.rotation = Vector3(0.24 - _wobble.y, 0, 0.1 - _wobble.x)
+
+	# eyes
+	_blink -= dt
+	if _blink < -0.13: _blink = randf_range(1.6, 5.0)
+	var lid := 0.08 if _blink < 0 else 1.0
+	lid *= 1.0 - 0.45 * strain
+	if _joy > 0: lid = 0.35
+	if not active: lid = 0.12
+	for e: String in ["EyeL", "EyeR"]:
+		var eye := _parts[e]
+		var c := (eye as MeshInstance3D).mesh.get_aabb().get_center()
+		var s := lerpf(eye.scale.y, lid, 1.0 - exp(-dt * 26))
+		eye.scale = Vector3(1, s, 1)
+		eye.position.y = c.y * (1 - s)
+	var glow := 1.0 if active else 0.12
+	_eye_mat.emission_energy_multiplier = lerpf(_eye_mat.emission_energy_multiplier, 3.4 * glow, dt * 5)
+	_headlight.light_energy = lerpf(_headlight.light_energy, 0.7 if active else 0.0, dt * 4)
+	for i in 5:
+		var on := charge > i / 5.0
+		var low := charge < 0.25
+		var pulse := 1.0 if not low else 0.5 + 0.5 * sin(t * 10)
+		_leds[i].emission = Color(1.0, 0.22, 0.10) if low else Color(0.45, 1.0, 0.35)
+		_leds[i].emission_energy_multiplier = (2.2 * pulse) if on else 0.03
+
+	_clippings.amount_ratio = clampf(_fresh, 0.0, 1.0)
+	_clippings.emitting = active and _fresh > 0.04
+	_dust.emitting = active and speed > 0.4 and _fresh > 0.2
