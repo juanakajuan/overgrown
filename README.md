@@ -6,7 +6,7 @@ An incremental game about cutting grass. You are a small robot mower in a garden
 
 ## Run
 
-1. Run `tools/setup.sh` once. It needs Python 3, Blender 5 and Godot 4.8.
+1. Run `tools/setup.sh` once. It needs Python 3, Blender 5 and Godot 4.8. In a git worktree it copies assets and the import cache from the main checkout.
 2. Run `godot --path .`
 
 | Input | Action |
