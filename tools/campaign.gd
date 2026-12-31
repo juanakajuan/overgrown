@@ -18,9 +18,13 @@ var purchases: Array[StringName] = []
 
 func _ready() -> void:
 	main = get_parent()
+	var fast_hz := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--strategy="): strategy = arg.trim_prefix("--strategy=")
 		if arg.begins_with("--seed="): run_seed = int(arg.trim_prefix("--seed="))
+		if arg.begins_with("--hz="): fast_hz = int(arg.trim_prefix("--hz="))
+	if fast_hz > 0:
+		Engine.physics_ticks_per_second = fast_hz
 	if strategy not in ["cheap", "solo", "crew"]:
 		get_tree().quit(2)
 		return

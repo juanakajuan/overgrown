@@ -18,7 +18,8 @@ Usage:
   verify-overgrown.sh preview-shot --out FILE [--run-id ID] [--evidence-dir DIR] [-- <preview-flags...>]
   verify-overgrown.sh preview-batch --shots-file FILE [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh demo [--render] [--run-id ID] [--evidence-dir DIR] [-- <demo-flags...>]
-  verify-overgrown.sh campaign [--strategy cheap|solo|crew] [--seed N] [--run-id ID] [--evidence-dir DIR]
+  verify-overgrown.sh campaign [--strategy cheap|solo|crew] [--seed N] [--hz N] [--run-id ID] [--evidence-dir DIR]
+  verify-overgrown.sh campaign-matrix [--strategies "cheap solo crew"] [--seeds "1 2 3"] [--hz N] [--jobs N] [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh cleanup --run-id ID
 
 Notes:
@@ -159,6 +160,10 @@ main() {
 	local shots_file=""
 	local strategy="cheap"
 	local seed="1"
+	local hz="60"
+	local strategies="cheap solo crew"
+	local seeds="1 2 3"
+	local jobs="9"
 	local extra_args=()
 
 	while [ $# -gt 0 ]; do
@@ -171,6 +176,10 @@ main() {
 			--shots-file) shots_file="$2"; shift 2 ;;
 			--strategy) strategy="$2"; shift 2 ;;
 			--seed) seed="$2"; shift 2 ;;
+			--hz) hz="$2"; shift 2 ;;
+			--strategies) strategies="$2"; shift 2 ;;
+			--seeds) seeds="$2"; shift 2 ;;
+			--jobs) jobs="$2"; shift 2 ;;
 			--) shift; extra_args=("$@"); break ;;
 			*) echo "Unknown arg: $1" >&2; usage >&2; exit 2 ;;
 		esac
@@ -244,9 +253,55 @@ main() {
 			fi
 			;;
 		campaign)
+			local camp_args=(--campaign "--strategy=$strategy" "--seed=$seed")
+			if [ "$hz" != "60" ]; then
+				camp_args+=("--hz=$hz")
+			fi
 			run_tracked "$log_file" \
-				godot --headless --audio-driver Dummy --fixed-fps 60 --path . -- \
-				--campaign "--strategy=$strategy" "--seed=$seed" || exit_code=$?
+				godot --headless --audio-driver Dummy --fixed-fps "$hz" --path . -- \
+				"${camp_args[@]}" || exit_code=$?
+			;;
+		campaign-matrix)
+			local pids=()
+			local labels=()
+			local running=0
+			for st in $strategies; do
+				for sd in $seeds; do
+					local cell_data="$SCRATCH_DIR/xdg_${st}_${sd}"
+					local cell_log="$EVIDENCE_DIR/campaign_${st}_${sd}.log"
+					mkdir -p "$cell_data"
+					local cell_args=(--campaign "--strategy=$st" "--seed=$sd")
+					if [ "$hz" != "60" ]; then
+						cell_args+=("--hz=$hz")
+					fi
+					(
+						cd "$REPO_ROOT"
+						export XDG_DATA_HOME="$cell_data"
+						godot --headless --audio-driver Dummy --fixed-fps "$hz" --path . -- "${cell_args[@]}"
+					) >"$cell_log" 2>&1 &
+					local cpid=$!
+					echo "$cpid" >> "$PID_FILE"
+					pids+=("$cpid")
+					labels+=("${st}:${sd}")
+					running=$((running + 1))
+					if [ "$running" -ge "$jobs" ]; then
+						wait -n || exit_code=1
+						running=$((running - 1))
+					fi
+				done
+			done
+			for idx in "${!pids[@]}"; do
+				if ! wait "${pids[$idx]}"; then
+					exit_code=1
+				fi
+			done
+			: > "$log_file"
+			for st in $strategies; do
+				for sd in $seeds; do
+					grep -E "^RESULT " "$EVIDENCE_DIR/campaign_${st}_${sd}.log" >> "$log_file" || true
+				done
+			done
+			cat "$log_file"
 			;;
 		*)
 			echo "Unknown subcommand: $sub" >&2
