@@ -4,7 +4,6 @@ config_version=5
 config/name="Overgrown"
 config/description="A small robot mower wakes up in a garden nobody has cut in years."
 run/main_scene="res://scenes/main.tscn"
-config/icon="res://assets/logo/icon.png"
 config/features=PackedStringArray("4.8", "Forward Plus")
 
 [autoload]

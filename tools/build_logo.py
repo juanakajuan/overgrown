@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the logo: wordmark and icon, as SVG and PNG. Needs fontTools and rsvg-convert.
+"""Builds the icon logo as SVG and PNG in docs/logo. Needs fontTools and rsvg-convert.
 python3 tools/build_logo.py"""
-import math
 import random
 import subprocess
 from pathlib import Path
@@ -13,8 +12,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "assets/logo"
-SOURCE = ROOT / "docs/logo"  # outside the Godot import
+OUT = ROOT / "docs/logo"
 EM = 460.0
 INK = "#232b16"
 
@@ -70,7 +68,7 @@ def paint(blades: list) -> str:
     return "".join(f'<path d="{d}" fill="url(#{g})"/>' for d, g in blades)
 
 
-class Wordmark:
+class Lettering:
     def __init__(self) -> None:
         font = instantiateVariableFont(TTFont(ROOT / "assets/fonts/Fraunces.ttf"),
                                        {"wght": 690, "SOFT": 100, "opsz": 60, "WONK": 0})
@@ -127,43 +125,7 @@ def svg(w: float, h: float, body: str, view: str = "") -> str:
             f'width="{w:.0f}" height="{h:.0f}" fill="none">\n{DEFS % grass_defs()}\n{body}\n</svg>\n')
 
 
-def build_wordmark(type_: Wordmark) -> str:
-    rng = random.Random(11)
-    base, x = 470.0, 110.0
-    letters, boxes = [], []
-    for ch in "Overgrown":
-        d, box, adv = type_.glyph(ch, x, base)
-        letters.append(d)
-        boxes.append(box)
-        x += adv + 3
-    letters[0] = outer(letters[0])
-    left, right = boxes[0][0] + 6, boxes[-1][2] + 2
-    g_left, _, g_right, g_bottom = boxes[4]
-    # the turf is a shallow bowl, deep enough in the middle for the g to stand in
-    bowl = lambda t: base + 8 + (g_bottom - base - 4) * math.sin(math.pi * t) ** 0.8
-    # short where the robot has been, taller and taller towards the end of the word
-    near = lambda t: 56 + 100 * t ** 1.6 + 14 * math.sin(t * 23)
-    far = lambda t: 80 + 320 * t ** 1.7 + 30 * math.sin(t * 17 + 1) - 170 * max(0, t - 0.93) / 0.07
-    back = (field(rng, "back", left, right, lambda t: base + 8, far, 6.5, 11)
-            + field(rng, "mid", left, right, lambda t: base + 8, lambda t: far(t) * 0.85, 9, 10))
-    front = field(rng, "mid", left, right, lambda t: base + 8, near, 9, 7) + field(rng, "front", left, right, lambda t: base + 8, lambda t: near(t) * 0.82, 9, 6.5)
-    for row in (0.25, 0.5, 0.75):
-        front += field(rng, "mid", left, right, lambda t: base + 8 + (bowl(t) - base - 8) * row, lambda t: 58, 7, 7)
-    # leave the g clear down to its foot, with turf behind it
-    behind_g = field(rng, "back", g_left - 20, g_right + 20, lambda t: g_bottom, lambda t: 150, 4, 9)
-    front = [(d, c) for d, c in front if not g_left - 4 < float(d[1:].split()[0]) < g_right - 2]
-    front += field(rng, "front", left, right, bowl, lambda t: 46, 7, 6.5)
-    word = "".join(letters)
-    outline = f'stroke="{INK}" stroke-width="17" stroke-linejoin="round"'
-    body = (f'<path d="{"".join(d for d, _ in back + behind_g + front)}" fill="{INK}" stroke="{INK}" stroke-width="8" stroke-linejoin="round"/>'
-            f"{paint(back)}{paint(behind_g)}{antenna(boxes[0])}"
-            f'<path d="{word}" fill="{INK}" {outline}/><path d="{word}" transform="translate(0 8)" fill="{INK}" {outline}/>'
-            f'{face(letters[0], boxes[0])}<path d="{"".join(letters[1:])}" fill="url(#paper)"/>'
-            f"{paint(front)}")
-    return svg(x + 150, 620, body)
-
-
-def build_icon(type_: Wordmark) -> str:
+def build_icon(type_: Lettering) -> str:
     rng = random.Random(4)
     d, box, _ = type_.glyph("O", 0, 0)
     d = outer(d)
@@ -182,12 +144,9 @@ def build_icon(type_: Wordmark) -> str:
 
 
 def main() -> None:
-    for folder in (OUT, SOURCE):
-        folder.mkdir(parents=True, exist_ok=True)
-    type_ = Wordmark()
-    for name, art, width in (("wordmark", build_wordmark(type_), 2400), ("icon", build_icon(type_), 512)):
-        (SOURCE / f"{name}.svg").write_text(art)
-        subprocess.run(["rsvg-convert", "-w", str(width), SOURCE / f"{name}.svg", "-o", OUT / f"{name}.png"], check=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "icon.svg").write_text(build_icon(Lettering()))
+    subprocess.run(["rsvg-convert", "-w", "1024", OUT / "icon.svg", "-o", OUT / "icon.png"], check=True)
 
 
 if __name__ == "__main__":
