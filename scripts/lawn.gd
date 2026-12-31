@@ -17,6 +17,7 @@ const BLADES_PER_ROW := 54        ## per chunk edge; coverage is a jittered squa
 const DOCK := Vector2(0.0, 9.6)
 const FRONT_GATE := Vector2(-5.0, -11.0)
 const ORCHARD_GATE := Vector2(0.0, 11.0)
+const ORCHARD_NORTH_GATE := Vector2(0.0, -11.0)
 const GUIDE_BINS := 24
 
 ## x, z, radius: things that stand on the lawn. No grass under them, nothing drives through.
@@ -38,8 +39,14 @@ const FRUIT_TREES: Array[Vector3] = [
 	Vector3(-5, -1, 0.55), Vector3(5, -1, 0.55),
 	Vector3(-4, -7, 0.55), Vector3(4, -7, 0.55),
 ]
-var dock := Vector2(-0.9, 9.6) if Game.orchard else DOCK
+var size := SIZE
+var half := HALF
+var cell := CELL
+var mowable := MOWABLE
+var first := FIRST
+var dock := DOCK
 var obstacles: Array[Vector3] = OBSTACLES
+var pond: Pond
 
 const FLOWERS: Array[Dictionary] = [
 	{path = "res://assets/models/dandelion_01/dandelion_01.gltf", height = 0.36, count = 90, color = Color(1.0, 0.78, 0.1), clumps = 7},
@@ -67,10 +74,12 @@ var _uncut_bins := PackedInt32Array()
 
 
 static func at_gate(x: float) -> bool:
-	return absf(x) < 1.8 if Game.orchard else absf(x - FRONT_GATE.x) < 0.9
+	return absf(x) < 1.8 if (Game.orchard or Game.is_pond()) else absf(x - FRONT_GATE.x) < 0.9
 
 
 static func path_x(z: float) -> float:
+	if Game.is_pond():
+		return Pond.path_x(z)
 	if Game.orchard:
 		# Ease three shallow bends into the straight entrance and far fence.
 		var t := clampf((DOCK.y - z) / (DOCK.y + HALF + 0.25), 0.0, 1.0) * PI
@@ -79,7 +88,7 @@ static func path_x(z: float) -> float:
 
 
 static func path_scale(z: float) -> float:
-	var slope := (path_x(z + 0.1) - path_x(z - 0.1)) / 0.2 if Game.orchard else 4.5 * 0.22 * cos((9.6 - z) * 0.22)
+	var slope := (path_x(z + 0.1) - path_x(z - 0.1)) / 0.2 if (Game.orchard or Game.is_pond()) else 4.5 * 0.22 * cos((9.6 - z) * 0.22)
 	return sqrt(1.0 + slope * slope)
 
 
@@ -88,11 +97,25 @@ static func path_distance(p: Vector2) -> float:
 
 
 func setup(saved_mask: PackedByteArray, percent := 0) -> void:
-	if Game.orchard:
+	if Game.is_pond():
+		size = Pond.SIZE
+		half = Pond.HALF
+		cell = size / RES
+		mowable = half - 0.3
+		first = int((size / 2.0 - mowable) / cell)
+		dock = Pond.DOCK
+		obstacles = Pond.OBSTACLES.duplicate()
+		_noise.seed = 67
+	elif Game.orchard:
+		dock = Vector2(-0.9, 9.6)
 		obstacles = FRUIT_TREES.duplicate()
 		obstacles.append_array([Vector3(-2, 10.6, 0.5), Vector3(2, 10.6, 0.5),
 			Vector3(-2.85, 10.6, 0.45), Vector3(1.1, 10.6, 0.3)])
-	_noise.seed = 37 if Game.orchard else 11
+		_noise.seed = 37
+	else:
+		dock = DOCK
+		obstacles = OBSTACLES.duplicate()
+		_noise.seed = 11
 	_noise.frequency = 0.11
 	_noise.fractal_octaves = 3
 	_build_maps(saved_mask, percent)
@@ -122,23 +145,35 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 	else:
 		cut_data.resize(RES * RES * 4)
 	for y in RES:
-		var z := (y + 0.5) * CELL - SIZE / 2
+		var z := (y + 0.5) * cell - size / 2.0
 		var center := path_x(z)
 		var width := path_scale(z)
-		var on_path := z >= -HALF - 0.25 if Game.orchard else z < 9.7
+		var on_path := (z >= 3.4 and z <= half + 0.25) if Game.is_pond() else (z >= -half - 0.25 if Game.orchard else z < 9.7)
 		for x in RES:
-			var p := Vector2((x + 0.5) * CELL - SIZE / 2, z)
+			var p := Vector2((x + 0.5) * cell - size / 2.0, z)
 			var i := (y * RES + x) * 4
 			var n := _noise.get_noise_2d(p.x, p.y)
-			var far := smoothstep(4.0, 17.0, p.distance_to(DOCK))
+			var far := smoothstep(4.0, 17.0, p.distance_to(dock))
 			var tough := clampf(smoothstep(0.30, 0.85, far * 0.95 + n * 0.75), 0.0, 1.0)
 			var height := 0.40 + 0.13 * _noise.get_noise_2d(p.x * 2.3 + 60, p.y * 2.3) + 0.26 * tough
 			if Game.orchard:
 				var weeds := smoothstep(0.1, 0.65, n + 0.45 * absf(sin(p.x * 0.75)))
 				tough = maxf(tough, 0.48 + weeds * 0.52)
 				height += 0.24 * weeds
+			elif Game.is_pond():
+				var marsh := smoothstep(0.05, 0.6, n + 0.35 * absf(cos(p.y * 0.6)))
+				tough = maxf(tough, 0.56 + marsh * 0.44)
+				height += 0.22 * marsh
+				if Pond.is_shallow(p):
+					tough = maxf(tough, 0.78)
+					height += 0.18
 			var density := smoothstep(0.52, 0.80, absf(p.x - center) / width + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
 			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
+			if Game.is_pond():
+				if Pond.is_water(p) or Pond.on_crossing(p):
+					density = 0.0
+				else:
+					density *= smoothstep(0.0, 0.25, Pond.water_sdf(p))
 			for o in obstacles:
 				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))
 			field_data[i] = int(clampf(height, 0, 1) * 255)
@@ -148,13 +183,13 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 			if not restore:
 				cut_data[i + 1] = 128
 				cut_data[i + 2] = 128
-			if field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
+			if field_data[i + 3] > 127 and x >= first and x < RES - first and y >= first and y < RES - first:
 				mowable_cells += 1
 				if cut_data[i] >= 200: cut_cells += 1
 				else: _uncut_bins[_cell_bin(x, y)] += 1
 	if percent > 0 and not restore: _preview_stripes(percent)
 	add_child(routes)
-	if not Game.get("orchard"): routes.setup(self)
+	if Game.lawn_id == "front": routes.setup(self)
 	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
 	_cut_tex = ImageTexture.create_from_image(_cut_image)
 
@@ -162,8 +197,8 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 ## Fill from the dock northward, before routes, flowers and props read the map.
 func _preview_stripes(percent: int) -> void:
 	var target := ceili(mowable_cells * percent / 100.0)
-	for y in range(RES - FIRST - 1, FIRST - 1, -1):
-		for x in range(FIRST, RES - FIRST):
+	for y in range(RES - first - 1, first - 1, -1):
+		for x in range(first, RES - first):
 			if cut_cells >= target: return
 			var i := (y * RES + x) * 4
 			cut_data[i] = 255
@@ -174,34 +209,34 @@ func _preview_stripes(percent: int) -> void:
 
 
 func _index(p: Vector2) -> int:
-	var x := clampi(int((p.x + SIZE / 2) / CELL), 0, RES - 1)
-	var y := clampi(int((p.y + SIZE / 2) / CELL), 0, RES - 1)
+	var x := clampi(int((p.x + size / 2.0) / cell), 0, RES - 1)
+	var y := clampi(int((p.y + size / 2.0) / cell), 0, RES - 1)
 	return (y * RES + x) * 4
 
 
 func is_uncut(p: Vector2) -> bool:
 	var i := _index(p)
-	return cut_data[i] < 200 and field_data[i + 3] > 127 and absf(p.x) < MOWABLE and absf(p.y) < MOWABLE
+	return cut_data[i] < 200 and field_data[i + 3] > 127 and absf(p.x) < mowable and absf(p.y) < mowable
 
 
 func _cell_bin(x: int, y: int) -> int:
-	var step := HALF * 2.0
-	var bx := clampi(int((((x + 0.5) * CELL - SIZE / 2) + HALF) / step * GUIDE_BINS), 0, GUIDE_BINS - 1)
-	var by := clampi(int((((y + 0.5) * CELL - SIZE / 2) + HALF) / step * GUIDE_BINS), 0, GUIDE_BINS - 1)
+	var step := half * 2.0
+	var bx := clampi(int((((x + 0.5) * cell - size / 2.0) + half) / step * GUIDE_BINS), 0, GUIDE_BINS - 1)
+	var by := clampi(int((((y + 0.5) * cell - size / 2.0) + half) / step * GUIDE_BINS), 0, GUIDE_BINS - 1)
 	return by * GUIDE_BINS + bx
 
 
 func _bin_center(bx: int, by: int) -> Vector2:
-	var step := HALF * 2.0 / GUIDE_BINS
-	return Vector2(-HALF + (bx + 0.5) * step, -HALF + (by + 0.5) * step)
+	var step := half * 2.0 / GUIDE_BINS
+	return Vector2(-half + (bx + 0.5) * step, -half + (by + 0.5) * step)
 
 
 func _bin_centroid(bx: int, by: int) -> Vector2:
-	var step := HALF * 2.0 / GUIDE_BINS
-	var x0 := maxi(FIRST, floori((-HALF + bx * step + SIZE / 2) / CELL))
-	var x1 := mini(RES - FIRST - 1, ceili((-HALF + (bx + 1) * step + SIZE / 2) / CELL))
-	var y0 := maxi(FIRST, floori((-HALF + by * step + SIZE / 2) / CELL))
-	var y1 := mini(RES - FIRST - 1, ceili((-HALF + (by + 1) * step + SIZE / 2) / CELL))
+	var step := half * 2.0 / GUIDE_BINS
+	var x0 := maxi(first, floori((-half + bx * step + size / 2.0) / cell))
+	var x1 := mini(RES - first - 1, ceili((-half + (bx + 1) * step + size / 2.0) / cell))
+	var y0 := maxi(first, floori((-half + by * step + size / 2.0) / cell))
+	var y1 := mini(RES - first - 1, ceili((-half + (by + 1) * step + size / 2.0) / cell))
 	var target := by * GUIDE_BINS + bx
 	var sum := Vector2.ZERO
 	var count := 0
@@ -210,7 +245,7 @@ func _bin_centroid(bx: int, by: int) -> Vector2:
 			if _cell_bin(x, y) != target: continue
 			var i := (y * RES + x) * 4
 			if cut_data[i] < 200 and field_data[i + 3] > 127:
-				sum += Vector2((x + 0.5) * CELL - SIZE / 2, (y + 0.5) * CELL - SIZE / 2)
+				sum += Vector2((x + 0.5) * cell - size / 2.0, (y + 0.5) * cell - size / 2.0)
 				count += 1
 	return sum / count if count > 0 else _bin_center(bx, by)
 
@@ -256,10 +291,10 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector3:
 	var gold_cells := 0
 	var fresh := 0
 	var tough := 0
-	var r := radius / CELL
-	var cx := (center.x + SIZE / 2) / CELL - 0.5
-	var cy := (center.y + SIZE / 2) / CELL - 0.5
-	var lo := int((SIZE / 2 - HALF + 0.05) / CELL)
+	var r := radius / cell
+	var cx := (center.x + size / 2.0) / cell - 0.5
+	var cy := (center.y + size / 2.0) / cell - 0.5
+	var lo := int((size / 2.0 - half + 0.05) / cell)
 	var hi := RES - 1 - lo
 	var dx := int(direction.x * 127) + 128
 	var dy := int(direction.y * 127) + 128
@@ -270,7 +305,7 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector3:
 			var i := (y * RES + x) * 4
 			var before := cut_data[i]
 			var after := maxi(before, int(minf(amount, 1.0) * 255))
-			if before < 200 and after >= 200 and field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
+			if before < 200 and after >= 200 and field_data[i + 3] > 127 and x >= first and x < RES - first and y >= first and y < RES - first:
 				fresh += 1
 				if cut_data[i + 3] & 128: gold_cells += 1
 				tough += field_data[i + 1]
@@ -282,7 +317,7 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector3:
 	_dirty = true
 	cut_cells += fresh
 	_cut_flowers(center, radius)
-	return Vector3(fresh * CELL * CELL, tough / 255.0 / fresh if fresh > 0 else 0.0, gold_cells * CELL * CELL)
+	return Vector3(fresh * cell * cell, tough / 255.0 / fresh if fresh > 0 else 0.0, gold_cells * cell * cell)
 
 
 ## Bends grass away from a moving thing.
@@ -361,7 +396,7 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 	m.set_shader_parameter(&"field_tex", field_tex)
 	m.set_shader_parameter(&"cut_tex", _cut_tex)
 	m.set_shader_parameter(&"noise_tex", noise_tex)
-	m.set_shader_parameter(&"map_size", SIZE)
+	m.set_shader_parameter(&"map_size", size)
 	m.set_shader_parameter(&"max_height", MAX_HEIGHT)
 	for k: StringName in params:
 		m.set_shader_parameter(k, params[k])
@@ -382,12 +417,12 @@ func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 		near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
 		far_sets.append(_blade_multimesh(_blade_mesh(2), 18, rng))
 	var seed_set := _blade_multimesh(_blade_mesh(4), 16, rng)
-	var n := int(ceil(30.0 / CHUNK))
+	var n := int(ceil(size / CHUNK))
 	for gz in range(-n, n):
 		for gx in range(-n, n):
 			var at := Vector3((gx + 0.5) * CHUNK, 0, (gz + 0.5) * CHUNK)
-			var inside := absf(at.x) < HALF + 1.6 and absf(at.z) < HALF + 1.6
-			if at.z > 24 or absf(at.x) > 24: continue
+			var inside := absf(at.x) < half + 1.6 and absf(at.z) < half + 1.6
+			if at.z > half + 12.0 or absf(at.x) > half + 12.0: continue
 			var blades := _chunk(near_sets[rng.randi() % 4] if inside else far_sets[rng.randi() % 4], near if inside else far, at, rng)
 			blades.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if not inside: continue
@@ -410,6 +445,8 @@ func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/ground.gdshader")
 	m.set_shader_parameter(&"orchard", Game.orchard)
+	m.set_shader_parameter(&"pond", Game.is_pond())
+	m.set_shader_parameter(&"map_size", size)
 	m.set_shader_parameter(&"dock", dock)
 	m.set_shader_parameter(&"field_tex", field_tex)
 	m.set_shader_parameter(&"cut_tex", _cut_tex)
@@ -436,8 +473,8 @@ func _build_flowers() -> void:
 		var parts := Props.meshes(kind.path)
 		var lists: Array[Array] = []
 		for p in parts: lists.append([])
-		for c in kind.clumps * (2 if Game.orchard else 1):
-			var center := Vector2(rng.randf_range(-11, 11), rng.randf_range(-11, 10))
+		for c in kind.clumps * (2 if (Game.orchard or Game.is_pond()) else 1):
+			var center := Vector2(rng.randf_range(-half + 1.0, half - 1.0), rng.randf_range(-half + 1.0, half - 2.0))
 			for i in kind.count / kind.clumps:
 				var at := center + Vector2.from_angle(rng.randf() * TAU) * absf(rng.randfn(0, 0.95))
 				if not is_uncut(at) or path_distance(at) < 0.75: continue

@@ -7,6 +7,7 @@ const PERCHES := [
 	Vector3(12.25, 1.06, -6), Vector3(6, 1.06, -12.25),
 	Vector3(-8, 1.06, -12.25), Vector3(12.25, 1.06, 8),
 ]
+var _perches: Array[Vector3] = []
 var _lawn: Lawn
 var _flowers: MultiMesh
 var _spots: Array[Transform3D] = []
@@ -26,30 +27,48 @@ func setup(lawn: Lawn) -> void:
 	sphere.radial_segments = 6
 	sphere.rings = 1
 	_faces = sphere.get_faces()
-	_haunts.assign([Vector2(1.8, 8), Vector2(-4, 5), Vector2(5, -1), Vector2(-4, -7),
-		Vector2(4, 5), Vector2(-5, -1), Vector2(4, -7), Vector2(0, -4)] if Game.orchard else [
-		Vector2(-2, 8), Vector2(6.4, -6.2), Vector2(-7, 2), Vector2(8.6, 4.4),
-		Vector2(-7.8, -7.4), Vector2(2, 0), Vector2(-4, -10), Vector2(9, -2)])
+	var edge := lawn.half + 0.25
+	var s := lawn.half / Lawn.HALF
+	_perches.assign([
+		Vector3(0, 1.06, -edge), Vector3(-edge, 1.06, 4 * s),
+		Vector3(edge, 1.06, -6 * s), Vector3(6 * s, 1.06, -edge),
+		Vector3(-8 * s, 1.06, -edge), Vector3(edge, 1.06, 8 * s),
+	])
+	if Game.is_pond():
+		_haunts.assign([Vector2(-9, 8), Vector2(9, 8), Vector2(-9, -9), Vector2(9, -9),
+			Vector2(0, 7), Vector2(0, -10), Vector2(-12, 4), Vector2(12, -4)])
+	else:
+		_haunts.assign([Vector2(1.8, 8), Vector2(-4, 5), Vector2(5, -1), Vector2(-4, -7),
+			Vector2(4, 5), Vector2(-5, -1), Vector2(4, -7), Vector2(0, -4)] if Game.orchard else [
+			Vector2(-2, 8), Vector2(6.4, -6.2), Vector2(-7, 2), Vector2(8.6, 4.4),
+			Vector2(-7.8, -7.4), Vector2(2, 0), Vector2(-4, -10), Vector2(9, -2)])
 	_plant()
 	sphere.radial_segments = 10
 	sphere.rings = 4
 	_faces = sphere.get_faces()
 	_wings = _batch(_wing(), _haunts.size() * 2)
-	_birds = _batch(_songbird(), PERCHES.size())
+	_birds = _batch(_songbird(), _perches.size())
 	_process(0.0)
 
 
 func _plant() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 73 if Game.orchard else 31
-	var trees := Lawn.FRUIT_TREES if Game.orchard else Lawn.OBSTACLES.slice(0, 1) # jacaranda
+	rng.seed = 97 if Game.is_pond() else (73 if Game.orchard else 31)
+	var trees: Array[Vector3] = []
+	if Game.is_pond():
+		trees = [Vector3(-6.4, -11.4, 0.65), Vector3(6.8, -11.0, 0.65), Vector3(-7.6, 9.6, 0.65), Vector3(7.4, 10.2, 0.65)]
+	else:
+		trees = Lawn.FRUIT_TREES if Game.orchard else Lawn.OBSTACLES.slice(0, 1) # jacaranda
+	var span := int(_lawn.half) - 2
 	# Interleave the beds so each new wave fills gaps across the garden.
 	for wave in 12:
 		for side in 4:
-			for bed in range(-10, 11, 2):
+			for bed in range(-span, span + 1, 2):
 				var along := bed + rng.randf_range(-0.84, 0.84)
-				if side == (2 if Game.orchard else 0) and Lawn.at_gate(along): continue
-				var p := Vector2(along, -rng.randf_range(11.85, 12.11)).rotated(side * PI / 2)
+				if side == 2 and Game.lawn_id in ["orchard", "pond"] and Lawn.at_gate(along): continue
+				if side == 0 and Game.lawn_id in ["front", "orchard"] and Lawn.at_gate(along): continue
+				var p := Vector2(along, -rng.randf_range(_lawn.half - 0.15, _lawn.half + 0.11)).rotated(side * PI / 2)
+				if Game.is_pond() and Pond.is_water(p): continue
 				var size := rng.randf_range(0.88, 1.55)
 				var turn := Basis(Vector3.UP, rng.randf() * TAU)
 				_spots.append(Transform3D(turn.scaled(Vector3.ONE * size), Vector3(p.x, 0, p.y)))
@@ -93,10 +112,10 @@ func _process(dt: float) -> void:
 		var flap := Basis(Vector3.BACK, 0.46 + 0.82 * sin(t * 31))
 		_wings.set_instance_transform(i * 2, Transform3D(heading * flap, at))
 		_wings.set_instance_transform(i * 2 + 1, Transform3D(heading * Basis.FLIP_X * flap, at))
-	_birds.visible_instance_count = floori(smoothstep(0.33, Game.GOAL, p) * PERCHES.size())
+	_birds.visible_instance_count = floori(smoothstep(0.33, Game.GOAL, p) * _perches.size())
 	for i in _birds.visible_instance_count:
 		var t := _time * 2.3 + i * 7
-		var perch: Vector3 = PERCHES[i]
+		var perch: Vector3 = _perches[i]
 		var yaw := atan2(-perch.x, -perch.z) + 0.65 * sin(t * 0.6)
 		var hop := maxf(0, sin(t) - 0.95) * 1.6
 		_birds.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw), perch + Vector3.UP * hop))
@@ -139,7 +158,7 @@ func _daisy() -> Mesh:
 		var turn := Basis(Vector3.UP, i * 2.4)
 		_part(turn * Vector3(0.068, 0.1 + i * 0.051, 0), Vector3(0.21, 0.027, 0.074),
 			Color("76a738"), turn * Basis(Vector3.BACK, 0.54))
-	var petals := Color("fff5cf") if Game.orchard else Color("f198ff")
+	var petals := Color("b8f0ff") if Game.is_pond() else (Color("fff5cf") if Game.orchard else Color("f198ff"))
 	var tilt := Basis(Vector3.RIGHT, 0.38)
 	for i in 9:
 		var turn := tilt * Basis(Vector3.UP, i * TAU / 9)
@@ -151,7 +170,7 @@ func _daisy() -> Mesh:
 func _wing() -> Mesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var ink := Color("241929")
-	var tint := Color("ff8816") if Game.orchard else Color("4cdcff")
+	var tint := Color("59f2c8") if Game.is_pond() else (Color("ff8816") if Game.orchard else Color("4cdcff"))
 	_part(Vector3.ZERO, Vector3(0.018, 0.018, 0.115), ink)
 	for side in [-1, 1]:
 		var at := Vector3(0.068, 0, side * 0.041)
@@ -164,8 +183,8 @@ func _wing() -> Mesh:
 
 func _songbird() -> Mesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var coat := Color("385f91") if Game.orchard else Color("685043")
-	var bib := Color("ffdc59") if Game.orchard else Color("f77224")
+	var coat := Color("1f7a8c") if Game.is_pond() else (Color("385f91") if Game.orchard else Color("685043"))
+	var bib := Color("ff9e3d") if Game.is_pond() else (Color("ffdc59") if Game.orchard else Color("f77224"))
 	_part(Vector3(0, 0.118, 0), Vector3(0.17, 0.19, 0.24), coat)
 	_part(Vector3(0, 0.12, 0.06), Vector3(0.155, 0.17, 0.16), bib)
 	_part(Vector3(0, 0.221, 0.077), Vector3.ONE * 0.15, coat)

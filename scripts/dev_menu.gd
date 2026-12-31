@@ -47,6 +47,7 @@ func _ready() -> void:
 	box.add_child(_status)
 	lawn_choice.add_item("Front lawn")
 	lawn_choice.add_item("Orchard")
+	lawn_choice.add_item("The Pond")
 	lawn_choice.item_selected.connect(_on_lawn_selected)
 	box.add_child(lawn_choice)
 	_slider(box, "Restoration", progress, 100)
@@ -108,16 +109,16 @@ func _update_status() -> void:
 
 
 func _capture_snapshot() -> void:
-	var saved_masks := {
-		"front": Game.masks["front"].duplicate(),
-		"orchard": Game.masks["orchard"].duplicate(),
-	}
-	saved_masks["orchard" if Game.orchard else "front"] = main.lawn.cut_data.duplicate()
+	var saved_masks := {}
+	for id: String in Game.masks:
+		saved_masks[id] = (Game.masks[id] as PackedByteArray).duplicate()
+	saved_masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
 	var buddy_states: Array[Dictionary] = []
 	for b in main.buddies:
 		buddy_states.append({pos = b.ground(), heading = b._heading, active = b.active})
 	_snapshot = {
-		orchard = Game.orchard,
+		lawn_id = Game.lawn_id,
+		unlocked = Game.unlocked.duplicate(),
 		masks = saved_masks,
 		coins = Game.coins,
 		levels = Game.levels.duplicate(),
@@ -160,11 +161,12 @@ func _sync_buddies() -> void:
 
 func _on_lawn_selected(idx: int) -> void:
 	if _syncing: return
-	var next_orchard := idx == 1
-	if Game.orchard == next_orchard: return
+	var next_lawn: String = Game.LAWNS[clampi(idx, 0, Game.LAWNS.size() - 1)]
+	if Game.lawn_id == next_lawn: return
 	_mark_dirty()
-	Game.masks["orchard" if Game.orchard else "front"] = main.lawn.cut_data.duplicate()
-	Game.orchard = next_orchard
+	Game.masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
+	Game.lawn_id = next_lawn
+	Game.unlock_lawn(next_lawn)
 	main._build_lawn()
 	main.mower.place(main.lawn.dock, 0)
 	main._snap_camera()
@@ -178,8 +180,7 @@ func _on_lawn_selected(idx: int) -> void:
 
 func _apply_progress(pct: int) -> void:
 	_mark_dirty()
-	var key := "orchard" if Game.orchard else "front"
-	Game.masks[key] = PackedByteArray()
+	Game.masks[Game.lawn_id] = PackedByteArray()
 	for item in Garden.treasures():
 		Game.found.erase(item.id)
 	main._build_lawn(pct)
@@ -226,6 +227,8 @@ func _start_from_args() -> void:
 	if "--check-preview" in args: return
 	var configured := false
 	var screenshot := ""
+	var open_menu := false
+	var cam_override: Array[float] = []
 	_syncing = true
 	if "--max-upgrades" in args:
 		for slider in upgrades.values(): slider.value = slider.max_value
@@ -235,8 +238,8 @@ func _start_from_args() -> void:
 		var option := arg.get_slice("=", 0)
 		var value := arg.trim_prefix(option + "=")
 		match option:
-			"--lawn" when value in ["front", "orchard"]:
-				lawn_choice.selected = int(value == "orchard")
+			"--lawn" when value in Game.LAWNS:
+				lawn_choice.selected = Game.LAWNS.find(value)
 			"--progress" when value.is_valid_int() and int(value) >= 0 and int(value) <= 100:
 				progress.value = int(value)
 			"--max-upgrades" when arg == option:
@@ -245,6 +248,12 @@ func _start_from_args() -> void:
 				fly.button_pressed = true
 			"--unlimited-battery" when arg == option:
 				battery.button_pressed = true
+			"--menu" when arg == option:
+				open_menu = true
+			"--camera" when value.split(",").size() == 6:
+				cam_override.clear()
+				for part in value.split(","): cam_override.append(float(part))
+				fly.button_pressed = true
 			"--screenshot" when value.is_absolute_path() and value.ends_with(".png") and DisplayServer.get_name() != "headless":
 				screenshot = value
 			_:
@@ -258,10 +267,19 @@ func _start_from_args() -> void:
 	_syncing = false
 	if not configured: return
 	_apply_configured()
-	print("PREVIEW lawn=", "orchard" if Game.orchard else "front", " progress=", roundi(main.lawn.progress() * 100),
+	if cam_override.size() == 6:
+		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
+	if open_menu:
+		main.hud._fade.modulate.a = 0.0
+		_toggle(true)
+	print("PREVIEW lawn=", Game.lawn_id, " progress=", roundi(main.lawn.progress() * 100),
 		" free_camera=", flying, " unlimited_battery=", unlimited, " levels=", Game.levels)
 	if screenshot.is_empty(): return
-	await get_tree().create_timer(4.5).timeout
+	if open_menu:
+		await get_tree().process_frame
+		await get_tree().process_frame
+	else:
+		await get_tree().create_timer(4.5).timeout
 	await RenderingServer.frame_post_draw
 	var error := get_viewport().get_texture().get_image().save_png(screenshot)
 	if error != OK: printerr("Preview capture failed: ", error_string(error))
@@ -270,7 +288,8 @@ func _start_from_args() -> void:
 
 func _apply_configured() -> void:
 	Game.reset()
-	Game.orchard = lawn_choice.selected == 1
+	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
+	Game.unlock_lawn(Game.lawn_id)
 	for id in upgrades: Game.levels[id] = int(upgrades[id].value)
 	unlimited = battery.button_pressed
 	flying = fly.button_pressed
@@ -326,7 +345,7 @@ func _toggle(open: bool) -> void:
 			main.hud.hint_done()
 		return
 	_syncing = true
-	lawn_choice.selected = int(Game.orchard)
+	lawn_choice.selected = maxi(0, Game.LAWNS.find(Game.lawn_id))
 	progress.value = roundf(main.lawn.progress() * 100)
 	for id in upgrades: upgrades[id].value = Game.levels[id]
 	battery.button_pressed = unlimited
@@ -337,7 +356,8 @@ func _toggle(open: bool) -> void:
 
 func _apply() -> void:
 	var target_pct := int(progress.value)
-	if Game.orchard != (lawn_choice.selected == 1):
+	var chosen: String = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
+	if Game.lawn_id != chosen:
 		_on_lawn_selected(lawn_choice.selected)
 		if int(progress.value) != target_pct:
 			_syncing = true
@@ -356,9 +376,10 @@ func _restore_run() -> void:
 		return
 	unlimited = false
 	flying = false
-	Game.orchard = _snapshot.orchard
-	Game.masks["front"] = (_snapshot.masks["front"] as PackedByteArray).duplicate()
-	Game.masks["orchard"] = (_snapshot.masks["orchard"] as PackedByteArray).duplicate()
+	Game.lawn_id = _snapshot.lawn_id
+	Game.unlocked.assign(_snapshot.unlocked)
+	for id: String in Game.masks:
+		Game.masks[id] = (_snapshot.masks[id] as PackedByteArray).duplicate()
 	Game.coins = _snapshot.coins
 	Game.levels = (_snapshot.levels as Dictionary).duplicate()
 	Game.found.assign(_snapshot.found)

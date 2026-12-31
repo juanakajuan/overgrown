@@ -6,6 +6,8 @@ const CORAL := Color("e9532a")
 const DARK := Color("303339")
 const STEEL := Color("aab8b9")
 const GOLD := Color("ffb838")
+const MARSH := Color("1f8a7a")
+const BRASS := Color("d9a441")
 
 var _eco_lamps: Array[StandardMaterial3D] = []
 
@@ -54,6 +56,19 @@ func _fit(id := &"") -> void:
 		_rod(Vector3(0, 0.148, 0.32), 0.33, 0.086, GOLD, true)
 		for x in [-0.12, 0.12]:
 			_rod(Vector3(x, 0.148, 0.32), 0.024, 0.09, DARK, true)
+	var reed := Game.levels[&"reed_cutter"]
+	if reed:
+		# Marsh skimmer pontoons and front reciprocating reed-cutter sickle bar.
+		var bar_w := 0.54 + 0.06 * reed
+		_rod(Vector3(0, 0.052, -0.355), bar_w, 0.024, MARSH, true)
+		_rod(Vector3(0, 0.066, -0.345), bar_w * 0.92, 0.014, BRASS if reed >= 2 else DARK, true)
+		var teeth := 5 + reed * 2
+		for i in teeth:
+			var x := lerpf(-bar_w * 0.44, bar_w * 0.44, float(i) / (teeth - 1))
+			_rod(Vector3(x, 0.050, -0.415), 0.13, 0.015, GOLD if reed >= 3 else STEEL, false, 0.002)
+		for side in [-1.0, 1.0]:
+			_rod(Vector3(side * (bar_w * 0.48), 0.058, -0.20), 0.34, 0.028, MARSH)
+			_rod(Vector3(side * (bar_w * 0.48), 0.072, -0.34), 0.04, 0.020, BRASS)
 
 
 func _guard(side: float, level: int) -> void:

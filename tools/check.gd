@@ -175,6 +175,7 @@ func _run() -> void:
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
 	await _orchard()
+	await _pond()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	get_tree().quit(mini(failed, 1))
@@ -232,19 +233,96 @@ func _orchard() -> void:
 	expect("revisit keeps progress without repaying fruit or finds", main.lawn.cut_cells == cells and is_equal_approx(Game.coins, coins))
 	main.lawn.cut(Vector2.ZERO, 20, Vector2.UP)
 	await wait(0.2)
-	expect("Orchard completion earns the golden apple", main._won and main.hud._banner_title.text == "Harvest complete" and Game.coins >= coins + 1500)
+	expect("Orchard completion earns the golden apple and unlocks Pond", main._won and Game.is_unlocked("pond") and not main.garden.gate.visible and main.hud._banner_title.text == "Harvest complete" and Game.coins >= coins + 1500)
 	coins = Game.coins
 	Game.load_game()
 	main._build_lawn()
 	await wait(0.1)
 	expect("completed Orchard pays only once", main._won and is_equal_approx(Game.coins, coins))
-	main.mower.place(Vector2(0, -11.4), 0)
-	key(KEY_W, true)
-	await wait(0.9)
-	key(KEY_W, false)
-	expect("the far fence stops the mower in the Orchard", Game.orchard and main.state == main.State.MOWING and main.mower.ground().y < -11.5)
 	main.mower.place(Vector2(0, 9), PI)
 	key(KEY_S, true)
 	await wait(2.6)
 	key(KEY_S, false)
 	expect("reversing the path returns through the front gate", not Game.orchard and main.mower.ground().distance_to(Lawn.FRONT_GATE) < 2 and main.mower.forward().y > 0)
+
+
+func _pond() -> void:
+	# Verify backwards-compatible 2-lawn save (no lawn/unlocked fields).
+	var two_lawn := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	two_lawn.store_string(JSON.stringify({
+		coins = 4321, levels = Game.levels, runs = 12, found = Game.found, orchard = true,
+		lawns = {
+			front = {mask = Marshalls.raw_to_base64(Game.masks["front"].compress(FileAccess.COMPRESSION_ZSTD)), mask_size = Game.masks["front"].size()},
+			orchard = {mask = Marshalls.raw_to_base64(Game.masks["orchard"].compress(FileAccess.COMPRESSION_ZSTD)), mask_size = Game.masks["orchard"].size()},
+		}}))
+	two_lawn.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("2-lawn save loads cleanly into Orchard with Pond unlocked on 97%", Game.orchard and main._won and Game.is_unlocked("pond") and is_equal_approx(Game.coins, 4321))
+	main.mower.place(Vector2(0, -11.4), 0)
+	key(KEY_W, true)
+	await wait(0.45)
+	var wallet := Game.coins
+	key(KEY_W, false)
+	await wait(0.8)
+	expect("driving north from completed Orchard enters a fresh Pond", Game.is_pond() and main.lawn.progress() == 0 and main.lawn.half == Pond.HALF)
+	if not Game.is_pond(): return
+	expect("Pond water is excluded from mowable cells", not main.lawn.is_uncut(Vector2(0, -1.0)))
+	# Deep water blocks the mower, while bridges and stepping stones are drivable.
+	var pushed: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.8, -1.0), 1.0 / 60)
+	expect("deep water blocks the mower", not Pond.is_blocked_water(pushed))
+	expect("bridges and stepping stones cross water dry", not Pond.is_blocked_water(Vector2(0.0, -1.0)) and not Pond.is_blocked_water(Vector2(-10.5, -1.2)))
+	# Tall reeds resist starter mower and pay bonus coins + flow with Reed Cutter.
+	var reed_pos: Vector2 = main.garden.pond.reeds.keys()[0]
+	var slow_before := Game.shallow_speed()
+	main.mower.place(reed_pos + Vector2.DOWN * 0.56, 0)
+	main.mower.want = Vector2.UP
+	main.mower._physics_process(1.0 / 60)
+	expect("tall reeds resist without Reed Cutter", main.garden.pond.reeds.has(reed_pos) and slow_before < 0.7)
+	Game.add_coins(5000)
+	main._buy(&"reed_cutter")
+	expect("Reed Cutter improves marsh speed", Game.shallow_speed() > slow_before and Game.levels[&"reed_cutter"] == 1)
+	wallet = Game.coins
+	main.lawn.cut(reed_pos, 0.35, Vector2.UP)
+	await wait(0.1)
+	expect("harvesting a reed pays bonus coins and boosts flow", not main.garden.pond.reeds.has(reed_pos) and Game.coins >= wallet + Game.reed_reward() and main.flow >= 0.13)
+	# Pond treasure and restoration.
+	main.lawn.cut(Pond.FINDS[0].spot, 0.45, Vector2.UP)
+	await wait(0.1)
+	expect("Pond treasure is discovered on cut", &"pond_duck" in Game.found)
+	main.lawn.cut(Vector2(0, 8), 9.0, Vector2.UP)
+	await wait(0.15)
+	expect("Pond restoration blooms lily pads, lotus, frogs, dragonflies",
+		main.garden.pond._pads.visible_instance_count > 5 and main.garden.pond._lotus.visible_instance_count > 0 and main.garden.pond._frogs.visible_instance_count > 0 and main.garden.pond._dragonflies.visible_instance_count > 0)
+	await main._power_down()
+	var pond_cells: int = main.lawn.cut_cells
+	var pond_coins := Game.coins
+	Game.lawn_id = "front"
+	Game.levels[&"reed_cutter"] = 0
+	Game.found.clear()
+	Game.load_game()
+	main._build_lawn()
+	expect("Pond save/load restores lawn, cuts, Reed Cutter, finds and reeds",
+		Game.is_pond() and main.lawn.cut_cells == pond_cells and Game.levels[&"reed_cutter"] == 1 and &"pond_duck" in Game.found and reed_pos not in main.garden.pond.reeds)
+	# Seamless 3-lawn dock travel.
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("Pond dock shows travel buttons to Orchard and Front lawn", main.hud._travel.visible and main.hud._travel_alt.visible)
+	await main._travel("front")
+	expect("dock travels from Pond to Front lawn", Game.lawn_id == "front")
+	await main._travel("pond")
+	expect("returning to Pond preserves cuts without repaying", Game.is_pond() and main.lawn.cut_cells == pond_cells and is_equal_approx(Game.coins, pond_coins))
+	# Pond completion.
+	main.lawn.cut(Vector2.ZERO, 26.0, Vector2.UP)
+	await wait(0.2)
+	expect("Pond completion earns golden lotus and 3000 coins", main._won and main.hud._banner_title.text == "Pond restored" and Game.coins >= pond_coins + 3000)
+	# Far north fence in Pond stops mower; south gate returns to Orchard.
+	main.mower.place(Vector2(0, -15.4), 0)
+	key(KEY_W, true)
+	await wait(0.6)
+	key(KEY_W, false)
+	expect("Pond far north fence stops the mower", Game.is_pond() and main.state == main.State.MOWING and main.mower.ground().y < -15.4)
+	main.mower.place(Vector2(0, 14.2), PI)
+	key(KEY_S, true)
+	await wait(1.5)
+	key(KEY_S, false)
+	expect("driving south from Pond returns to Orchard north gate", Game.orchard and main.mower.ground().distance_to(Lawn.ORCHARD_NORTH_GATE) < 2.5)

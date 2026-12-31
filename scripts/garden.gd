@@ -18,6 +18,7 @@ const TREASURES: Array[Dictionary] = [
 ]
 
 var orchard: Orchard
+var pond: Pond
 var gate: MeshInstance3D
 var environment: Environment
 var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
@@ -28,12 +29,13 @@ var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
 
 
 static func treasures() -> Array[Dictionary]:
+	if Game.is_pond(): return Pond.FINDS
 	return Orchard.FINDS if Game.orchard else TREASURES
 
 
 func setup(lawn: Lawn) -> void:
 	_build_light()
-	_build_fence()
+	_build_fence(lawn)
 	_build_trees(lawn)
 	_build_props(lawn.dock)
 	var restoration := GardenRestoration.new()
@@ -153,7 +155,7 @@ func _panorama_sun_yaw(tex: Texture2D) -> float:
 	return 180.0 - (bx + 0.5) / 128.0 * 360.0 + 180.0
 
 
-func _build_fence() -> void:
+func _build_fence(lawn: Lawn) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/fence.gdshader")
 	for k in {wood_d = "diff", wood_n = "nor", wood_r = "arm"}:
@@ -168,18 +170,27 @@ func _build_fence() -> void:
 	mat.set_shader_parameter(&"noise_tex", n)
 	var mesh: Mesh = Props.meshes("res://assets/models/fence/fence.glb")[0].mesh
 	var spots: Array[Transform3D] = []
-	var edge := Lawn.HALF + 0.25
-	for i in 12:
-		var a := -Lawn.HALF + i * 2.0 + 1.0
-		if Game.orchard or not Lawn.at_gate(a):
+	var edge := lawn.half + 0.25
+	var panels := int(lawn.half)
+	var has_north_gate := Game.lawn_id in ["front", "orchard"]
+	var has_south_opening := Game.lawn_id in ["orchard", "pond"]
+	for i in panels:
+		var a := -lawn.half + i * 2.0 + 1.0
+		if not has_north_gate or not Lawn.at_gate(a):
 			spots.append(Transform3D(Basis.IDENTITY, Vector3(a, 0, -edge)))
-		else:
+		elif gate == null:
 			gate = MeshInstance3D.new()
 			gate.mesh = mesh
 			gate.material_override = mat
 			gate.position = Vector3(a, 0, -edge)
 			add_child(gate)
-		if not Game.orchard or not Lawn.at_gate(a):
+		else:
+			var extra := MeshInstance3D.new()
+			extra.mesh = mesh
+			extra.material_override = mat
+			extra.position = Vector3(a - gate.position.x, 0, 0)
+			gate.add_child(extra)
+		if not has_south_opening or not Lawn.at_gate(a):
 			spots.append(Transform3D(Basis(Vector3.UP, PI), Vector3(a, 0, edge)))
 		spots.append(Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-edge, 0, a)))
 		spots.append(Transform3D(Basis(Vector3.UP, -PI / 2), Vector3(edge, 0, a)))
@@ -250,7 +261,17 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> Node3D:
 
 
 func _build_trees(lawn: Lawn) -> void:
-	if Game.orchard:
+	if Game.is_pond():
+		pond = Pond.new()
+		add_child(pond)
+		pond.setup(lawn)
+		lawn.pond = pond
+		for p in [Vector2(-6.4, -11.4), Vector2(6.8, -11.0), Vector2(-7.6, 9.6), Vector2(7.4, 10.2)]:
+			var tree := _tree(Vector3(p.x, 0, p.y), p.x * 31 + p.y, 0.34, true)
+			tree.scale.y = 0.42
+		_blossom.set_shader_parameter(&"shade", Color("1f4d35"))
+		_blossom.set_shader_parameter(&"petal", Color("6eb863"))
+	elif Game.orchard:
 		orchard = Orchard.new()
 		add_child(orchard)
 		for p in Lawn.FRUIT_TREES:
@@ -264,8 +285,9 @@ func _build_trees(lawn: Lawn) -> void:
 		var petals := Effects.falling_petals()
 		petals.position = Vector3(6.4, 3.4, -6.2)
 		add_child(petals)
+	var scale_out := lawn.half / Lawn.HALF
 	for t: Array in [[-15.5, -10.5, 140, 0.55], [-7.5, -19, 80, 0.62], [3.5, -21, 200, 0.55], [14.5, -17, 300, 0.66], [17.5, -4, 45, 0.50], [-18.5, 2.5, 250, 0.52], [-9.0, 23.0, 120, 0.6], [6.5, 24.5, 10, 0.66], [19.0, 14.0, 170, 0.6], [-19.0, 15.0, 60, 0.62]]:
-		_tree(Vector3(t[0], 0, t[1]), t[2], t[3], false)
+		_tree(Vector3(t[0] * scale_out, 0, t[1] * scale_out), t[2], t[3], false)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var shrub_parts := Props.meshes("res://assets/models/shrub_02/shrub_02.gltf")
@@ -277,15 +299,15 @@ func _build_trees(lawn: Lawn) -> void:
 	for i in 30:       # taller hedge well behind the camera, so looking back is not a void
 		var part := i % shrub_parts.size()
 		var p := shrub_parts[part]
-		var at := Vector3(-16.0 + i * 1.12, 0, 18.2 + rng.randf() * 1.6)
+		var at := Vector3((-16.0 + i * 1.12) * scale_out, 0, (18.2 + rng.randf() * 1.6) * scale_out)
 		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(1.4, 2.2)) * (p.basis as Basis)
 		far_lists[part].append(Transform3D(b, at))
 	for i in 46:       # hedge line outside the fence
 		var side := i % 3
-		var a := rng.randf_range(-14.5, 13.0)
-		var out := Lawn.HALF + rng.randf_range(1.1, 2.6)
+		var a := rng.randf_range(-lawn.half - 2.5, lawn.half + 1.0)
+		var out := lawn.half + rng.randf_range(1.1, 2.6)
 		var at := Vector3(a, 0, -out) if side == 0 else Vector3(-out if side == 1 else out, 0, a)
-		if side == 0 and not Game.orchard and absf(a - Lawn.path_x(-out)) < 1.5: continue
+		if side == 0 and Game.lawn_id in ["front", "orchard"] and absf(a - Lawn.path_x(-out)) < 1.5: continue
 		var part := rng.randi() % shrub_parts.size()
 		var p := shrub_parts[part]
 		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.5)) * (p.basis as Basis)
@@ -325,7 +347,7 @@ func _front_props() -> void:
 
 
 func _build_props(dock: Vector2) -> void:
-	if not Game.orchard: _front_props()
+	if Game.lawn_id == "front": _front_props()
 	Props.place("res://assets/models/mower/dock.glb", self, Vector3(dock.x, 0, dock.y))
 	_lamp = OmniLight3D.new()
 	_lamp.position = Vector3(dock.x, 0.26, dock.y + 0.18)

@@ -2,7 +2,7 @@ class_name Hud
 extends CanvasLayer
 ## All screen furniture. Warm paper, dark ink, one coral accent, same as the mower.
 
-signal travel_pressed
+signal travel_pressed(target: String)
 signal launch_pressed
 signal buy_pressed(id: StringName)
 signal reset_pressed
@@ -25,6 +25,9 @@ var _root: Control
 var _play: Control
 var _intro: Control
 var _travel := Button.new()
+var _travel_alt := Button.new()
+var _travel_target := ""
+var _travel_alt_target := ""
 var _shop: Control
 var buddy_panel := BuddyPanel.new()
 var _fade: ColorRect
@@ -438,10 +441,10 @@ func _build_shop() -> void:
 	panel.anchor_bottom = 0.5
 	panel.offset_left = -716
 	panel.offset_right = -48
-	panel.offset_top = -400
-	panel.offset_bottom = 400
+	panel.offset_top = -430
+	panel.offset_bottom = 430
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 14)
+	col.add_theme_constant_override("separation", 12)
 	panel.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
@@ -462,7 +465,7 @@ func _build_shop() -> void:
 	grid.columns = 2
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
 	col.add_child(grid)
 	for id in Game.UPGRADES:
 		if id not in Game.BUDDY_PARTS: grid.add_child(_card(id))
@@ -480,13 +483,17 @@ func _build_shop() -> void:
 	go.focus_mode = Control.FOCUS_NONE
 	go.pressed.connect(launch_pressed.emit)
 	col.add_child(go)
-	_travel.focus_mode = Control.FOCUS_NONE
-	_travel.add_theme_font_override("font", _display)
-	_travel.add_theme_font_size_override("font_size", 28)
-	for style in ["normal", "hover", "pressed"]:
-		_travel.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 24, Vector2(24, 12)))
-	_travel.pressed.connect(travel_pressed.emit)
-	_pin(_travel, _shop, Vector2(0, 1), Vector2(48, -154), Vector2(320, 66))
+	for btn in [_travel, _travel_alt]:
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", _display)
+		btn.add_theme_font_size_override("font_size", 26)
+		for style in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 24, Vector2(24, 12)))
+	_travel.pressed.connect(func() -> void: travel_pressed.emit(_travel_target))
+	_travel_alt.pressed.connect(func() -> void: travel_pressed.emit(_travel_alt_target))
+	_pin(_travel, _shop, Vector2(0, 1), Vector2(48, -154), Vector2(320, 62))
+	_pin(_travel_alt, _shop, Vector2(0, 1), Vector2(48, -228), Vector2(320, 62))
+	_travel_alt.visible = false
 	var again := Button.new()
 	again.text = "Start over"
 	again.flat = true
@@ -643,8 +650,23 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
 	_shop.visible = true
-	_travel.visible = Game.orchard or progress >= Game.GOAL
-	_travel.text = "Visit the front lawn" if Game.orchard else "Visit the Orchard"
+	var dests: Array[String] = []
+	var order: Array[String] = []
+	match Game.lawn_id:
+		"front": order = ["orchard", "pond"]
+		"orchard": order = ["front", "pond"]
+		_: order = ["orchard", "front"]
+	for id in order:
+		var ok := Game.is_unlocked(id) or (progress >= Game.GOAL and ((Game.lawn_id == "front" and id == "orchard") or (Game.lawn_id == "orchard" and id == "pond")))
+		if ok: dests.append(id)
+	_travel.visible = dests.size() >= 1
+	if _travel.visible:
+		_travel_target = dests[0]
+		_travel.text = "Visit %s" % ("the front lawn" if dests[0] == "front" else ("the Orchard" if dests[0] == "orchard" else "The Pond"))
+	_travel_alt.visible = dests.size() >= 2
+	if _travel_alt.visible:
+		_travel_alt_target = dests[1]
+		_travel_alt.text = "Visit %s" % ("the front lawn" if dests[1] == "front" else ("the Orchard" if dests[1] == "orchard" else "The Pond"))
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
 	refresh_shop()
 
@@ -676,7 +698,7 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_battery_bar.color = CORAL if low else PAPER
 	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
 	_progress_bar.value = progress
-	var title := "Orchard" if Game.orchard else "Front lawn"
+	var title := Game.lawn_title(Game.lawn_id)
 	if progress >= 1.0:
 		_progress_label.text = title + "  100%"
 	elif progress >= 0.95:

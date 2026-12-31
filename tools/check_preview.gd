@@ -62,6 +62,15 @@ func _run_standalone() -> void:
 	assert(main.buddies[0].speed_scale == Game.buddy_scale(&"buddy_motor"))
 	await get_tree().create_timer(4.5).timeout
 	await _snap("orchard")
+	_press_key(KEY_F3, true)
+	await get_tree().process_frame
+	menu.lawn_choice.selected = 2
+	menu.progress.value = 100
+	menu.upgrades[&"reed_cutter"].value = 3
+	menu._apply()
+	assert(Game.is_pond() and main._won and main.lawn.progress() == 1 and Game.levels[&"reed_cutter"] == 3 and main.garden.pond._lotus.visible_instance_count > 0)
+	await get_tree().create_timer(0.5).timeout
+	await _snap("pond")
 	await main._power_down()
 	assert(main.state == main.State.DOCKED)
 	menu._toggle(true)
@@ -98,13 +107,17 @@ func _run_inplace() -> void:
 	var coins_before := Game.coins
 	var cells_before: int = main.lawn.cut_cells
 	var bat_before: float = main._battery
+	var blades_before: int = Game.levels[&"blades"]
+	var buddies_before: int = main.buddies.size()
+	var test_blades := 4 if blades_before != 4 else 2
+	var test_buddies := 2 if buddies_before != 2 else 0
 	assert(main.state == main.State.MOWING and cells_before > 0 and bat_before < 1.0)
 	assert(menu != null and not menu.standalone and not menu.dirty and get_tree().paused and Game.persist and Settings.persist)
-	menu.upgrades[&"blades"].value = 4
-	assert(Game.levels[&"blades"] == 4 and menu.dirty and not Game.persist and not Settings.persist)
+	menu.upgrades[&"blades"].value = test_blades
+	assert(Game.levels[&"blades"] == test_blades and menu.dirty and not Game.persist and not Settings.persist)
 	assert(main.mower.ground().is_equal_approx(pos_before))
-	menu.upgrades[&"buddy"].value = 2
-	assert(main.buddies.size() == 2)
+	menu.upgrades[&"buddy"].value = test_buddies
+	assert(main.buddies.size() == test_buddies)
 	menu.battery.button_pressed = true
 	assert(main._battery == 1.0)
 	menu._apply()
@@ -118,7 +131,7 @@ func _run_inplace() -> void:
 	assert(get_tree().paused and menu.panel.is_visible_in_tree())
 	menu._restore_run()
 	assert(not get_tree().paused and not menu.dirty and Game.persist and Settings.persist)
-	assert(Game.levels[&"blades"] == 0 and main.buddies.is_empty() and not menu.badge.visible)
+	assert(Game.levels[&"blades"] == blades_before and main.buddies.size() == buddies_before and not menu.badge.visible)
 	assert(main.mower.ground().is_equal_approx(pos_before) and is_equal_approx(Game.coins, coins_before))
 	assert(main.lawn.cut_cells == cells_before and is_equal_approx(main._battery, bat_before))
 	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
