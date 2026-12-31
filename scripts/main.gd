@@ -6,6 +6,8 @@ enum State { INTRO, MOWING, DYING, DOCKED }
 const COINS_PER_M2 := 8.0
 const WAKE_SPOT := Vector2(-1.05, 7.7)
 const GOAL := 0.97            ## the last stray blades are not worth hunting
+const GUIDE_THRESHOLD := 0.90
+const GUIDE_BEACONS := 6
 
 var state := State.INTRO
 var lawn: Lawn
@@ -31,6 +33,10 @@ var _attributes := CameraAttributesPractical.new()
 var _milestone := 0
 var _won := false
 var _time := 0.0
+var _beacons: Array[Node3D] = []
+var _guide_timer := 0.0
+var _guide_patches: Array[Vector2] = []
+var _guide_announced := false
 
 
 func _ready() -> void:
@@ -48,6 +54,12 @@ func _ready() -> void:
 	garden.setup()
 	_milestone = int(lawn.progress() * 4)
 	_won = lawn.progress() >= GOAL
+	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
+	for i in GUIDE_BEACONS:
+		var beacon := Effects.patch_beacon()
+		beacon.visible = false
+		add_child(beacon)
+		_beacons.append(beacon)
 	mower = _make_mower(0, false)
 	mower.place(WAKE_SPOT, PI * 0.90)      # facing us; it turns round when it starts
 	for i in Game.levels[&"buddy"]: _add_buddy()
@@ -285,6 +297,37 @@ func _process(dt: float) -> void:
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
 	_move_camera(dt)
+	_update_guide(dt)
+
+
+func _update_guide(dt: float) -> void:
+	var active := state == State.MOWING and lawn.progress() >= GUIDE_THRESHOLD and lawn.cut_cells < lawn.mowable_cells
+	if not active:
+		for b in _beacons: b.visible = false
+		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0)
+		return
+	if not _guide_announced:
+		_guide_announced = true
+		hud.announce("Almost spotless", "The last patches are glowing in the grass.", "")
+	_guide_timer -= dt
+	if _guide_timer <= 0.0 or _guide_patches.is_empty():
+		_guide_timer = 0.2
+		_guide_patches = lawn.uncut_patches(mower.ground(), _beacons.size(), 1.8)
+	for i in _beacons.size():
+		if i < _guide_patches.size():
+			var p := _guide_patches[i]
+			_beacons[i].position = Vector3(p.x, 0.0, p.y)
+			_beacons[i].visible = true
+		else:
+			_beacons[i].visible = false
+	if _guide_patches.is_empty():
+		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0)
+	else:
+		var world_pos := Vector3(_guide_patches[0].x, 0.35, _guide_patches[0].y)
+		var in_front := not camera.is_position_behind(world_pos)
+		var screen_pos := camera.unproject_position(world_pos)
+		var dist := mower.ground().distance_to(_guide_patches[0])
+		hud.set_patch_guide(true, screen_pos, in_front, dist)
 
 
 # ---------------------------------------------------------------- camera

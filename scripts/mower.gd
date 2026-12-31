@@ -161,6 +161,7 @@ func steer_self(dt: float) -> void:
 					best = d.dot(forward())
 					_target = p
 			if _target != Vector2.INF: break
+		if _target == Vector2.INF: _target = lawn.nearest_uncut(at)
 	want = Vector2.ZERO if _target == Vector2.INF else (_target - at).normalized()
 
 

@@ -15,6 +15,7 @@ const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
 const BLADES_PER_ROW := 54        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
+const GUIDE_BINS := 24
 
 ## x, z, radius: things that stand on the lawn. No grass under them, nothing drives through.
 const OBSTACLES: Array[Vector3] = [
@@ -51,6 +52,7 @@ var _materials: Array[ShaderMaterial] = []
 var _pushers: Array[Vector4] = [Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01)]
 var _flowers: Dictionary[Vector2i, Array] = {}   ## 1 m bins of [position, multimesh, index, color]
 var _noise := FastNoiseLite.new()
+var _uncut_bins := PackedInt32Array()
 
 
 static func path_x(z: float) -> float: return 4.5 * sin((9.6 - z) * 0.22)
@@ -85,6 +87,8 @@ func progress() -> float: return float(cut_cells) / mowable_cells
 
 func _build_maps(saved: PackedByteArray) -> void:
 	field_data.resize(RES * RES * 4)
+	_uncut_bins.resize(GUIDE_BINS * GUIDE_BINS)
+	_uncut_bins.fill(0)
 	var restore := saved.size() == RES * RES * 4
 	if restore:
 		cut_data = saved
@@ -112,6 +116,7 @@ func _build_maps(saved: PackedByteArray) -> void:
 			if field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
 				mowable_cells += 1
 				if cut_data[i] >= 200: cut_cells += 1
+				else: _uncut_bins[_cell_bin(x, y)] += 1
 	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
 	_cut_tex = ImageTexture.create_from_image(_cut_image)
 
@@ -125,6 +130,73 @@ func _index(p: Vector2) -> int:
 func is_uncut(p: Vector2) -> bool:
 	var i := _index(p)
 	return cut_data[i] < 200 and field_data[i + 3] > 127 and absf(p.x) < MOWABLE and absf(p.y) < MOWABLE
+
+
+func _cell_bin(x: int, y: int) -> int:
+	var step := HALF * 2.0
+	var bx := clampi(int((((x + 0.5) * CELL - SIZE / 2) + HALF) / step * GUIDE_BINS), 0, GUIDE_BINS - 1)
+	var by := clampi(int((((y + 0.5) * CELL - SIZE / 2) + HALF) / step * GUIDE_BINS), 0, GUIDE_BINS - 1)
+	return by * GUIDE_BINS + bx
+
+
+func _bin_center(bx: int, by: int) -> Vector2:
+	var step := HALF * 2.0 / GUIDE_BINS
+	return Vector2(-HALF + (bx + 0.5) * step, -HALF + (by + 0.5) * step)
+
+
+func _bin_centroid(bx: int, by: int) -> Vector2:
+	var step := HALF * 2.0 / GUIDE_BINS
+	var x0 := maxi(FIRST, floori((-HALF + bx * step + SIZE / 2) / CELL))
+	var x1 := mini(RES - FIRST - 1, ceili((-HALF + (bx + 1) * step + SIZE / 2) / CELL))
+	var y0 := maxi(FIRST, floori((-HALF + by * step + SIZE / 2) / CELL))
+	var y1 := mini(RES - FIRST - 1, ceili((-HALF + (by + 1) * step + SIZE / 2) / CELL))
+	var target := by * GUIDE_BINS + bx
+	var sum := Vector2.ZERO
+	var count := 0
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if _cell_bin(x, y) != target: continue
+			var i := (y * RES + x) * 4
+			if cut_data[i] < 200 and field_data[i + 3] > 127:
+				sum += Vector2((x + 0.5) * CELL - SIZE / 2, (y + 0.5) * CELL - SIZE / 2)
+				count += 1
+	return sum / count if count > 0 else _bin_center(bx, by)
+
+
+func nearest_uncut(from: Vector2) -> Vector2:
+	var best_d := INF
+	var best_bx := -1
+	var best_by := -1
+	for by in GUIDE_BINS:
+		for bx in GUIDE_BINS:
+			if _uncut_bins[by * GUIDE_BINS + bx] <= 0: continue
+			var d := _bin_center(bx, by).distance_squared_to(from)
+			if d < best_d:
+				best_d = d
+				best_bx = bx
+				best_by = by
+	return _bin_centroid(best_bx, best_by) if best_bx >= 0 else Vector2.INF
+
+
+func uncut_patches(from: Vector2, max_count := 6, min_spacing := 1.8) -> Array[Vector2]:
+	var bins: Array[Array] = []
+	for by in GUIDE_BINS:
+		for bx in GUIDE_BINS:
+			if _uncut_bins[by * GUIDE_BINS + bx] <= 0: continue
+			bins.append([_bin_center(bx, by).distance_squared_to(from), bx, by])
+	bins.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var out: Array[Vector2] = []
+	var min_sq := min_spacing * min_spacing
+	for b in bins:
+		if out.size() >= max_count: break
+		var p := _bin_centroid(b[1], b[2])
+		var far := true
+		for other in out:
+			if p.distance_squared_to(other) < min_sq:
+				far = false
+				break
+		if far: out.append(p)
+	return out
 
 
 ## Mows a disc. Returns (fresh square metres, average toughness of the fresh part).
@@ -148,6 +220,7 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector2:
 			if before < 200 and after >= 200 and field_data[i + 3] > 127 and x >= FIRST and x < RES - FIRST and y >= FIRST and y < RES - FIRST:
 				fresh += 1
 				tough += field_data[i + 1]
+				_uncut_bins[_cell_bin(x, y)] -= 1
 			cut_data[i] = after
 			if amount > 1.5:
 				cut_data[i + 1] = dx

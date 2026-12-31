@@ -255,3 +255,50 @@ static func glint() -> GPUParticles3D:
 	p.process_material = m
 	p.draw_pass_1 = _sprite(0.034, true, 0.9)
 	return p
+
+
+## Warm rising shimmer and soft sunlit wisp marking a stray uncut patch.
+static func patch_beacon() -> Node3D:
+	var root := Node3D.new()
+	var p := GPUParticles3D.new()
+	p.amount = 14
+	p.lifetime = 1.6
+	p.preprocess = 1.5
+	p.position = Vector3(0, 0.08, 0)
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	m.emission_ring_axis = Vector3.UP
+	m.emission_ring_radius = 0.24
+	m.emission_ring_inner_radius = 0.04
+	m.emission_ring_height = 0.06
+	m.direction = Vector3.UP
+	m.spread = 12
+	m.initial_velocity_min = 0.45
+	m.initial_velocity_max = 0.85
+	m.gravity = Vector3.ZERO
+	m.scale_min = 0.6
+	m.scale_max = 1.3
+	m.scale_curve = _curve([Vector2(0, 0), Vector2(0.25, 1), Vector2(0.75, 0.85), Vector2(1, 0)])
+	m.color_ramp = _ramp({0.0: Color(1.0, 0.82, 0.41, 0), 0.25: Color(1.0, 0.78, 0.38, 0.85), 0.7: Color(0.95, 0.48, 0.25, 0.65), 1.0: Color(0.95, 0.42, 0.22, 0)})
+	p.process_material = m
+	p.draw_pass_1 = _sprite(0.06, true, 0.85)
+	root.add_child(p)
+	var glow := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.42, 1.35)
+	var s := StandardMaterial3D.new()
+	s.albedo_texture = _soft_dot()
+	s.albedo_color = Color(1.0, 0.76, 0.38, 0.38)
+	s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	s.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	s.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	s.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	s.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material = s
+	glow.mesh = q
+	glow.position = Vector3(0, 0.72, 0)
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	glow.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	root.add_child(glow)
+	return root

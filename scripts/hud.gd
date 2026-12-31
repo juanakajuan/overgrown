@@ -44,6 +44,7 @@ var _banner_reward: Label
 var _banner_tween: Tween
 var _hint: Control
 var _hint_done := false
+var _patch_pointer: PatchPointer
 var _cards: Dictionary[StringName, Dictionary] = {}
 var _summary: Label
 var _shown_coins := 0.0
@@ -93,6 +94,78 @@ class Coin extends Control:
 			var t := 1.0 - i / 16.0
 			leaf.append(c + Vector2(-sin(t * PI) * 0.26, 0.42 - t * 0.84).rotated(0.5) * r)
 		draw_colored_polygon(leaf.slice(0, 16) + leaf.slice(17, 33), Color("c07a20"))
+
+
+## Points toward the nearest uncut patch when the lawn is almost spotless.
+class PatchPointer extends Control:
+	const MARGIN := 56.0
+	var font: Font
+	var _screen_pos := Vector2.ZERO
+	var _in_front := true
+	var _distance := 0.0
+	var _on_screen := false
+	var _time := 0.0
+	var _badge_box := StyleBoxFlat.new()
+
+	func _init() -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+		_badge_box.bg_color = PAPER
+		_badge_box.set_corner_radius_all(17)
+		_badge_box.set_border_width_all(2)
+		_badge_box.border_color = CORAL
+		_badge_box.shadow_color = Color(0.05, 0.05, 0.02, 0.28)
+		_badge_box.shadow_size = 8
+		_badge_box.shadow_offset = Vector2(0, 3)
+
+	func update_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float) -> void:
+		if not active:
+			visible = false
+			return
+		var vp := get_viewport_rect().size
+		_screen_pos = screen_pos
+		_in_front = in_front
+		_distance = distance_m
+		_on_screen = in_front and screen_pos.x >= MARGIN and screen_pos.x <= vp.x - MARGIN and screen_pos.y >= MARGIN and screen_pos.y <= vp.y - MARGIN
+		if _on_screen and distance_m < 1.0:
+			visible = false
+			return
+		visible = true
+		queue_redraw()
+
+	func _process(dt: float) -> void:
+		if not visible: return
+		_time += dt
+		queue_redraw()
+
+	func _draw() -> void:
+		var pulse := 0.5 + 0.5 * sin(_time * 4.2)
+		if _on_screen:
+			var p := _screen_pos + Vector2(0, -18.0 - pulse * 5.0)
+			draw_arc(p, 14.0 + pulse * 3.0, 0.0, TAU, 28, Color(GOLD, 0.45 + 0.35 * pulse), 2.5, true)
+			draw_arc(p, 8.5, 0.0, TAU, 24, Color(CORAL, 0.9), 2.5, true)
+			var chev := PackedVector2Array([p + Vector2(-6, 13), p + Vector2(0, 20), p + Vector2(6, 13)])
+			draw_polyline(chev, CORAL, 2.5, true)
+			return
+		var vp := get_viewport_rect().size
+		var center := vp * 0.5
+		var target := _screen_pos if _in_front else center - (_screen_pos - center)
+		var dir := target - center
+		dir = dir.normalized() if dir.length_squared() > 0.001 else Vector2.DOWN
+		var half := vp * 0.5 - Vector2(MARGIN, MARGIN)
+		var sx := half.x / absf(dir.x) if absf(dir.x) > 0.0001 else INF
+		var sy := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
+		var pos := center + dir * minf(sx, sy)
+		var badge := Vector2(68, 34)
+		draw_style_box(_badge_box, Rect2(pos - badge * 0.5, badge))
+		var tip := pos + Vector2(dir.x * (badge.x * 0.5 + 14.0), dir.y * (badge.y * 0.5 + 14.0))
+		var perp := Vector2(-dir.y, dir.x)
+		draw_colored_polygon(PackedVector2Array([tip, tip - dir * 11.0 + perp * 7.0, tip - dir * 11.0 - perp * 7.0]), CORAL)
+		if font:
+			var text := "%d m" % maxi(1, roundi(_distance))
+			var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
+			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
 
 
 func _ready() -> void:
@@ -242,6 +315,9 @@ func _build_play() -> void:
 	var h := _label("WASD, or hold the mouse, to drive", _strong, 22, PAPER)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_child(h)
+	_patch_pointer = PatchPointer.new()
+	_patch_pointer.font = _strong
+	_play.add_child(_patch_pointer)
 	_play.modulate.a = 0
 
 
@@ -539,6 +615,15 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	refresh_shop()
 
 
+func set_patch_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float) -> void:
+	if _patch_pointer:
+		_patch_pointer.update_guide(active, screen_pos, in_front, distance_m)
+
+
+func is_patch_guide_visible() -> bool:
+	return _patch_pointer != null and _patch_pointer.visible
+
+
 func tick(dt: float, coins: float, battery: float, flow: float, progress: float) -> void:
 	_time += dt
 	_shown_coins = lerpf(_shown_coins, coins, 1.0 - exp(-dt * 12))
@@ -556,7 +641,12 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_battery_bar.color = CORAL if low else PAPER
 	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
 	_progress_bar.value = progress
-	_progress_label.text = "Front lawn  %d%%" % floori(progress * 100)
+	if progress >= 1.0:
+		_progress_label.text = "Front lawn  100%"
+	elif progress >= 0.95:
+		_progress_label.text = "Front lawn  %.1f%%" % (floorf(progress * 1000.0) / 10.0)
+	else:
+		_progress_label.text = "Front lawn  %d%%" % floori(progress * 100)
 	_found_label.text = "Lost things  %d / %d" % [Game.found.size(), Garden.TREASURES.size()]
 	_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	(_intro.get_node("Go") as Label).modulate.a = 0.65 + 0.35 * sin(_time * 2.6)
