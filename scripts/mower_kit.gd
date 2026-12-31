@@ -32,9 +32,10 @@ func _fit(id := &"") -> void:
 		if Game.levels[&"blades"]:
 			_guard(side, Game.levels[&"blades"])
 		if power:
-			var length := 0.10 + 0.016 * power
+			var length := 0.10 + 0.014 * mini(power, 11)
+			var cell_color := GOLD if power > 8 else CORAL
 			_rod(Vector3(side * 0.186, 0.157, -0.088), length, 0.041, DARK)
-			_rod(Vector3(side * 0.186, 0.157, -0.088), length - 0.034, 0.043, CORAL)
+			_rod(Vector3(side * 0.186, 0.157, -0.088), length - 0.034, 0.043, cell_color)
 			if power >= Game.ECO_LEVEL:
 				var at := Vector3(side * 0.186, 0.192, -0.088)
 				_rod(at, length * 0.63, 0.026, DARK)
@@ -43,11 +44,23 @@ func _fit(id := &"") -> void:
 				lamp.emission = Color("54ffbf")
 				lamp.emission_energy_multiplier = 3.0
 				_eco_lamps.append(lamp)
-	if Game.levels[&"sharp"]:
+		if Game.levels[&"overdrive"]:
+			var od := Game.levels[&"overdrive"]
+			var fin_at := Vector3(side * 0.14, 0.205, 0.18)
+			_rod(fin_at, 0.09 + 0.02 * od, 0.024, DARK)
+			var coil := _rod(fin_at + Vector3(0, 0.018, 0), 0.06 + 0.018 * od, 0.018, GOLD)
+			var cmat := coil.material_override as StandardMaterial3D
+			cmat.emission_enabled = true
+			cmat.emission = Color("ffb838")
+			cmat.emission_energy_multiplier = 1.6 + 0.4 * od
+	if Game.levels[&"sharp"] or Game.levels[&"bramble"]:
+		var bramble := Game.levels[&"bramble"]
+		var bar_color := GOLD if bramble > 0 else CORAL
 		# Comb below the visor, with teeth ahead of the bumper.
-		_rod(Vector3(0, 0.075, -0.327), 0.51, 0.028, CORAL, true)
-		for i in range(-4, 5):
-			_rod(Vector3(i * 0.055, 0.074, -0.37), 0.11, 0.018, STEEL, false, 0.003)
+		_rod(Vector3(0, 0.075, -0.327), 0.51 + 0.05 * bramble, 0.028 + 0.005 * bramble, bar_color, true)
+		var teeth := 4 + bramble
+		for i in range(-teeth, teeth + 1):
+			_rod(Vector3(i * 0.055, 0.074, -0.37 - 0.02 * bramble), 0.11 + 0.03 * bramble, 0.018 + 0.003 * bramble, GOLD if bramble >= 2 else STEEL, false, 0.003)
 	if Game.levels[&"mulch"]:
 		# Ribbed collection drum behind the carry handle.
 		_rod(Vector3(0, 0.148, 0.32), 0.38, 0.084, DARK, true)
@@ -57,15 +70,16 @@ func _fit(id := &"") -> void:
 
 
 func _guard(side: float, level: int) -> void:
-	var radius := 0.076 + level * 0.006
-	var hub := Vector3(side * (0.204 + level * 0.009), 0.084, -0.116)
+	var vis_level := mini(level, 10)
+	var radius := 0.076 + vis_level * 0.0055
+	var hub := Vector3(side * (0.204 + vis_level * 0.0085), 0.084, -0.116)
 	_rod(Vector3(side * 0.2, 0.087, hub.z), 0.14, 0.014, STEEL, true)
 	_disc(hub, radius, 0.032, DARK)
-	_disc(hub + Vector3.UP * 0.018, radius - 0.006, 0.024, CORAL)
+	_disc(hub + Vector3.UP * 0.018, radius - 0.006, 0.024, GOLD if level > 8 else CORAL)
 	if level >= 4:
 		_disc(hub + Vector3.UP * 0.032, radius * 0.73, 0.016, GOLD if level >= 7 else STEEL)
 		_disc(hub + Vector3.UP * 0.042, radius * 0.50, 0.016, DARK)
-	_disc(hub + Vector3.UP * (0.052 if level >= 4 else 0.032), 0.026, 0.014, STEEL)
+	_disc(hub + Vector3.UP * (0.052 if level >= 4 else 0.032), 0.026, 0.014, GOLD if level > 8 else STEEL)
 
 
 func _disc(at: Vector3, radius: float, height: float, color: Color) -> void:

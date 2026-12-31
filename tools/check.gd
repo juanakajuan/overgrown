@@ -129,6 +129,7 @@ func _run() -> void:
 	buddy.steer_self(0.016)
 	expect("edges heads for the fence", buddy.active and is_equal_approx(maxf(absf(buddy._target.x), absf(buddy._target.y)), Lawn.HALF - 0.55))
 	expect("the gate starts closed", main.garden.gate.visible and not main.hud._travel.visible)
+	expect("Tier 2 upgrades are locked on the front lawn", not Game.orchard_unlocked and not Game.is_unlocked(&"bramble") and not Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 8)
 	main.launch()
 	_check_routes()
 	var patch := Vector2(-8.0, -5.0)
@@ -210,27 +211,55 @@ func _orchard() -> void:
 	await wait(0.8)
 	expect("driving through enters a fresh Orchard", Game.orchard and main.lawn.progress() == 0)
 	if not Game.orchard: return
+	expect("Orchard expands scale and unlocks Tier 2", main.lawn.half == Lawn.ORCHARD_HALF and Game.orchard_unlocked and Game.is_unlocked(&"bramble") and Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 11)
 	expect("wallet, upgrades and buddies travel", is_equal_approx(Game.coins, wallet) and Game.levels[&"blades"] == 1 and main.buddies[0].lawn == main.lawn)
+	var bramble_spot := Vector2.INF
+	for z in range(-15, 13, 1):
+		for x in range(-15, 15, 1):
+			var p := Vector2(x, z)
+			if main.lawn.is_uncut(p) and main.lawn.required_passes_at(p) == 3:
+				bramble_spot = p
+				break
+		if bramble_spot != Vector2.INF: break
+	expect("Orchard has 3-pass dense brambles", bramble_spot != Vector2.INF)
+	if bramble_spot != Vector2.INF:
+		var bi: int = main.lawn._index(bramble_spot)
+		main.lawn._cut_tick = 100
+		main.lawn.cut(bramble_spot, 0.3, Vector2.UP, 1)
+		var pass1: int = main.lawn.cut_data[bi]
+		main.lawn._cut_tick = 130
+		main.lawn.cut(bramble_spot, 0.3, Vector2.UP, 1)
+		var pass2: int = main.lawn.cut_data[bi]
+		main.lawn._cut_tick = 160
+		main.lawn.cut(bramble_spot, 0.3, Vector2.UP, 1)
+		var pass3: int = main.lawn.cut_data[bi]
+		expect("3-pass brambles clear in 3 distinct passes", pass1 > 0 and pass1 < 200 and pass2 > pass1 and pass2 < 200 and pass3 >= 200)
+	Game.add_coins(10000)
+	var bought_t2 := main._buy(&"bramble") == null and Game.levels[&"bramble"] == 1 and Game.cut_power() == 2
+	Game.coins = wallet
+	expect("buying Bramble Mulcher raises cut power to 2", bought_t2)
 	var apple: Vector2 = main.garden.orchard._fallen.keys()[0]
-	main.lawn.cut(apple, 0.2, Vector2.UP)
+	main.lawn.cut(apple, 0.25, Vector2.UP, 3)
 	await wait(0.1)
 	expect("apple pays and boosts flow", Game.coins >= wallet + 35 and main.flow >= 0.17)
-	main.lawn.cut(Orchard.FINDS[0].spot, 0.45, Vector2.UP)
+	main.lawn.cut(Orchard.FINDS[0].spot, 0.5, Vector2.UP, 3)
 	await wait(0.1)
 	await main._power_down()
 	var cells: int = main.lawn.cut_cells
 	var coins := Game.coins
 	Game.orchard = false
+	Game.orchard_unlocked = false
+	Game.levels[&"bramble"] = 0
 	Game.found.clear()
 	Game.load_game()
 	main._build_lawn()
-	expect("resume restores Orchard, finds and picked fruit", Game.orchard and main.lawn.cut_cells == cells and &"pail" in Game.found and apple not in main.garden.orchard._fallen)
+	expect("resume restores Orchard, Tier 2, finds and picked fruit", Game.orchard and Game.orchard_unlocked and Game.levels[&"bramble"] == 1 and main.lawn.cut_cells == cells and &"pail" in Game.found and apple not in main.garden.orchard._fallen)
 	main.hud._travel.pressed.emit()
 	await wait(0.8)
 	expect("dock returns to the original lawn", not Game.orchard and main.lawn.cut_data == mask and &"gnome" in Game.found)
 	await main._travel()
 	expect("revisit keeps progress without repaying fruit or finds", main.lawn.cut_cells == cells and is_equal_approx(Game.coins, coins))
-	main.lawn.cut(Vector2.ZERO, 20, Vector2.UP)
+	main.lawn.cut(Vector2.ZERO, 28, Vector2.UP, 3)
 	await wait(0.2)
 	expect("Orchard completion earns the golden apple", main._won and main.hud._banner_title.text == "Harvest complete" and Game.coins >= coins + 1500)
 	coins = Game.coins
@@ -238,12 +267,12 @@ func _orchard() -> void:
 	main._build_lawn()
 	await wait(0.1)
 	expect("completed Orchard pays only once", main._won and is_equal_approx(Game.coins, coins))
-	main.mower.place(Vector2(0, -11.4), 0)
+	main.mower.place(Vector2(0, -(Lawn.ORCHARD_HALF - 0.6)), 0)
 	key(KEY_W, true)
 	await wait(0.9)
 	key(KEY_W, false)
-	expect("the far fence stops the mower in the Orchard", Game.orchard and main.state == main.State.MOWING and main.mower.ground().y < -11.5)
-	main.mower.place(Vector2(0, 9), PI)
+	expect("the far fence stops the mower in the Orchard", Game.orchard and main.state == main.State.MOWING and main.mower.ground().y < -(Lawn.ORCHARD_HALF - 0.5))
+	main.mower.place(Vector2(0, Lawn.ORCHARD_HALF - 3.0), PI)
 	key(KEY_S, true)
 	await wait(2.6)
 	key(KEY_S, false)

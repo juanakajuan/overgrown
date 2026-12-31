@@ -32,8 +32,8 @@ static func treasures() -> Array[Dictionary]:
 
 
 func setup(lawn: Lawn) -> void:
-	_build_light()
-	_build_fence()
+	_build_light(lawn)
+	_build_fence(lawn)
 	_build_trees(lawn)
 	_build_props(lawn.dock)
 	var restoration := GardenRestoration.new()
@@ -87,7 +87,7 @@ func _celebrate(entry: Dictionary) -> void:
 	t.chain().tween_property(node, "scale", size, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func _build_light() -> void:
+func _build_light(lawn: Lawn) -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.rotation_degrees = Vector3(SUN_PITCH, SUN_YAW, 0)
 	_sun.light_color = Color(1.0, 0.76, 0.47)
@@ -99,7 +99,7 @@ func _build_light() -> void:
 	_sun.shadow_normal_bias = 0.6
 	_sun.shadow_blur = 1.2
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 24
+	_sun.directional_shadow_max_distance = 24.0 * lawn.half / Lawn.HALF
 	_sun.directional_shadow_split_1 = 0.30
 	_sun.directional_shadow_blend_splits = false
 	add_child(_sun)
@@ -153,7 +153,7 @@ func _panorama_sun_yaw(tex: Texture2D) -> float:
 	return 180.0 - (bx + 0.5) / 128.0 * 360.0 + 180.0
 
 
-func _build_fence() -> void:
+func _build_fence(lawn: Lawn) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/fence.gdshader")
 	for k in {wood_d = "diff", wood_n = "nor", wood_r = "arm"}:
@@ -168,9 +168,10 @@ func _build_fence() -> void:
 	mat.set_shader_parameter(&"noise_tex", n)
 	var mesh: Mesh = Props.meshes("res://assets/models/fence/fence.glb")[0].mesh
 	var spots: Array[Transform3D] = []
-	var edge := Lawn.HALF + 0.25
-	for i in 12:
-		var a := -Lawn.HALF + i * 2.0 + 1.0
+	var edge := lawn.half + 0.25
+	var segments := int(lawn.half)
+	for i in segments:
+		var a := -lawn.half + i * 2.0 + 1.0
 		if Game.orchard or not Lawn.at_gate(a):
 			spots.append(Transform3D(Basis.IDENTITY, Vector3(a, 0, -edge)))
 		else:
@@ -264,8 +265,9 @@ func _build_trees(lawn: Lawn) -> void:
 		var petals := Effects.falling_petals()
 		petals.position = Vector3(6.4, 3.4, -6.2)
 		add_child(petals)
+	var scale_out := lawn.half / Lawn.HALF
 	for t: Array in [[-15.5, -10.5, 140, 0.55], [-7.5, -19, 80, 0.62], [3.5, -21, 200, 0.55], [14.5, -17, 300, 0.66], [17.5, -4, 45, 0.50], [-18.5, 2.5, 250, 0.52], [-9.0, 23.0, 120, 0.6], [6.5, 24.5, 10, 0.66], [19.0, 14.0, 170, 0.6], [-19.0, 15.0, 60, 0.62]]:
-		_tree(Vector3(t[0], 0, t[1]), t[2], t[3], false)
+		_tree(Vector3(t[0] * scale_out, 0, t[1] * scale_out), t[2], t[3], false)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
 	var shrub_parts := Props.meshes("res://assets/models/shrub_02/shrub_02.gltf")
@@ -274,16 +276,18 @@ func _build_trees(lawn: Lawn) -> void:
 	for p in shrub_parts:
 		far_lists.append([])
 		near_lists.append([])
-	for i in 30:       # taller hedge well behind the camera, so looking back is not a void
+	var far_count := int(round(30 * scale_out))
+	for i in far_count:       # taller hedge well behind the camera, so looking back is not a void
 		var part := i % shrub_parts.size()
 		var p := shrub_parts[part]
-		var at := Vector3(-16.0 + i * 1.12, 0, 18.2 + rng.randf() * 1.6)
+		var at := Vector3((-16.0 * scale_out) + i * 1.12, 0, lawn.half + 6.2 + rng.randf() * 1.6)
 		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(1.4, 2.2)) * (p.basis as Basis)
 		far_lists[part].append(Transform3D(b, at))
-	for i in 46:       # hedge line outside the fence
+	var near_count := int(round(46 * scale_out))
+	for i in near_count:       # hedge line outside the fence
 		var side := i % 3
-		var a := rng.randf_range(-14.5, 13.0)
-		var out := Lawn.HALF + rng.randf_range(1.1, 2.6)
+		var a := rng.randf_range(-lawn.half - 2.5, lawn.half + 1.0)
+		var out := lawn.half + rng.randf_range(1.1, 2.6)
 		var at := Vector3(a, 0, -out) if side == 0 else Vector3(-out if side == 1 else out, 0, a)
 		if side == 0 and not Game.orchard and absf(a - Lawn.path_x(-out)) < 1.5: continue
 		var part := rng.randi() % shrub_parts.size()

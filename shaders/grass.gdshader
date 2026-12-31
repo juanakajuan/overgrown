@@ -14,12 +14,14 @@ uniform vec2 wind_dir = vec2(0.8, 0.6);
 uniform float wind_strength = 1.0;
 uniform float width_scale = 1.0;
 uniform bool seed_heads = false;
+uniform bool orchard = false;
 
 uniform vec3 root_col : source_color = vec3(0.10, 0.17, 0.07);
 uniform vec3 mid_col : source_color = vec3(0.38, 0.54, 0.15);
 uniform vec3 tip_col : source_color = vec3(0.76, 0.79, 0.33);
 uniform vec3 dry_col : source_color = vec3(0.80, 0.66, 0.36);
 uniform vec3 thick_col : source_color = vec3(0.17, 0.38, 0.22);
+uniform vec3 bramble_col : source_color = vec3(0.27, 0.15, 0.12);
 uniform vec3 lawn_col : source_color = vec3(0.45, 0.66, 0.20);
 
 varying vec3 v_normal;
@@ -36,8 +38,8 @@ void vertex() {
 	vec4 cut = textureLod(cut_tex, uv, 0.0);
 	float t = UV.y;
 	golden = smoothstep(0.1, 0.48, cut.a);
-	float c = smoothstep(0.25, 0.75, cut.r);
-	float presence = seed_heads ? max(golden, step(0.45, field.g)) * step(0.7, field.a) * (1.0 - step(0.35, cut.r)) : field.a;
+	float c = orchard ? cut.r : smoothstep(0.25, 0.75, cut.r);
+	float presence = seed_heads ? max(golden, step(0.45, field.g)) * step(0.7, field.a) * (1.0 - step(0.25, cut.r)) : field.a;
 	float to_cam = distance(root, CAMERA_POSITION_WORLD);
 
 	float h = field.r * max_height * (0.62 + 0.62 * r.y * r.y);
@@ -93,6 +95,10 @@ void fragment() {
 	vec3 tall = mix(root_col, mid_col, smoothstep(0.0, 0.55, t));
 	tall = mix(tall, tip_col, smoothstep(0.45, 1.0, t) * (0.35 + 0.65 * v_data.z));
 	tall = mix(tall, thick_col * (0.35 + 0.95 * t), smoothstep(0.35, 0.7, v_extra.x) * 0.62);
+	if (orchard) {
+		float bramble = smoothstep(0.74, 0.86, v_extra.x) * (1.0 - smoothstep(0.45, 0.85, c));
+		tall = mix(tall, bramble_col * (0.55 + 0.85 * t), bramble * 0.82);
+	}
 	tall = mix(tall, dry_col, step(0.88, v_data.w) * smoothstep(0.15, 0.8, t) * 0.8);
 	tall *= 0.92 + 0.22 * v_extra.z;
 	if (seed_heads) tall = mix(mid_col * 0.8, dry_col, smoothstep(0.35, 0.8, t));
