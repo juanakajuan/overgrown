@@ -21,8 +21,19 @@ if [ ! -d .godot ] && [ "$main" != "$PWD" ] && [ -d "$main/.godot/imported" ]; t
 	copy_tree -R "$main/.godot" .
 fi
 
+classes_stale() {
+	cache=.godot/global_script_class_cache.cfg
+	[ -f "$cache" ] || return 0
+	for cls in $(sed -n 's/^class_name[[:space:]]\+\([A-Za-z0-9_]\+\).*/\1/p' scripts/*.gd 2>/dev/null); do
+		grep -q "&\"$cls\"" "$cache" || return 0
+	done
+	return 1
+}
+
 if [ "$force" -eq 1 ] || [ ! -d .godot/imported ] || [ ! -f assets/models/tree/tree.glb ]; then
 	python3 tools/fetch_assets.py
 	[ -f assets/models/tree/tree.glb ] || { mkdir -p assets/models/tree; blender -b --factory-startup -P tools/build_tree.py; }
+	godot --headless --path . --import
+elif classes_stale; then
 	godot --headless --path . --import
 fi
