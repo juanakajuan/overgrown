@@ -8,6 +8,7 @@ const PERCHES := [
 	Vector3(-8, 1.06, -12.25), Vector3(12.25, 1.06, 8),
 ]
 var _lawn: Lawn
+var _perches: Array[Vector3] = []
 var _flowers: MultiMesh
 var _spots: Array[Transform3D] = []
 var _opening: Dictionary[int, float] = {}
@@ -26,8 +27,15 @@ func setup(lawn: Lawn) -> void:
 	sphere.radial_segments = 6
 	sphere.rings = 1
 	_faces = sphere.get_faces()
-	_haunts.assign([Vector2(1.8, 8), Vector2(-4, 5), Vector2(5, -1), Vector2(-4, -7),
-		Vector2(4, 5), Vector2(-5, -1), Vector2(4, -7), Vector2(0, -4)] if Game.orchard else [
+	var edge := lawn.half + 0.25
+	var s := lawn.half / Lawn.HALF
+	_perches.assign([
+		Vector3(0, 1.06, -edge), Vector3(-edge, 1.06, 4.0 * s),
+		Vector3(edge, 1.06, -6.0 * s), Vector3(6.0 * s, 1.06, -edge),
+		Vector3(-8.0 * s, 1.06, -edge), Vector3(edge, 1.06, 8.0 * s),
+	])
+	_haunts.assign([Vector2(1.8, 12), Vector2(-12.5, 10), Vector2(5, 0), Vector2(-5, -10),
+		Vector2(12.5, 10), Vector2(-12.5, 0), Vector2(12.5, -10), Vector2(0, -6)] if Game.orchard else [
 		Vector2(-2, 8), Vector2(6.4, -6.2), Vector2(-7, 2), Vector2(8.6, 4.4),
 		Vector2(-7.8, -7.4), Vector2(2, 0), Vector2(-4, -10), Vector2(9, -2)])
 	_plant()
@@ -35,7 +43,7 @@ func setup(lawn: Lawn) -> void:
 	sphere.rings = 4
 	_faces = sphere.get_faces()
 	_wings = _batch(_wing(), _haunts.size() * 2)
-	_birds = _batch(_songbird(), PERCHES.size())
+	_birds = _batch(_songbird(), _perches.size())
 	_process(0.0)
 
 
@@ -44,12 +52,13 @@ func _plant() -> void:
 	rng.seed = 73 if Game.orchard else 31
 	var trees := Lawn.FRUIT_TREES if Game.orchard else Lawn.OBSTACLES.slice(0, 1) # jacaranda
 	# Interleave the beds so each new wave fills gaps across the garden.
+	var span := int(_lawn.half) - 2
 	for wave in 12:
 		for side in 4:
-			for bed in range(-10, 11, 2):
+			for bed in range(-span, span + 1, 2):
 				var along := bed + rng.randf_range(-0.84, 0.84)
 				if side == (2 if Game.orchard else 0) and Lawn.at_gate(along): continue
-				var p := Vector2(along, -rng.randf_range(11.85, 12.11)).rotated(side * PI / 2)
+				var p := Vector2(along, -rng.randf_range(_lawn.half - 0.15, _lawn.half + 0.11)).rotated(side * PI / 2)
 				var size := rng.randf_range(0.88, 1.55)
 				var turn := Basis(Vector3.UP, rng.randf() * TAU)
 				_spots.append(Transform3D(turn.scaled(Vector3.ONE * size), Vector3(p.x, 0, p.y)))
@@ -93,10 +102,10 @@ func _process(dt: float) -> void:
 		var flap := Basis(Vector3.BACK, 0.46 + 0.82 * sin(t * 31))
 		_wings.set_instance_transform(i * 2, Transform3D(heading * flap, at))
 		_wings.set_instance_transform(i * 2 + 1, Transform3D(heading * Basis.FLIP_X * flap, at))
-	_birds.visible_instance_count = floori(smoothstep(0.33, Game.GOAL, p) * PERCHES.size())
+	_birds.visible_instance_count = floori(smoothstep(0.33, Game.GOAL, p) * _perches.size())
 	for i in _birds.visible_instance_count:
 		var t := _time * 2.3 + i * 7
-		var perch: Vector3 = PERCHES[i]
+		var perch: Vector3 = _perches[i]
 		var yaw := atan2(-perch.x, -perch.z) + 0.65 * sin(t * 0.6)
 		var hop := maxf(0, sin(t) - 0.95) * 1.6
 		_birds.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw), perch + Vector3.UP * hop))

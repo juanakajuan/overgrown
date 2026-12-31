@@ -2,9 +2,9 @@ class_name Orchard
 extends Node3D
 
 const FINDS: Array[Dictionary] = [
-	{id = &"pail", model = "wooden_bucket_02", name = "The Picking Pail", line = "One apple in the pail, two for the picker.", reward = 250, spot = Vector2(-1.1, 5.5), shelf = Vector3(-2, 0, 10.6), yaw = 40, size = 0.85},
-	{id = &"lantern", model = "wooden_lantern_01", name = "The Night Watch", line = "For catching whoever ate the apples.", reward = 400, spot = Vector2(8, -2), shelf = Vector3(2, 0, 10.6), yaw = 15, size = 1.0},
-	{id = &"cider", model = "wine_barrel_01", name = "Vintage Cider", line = "So that’s where the rest went.", reward = 750, spot = Vector2(-8, -9), shelf = Vector3(-2.85, 0, 10.6), yaw = 15, size = 0.85},
+	{id = &"pail", model = "wooden_bucket_02", name = "The Picking Pail", line = "One apple in the pail, two for the picker.", reward = 350, spot = Vector2(-2.5, 11.0), shelf = Vector3(-2.0, 0, 18.6), yaw = 40, size = 0.85},
+	{id = &"lantern", model = "wooden_lantern_01", name = "The Night Watch", line = "For catching whoever ate the apples.", reward = 650, spot = Vector2(13.0, -2.0), shelf = Vector3(2.0, 0, 18.6), yaw = 15, size = 1.0},
+	{id = &"cider", model = "wine_barrel_01", name = "Vintage Cider", line = "So that’s where the rest went.", reward = 1200, spot = Vector2(-13.5, -14.0), shelf = Vector3(-2.85, 0, 18.6), yaw = 15, size = 0.85},
 ]
 
 var _fallen: Dictionary[Vector2, Node3D] = {}
@@ -75,7 +75,7 @@ func plant(tree: Node3D, lawn: Lawn) -> void:
 
 
 func trophy() -> void:
-	var base := Vector3(1.1, 0.045, 10.6)
+	var base := Vector3(1.1, 0.045, Lawn.ORCHARD_HALF - 1.4)
 	_part(self, CylinderMesh.new(), Color("643720"), base, Vector3(0.53, 0.045, 0.53))
 	_part(self, CylinderMesh.new(), Color("ffbd38"), base + Vector3.UP * 0.045, Vector3(0.48, 0.008, 0.48))
 	var apple := _apple(base + Vector3.UP * 0.26, true)

@@ -436,12 +436,12 @@ func _build_shop() -> void:
 	panel.anchor_right = 1
 	panel.anchor_top = 0.5
 	panel.anchor_bottom = 0.5
-	panel.offset_left = -716
-	panel.offset_right = -48
-	panel.offset_top = -400
-	panel.offset_bottom = 400
+	panel.offset_left = -736
+	panel.offset_right = -40
+	panel.offset_top = -425
+	panel.offset_bottom = 425
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 14)
+	col.add_theme_constant_override("separation", 11)
 	panel.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
@@ -461,8 +461,8 @@ func _build_shop() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
 	col.add_child(grid)
 	for id in Game.UPGRADES:
 		if id not in Game.BUDDY_PARTS: grid.add_child(_card(id))
@@ -511,22 +511,28 @@ func _card(id: StringName) -> Button:
 	var m := MarginContainer.new()
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for s: String in ["margin_left", "margin_right"]: m.add_theme_constant_override(s, 18)
-	for s: String in ["margin_top", "margin_bottom"]: m.add_theme_constant_override(s, 14)
+	for s: String in ["margin_left", "margin_right"]: m.add_theme_constant_override(s, 15)
+	for s: String in ["margin_top", "margin_bottom"]: m.add_theme_constant_override(s, 10)
 	b.add_child(m)
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_theme_constant_override("separation", 3)
+	col.add_theme_constant_override("separation", 2)
 	m.add_child(col)
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_theme_constant_override("separation", 10)
+	top.add_theme_constant_override("separation", 8)
 	col.add_child(top)
-	var icon := _icon(u.icon, 30, CORAL)
+	var icon := _icon(u.icon, 26, CORAL)
 	top.add_child(icon)
-	var name_label := _label(u.name, _strong, 21, INK)
+	var name_label := _label(u.name, _strong, 19, INK)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
-	var desc := _label(u.desc, _body, 17, INK_SOFT)
+	var badge := _label("T2", _strong, 13, INK)
+	badge.add_theme_stylebox_override("normal", _box(GOLD, 8, Vector2(7, 2)))
+	badge.visible = false
+	top.add_child(badge)
+	var desc := _label(u.desc, _body, 15, INK_SOFT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(desc)
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -536,16 +542,16 @@ func _card(id: StringName) -> Button:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 7)
 	col.add_child(bottom)
-	var effect := _label("", _strong, 18, LEAF)
+	var effect := _label("", _strong, 17, LEAF)
 	effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	effect.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(effect)
 	var coin := Coin.new()
-	coin.custom_minimum_size = Vector2(24, 24)
+	coin.custom_minimum_size = Vector2(22, 22)
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(coin)
-	var price := _label("", _display, 27, INK)
+	var price := _label("", _display, 24, INK)
 	bottom.add_child(price)
 	b.pressed.connect(func() -> void:
 		buy_pressed.emit(id)
@@ -553,7 +559,7 @@ func _card(id: StringName) -> Button:
 		create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		refresh_shop())
 	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
-	_cards[id] = {button = b, effect = effect, price = price, coin = coin, icon = icon, content = m}
+	_cards[id] = {button = b, effect = effect, price = price, coin = coin, icon = icon, content = m, badge = badge}
 	return b
 
 
@@ -562,13 +568,17 @@ func refresh_shop() -> void:
 	_next_price = INF
 	for id in _cards:
 		var c := _cards[id]
+		var b: Button = c.button
+		var unlocked := Game.is_unlocked(id)
+		b.visible = unlocked
+		if not unlocked: continue
 		var can := Game.can_buy(id)
 		if not Game.maxed(id) and Game.cost(id) > Game.coins:
 			_next_price = minf(_next_price, Game.cost(id))
-		var b: Button = c.button
 		(c.effect as Label).text = Game.effect_text(id)
 		(c.price as Label).text = "Max" if Game.maxed(id) else str(Game.cost(id))
 		(c.coin as Control).visible = not Game.maxed(id)
+		(c.badge as Control).visible = Game.is_tier2_next(id)
 		(c.content as Control).modulate.a = 1.0 if can else 0.52
 		var normal := _box(Color("fffaf0") if can else PAPER_DIM, 20, Vector2.ZERO, 7 if can else 0)
 		var hover := normal.duplicate() as StyleBoxFlat
@@ -667,7 +677,7 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	(_shop.find_child("Money", true, false) as Label).text = str(floori(_shown_coins))
 	_coin_label.scale = _coin_label.scale.lerp(Vector2.ONE, dt * 9)
 	_coin_icon.scale = _coin_icon.scale.lerp(Vector2.ONE, dt * 9)
-	_flow_bar.value = flow
+	_flow_bar.value = flow / Game.max_flow()
 	_flow_bar.modulate.a = lerpf(_flow_bar.modulate.a, 1.0 if flow > 0.02 else 0.0, dt * 6)
 	_flow_label.modulate.a = _flow_bar.modulate.a
 	_flow_label.text = "Flow ×%.1f" % (1.0 + flow)

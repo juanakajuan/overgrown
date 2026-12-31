@@ -14,12 +14,14 @@ uniform bool orchard;
 uniform vec2 dock;
 uniform vec2 tree_at = vec2(6.4, -6.2);
 uniform float map_size = 30.0;
+uniform float lawn_half = 12.0;
 
 varying vec3 wp;
 
 float orchard_path_x(float z) { // keep in step with Lawn.path_x
-	float t = clamp((9.6 - z) / 21.85, 0.0, 1.0) * PI;
-	return 1.35 * sin(t) * sin(3.0 * t);
+	float dock_z = lawn_half - 2.4;
+	float t = clamp((dock_z - z) / (dock_z + lawn_half + 0.25), 0.0, 1.0) * PI;
+	return 1.8 * sin(t) * sin(3.0 * t);
 }
 
 float path_dist(vec2 p) {
@@ -48,7 +50,7 @@ void fragment() {
 	vec3 stone = texture(stone_d, pu).rgb;
 	vec3 stone_arm = texture(stone_r, pu).rgb;
 	float pad = length((wp.xz - dock) / vec2(1.05, 1.15)) * 0.55;
-	float inside = orchard ? step(-12.25, wp.z) : step(wp.z, 9.7);
+	float inside = orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7);
 	float d = min(mix(9.0, path_dist(wp.xz), inside), pad);
 	float k = smoothstep(0.66, 0.46, d + (n - 0.5) * 0.28);
 	// stones win over soil by their own height, so the edge follows the cobbles

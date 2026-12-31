@@ -13,18 +13,21 @@ const GOAL := 0.97
 
 ## cost of level n = base * growth^n
 const UPGRADES: Dictionary[StringName, Dictionary] = {
-	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 2.05, cap = 8, desc = "Cut a broader strip"},
-	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.95, cap = 8, desc = "Eco at Lv %d · ½ drain on cut grass" % ECO_LEVEL},
-	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 2.1, cap = 7, desc = "Drive faster"},
-	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, desc = "Cut brush and thick grass faster"},
-	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 2.0, cap = 8, desc = "More coins, double gold bonus"},
+	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 2.05, cap = 8, t2_cap = 11, desc = "Cut a broader strip"},
+	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.95, cap = 8, t2_cap = 11, desc = "Eco at Lv %d · ½ drain on cut grass" % ECO_LEVEL},
+	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 2.1, cap = 7, t2_cap = 10, desc = "Drive faster"},
+	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, t2_cap = 6, desc = "Cut brush and thick grass faster"},
+	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 2.0, cap = 8, t2_cap = 10, desc = "More coins, double gold bonus"},
 	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 5.0, cap = 2, desc = "Mows even while docked"},
-	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, desc = "Share of your speed"},
-	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, desc = "Share of your cut width"},
+	&"bramble": {name = "Bramble Mulcher", icon = "plant", base = 1600, growth = 2.5, cap = 2, tier = 2, desc = "Slice extra overgrowth layers per pass"},
+	&"overdrive": {name = "Flow Capacitor", icon = "lightning", base = 1800, growth = 1.95, cap = 4, tier = 2, desc = "Higher max flow & gentler drain"},
+	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, t2_cap = 4, desc = "Share of your speed"},
+	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, t2_cap = 4, desc = "Share of your cut width"},
 }
 
 var buddy_modes: Array[String] = ["Roam", "Roam"]
 var orchard := false
+var orchard_unlocked := false
 var masks := {"front": PackedByteArray(), "orchard": PackedByteArray()}
 var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
@@ -44,11 +47,41 @@ func speed() -> float: return 1.7 + 0.28 * levels[&"motor"]
 func battery_seconds() -> float: return 20.0 + 7.0 * levels[&"battery"]
 func sharpness() -> float: return 0.30 + 0.20 * levels[&"sharp"]
 func coin_multiplier() -> float: return 1.0 + 0.35 * levels[&"mulch"]
+func cut_power() -> int: return 1 + levels[&"bramble"]
+func max_flow() -> float: return 1.0 + 0.18 * levels[&"overdrive"]
+func flow_drain_scale() -> float: return 1.0 - 0.08 * levels[&"overdrive"]
 
 
 ## Speed factor when pushing through grass of the given toughness (0..1).
-func drag(toughness: float) -> float:
-	return clampf(1.0 - maxf(0.0, toughness - sharpness()) * 1.15, 0.35, 1.0)
+func drag(toughness: float, extra_passes := 0) -> float:
+	var effective := toughness + maxf(0.0, float(extra_passes)) * 0.22
+	return clampf(1.0 - maxf(0.0, effective - sharpness()) * 1.15, 0.35, 1.0)
+
+
+func is_unlocked(id: StringName) -> bool:
+	return int(UPGRADES[id].get("tier", 1)) <= 1 or orchard_unlocked
+
+
+func active_cap(id: StringName) -> int:
+	if not is_unlocked(id): return 0
+	var u := UPGRADES[id]
+	return int(u.get("t2_cap", u.cap)) if orchard_unlocked else int(u.cap)
+
+
+func max_cap(id: StringName) -> int:
+	var u := UPGRADES[id]
+	return int(u.get("t2_cap", u.cap))
+
+
+func is_tier2_next(id: StringName) -> bool:
+	if not orchard_unlocked: return false
+	var u := UPGRADES[id]
+	if int(u.get("tier", 1)) >= 2: return true
+	return not maxed(id) and levels[id] >= int(u.cap)
+
+
+func unlock_orchard() -> void:
+	orchard_unlocked = true
 
 
 func cost(id: StringName) -> int:
@@ -56,7 +89,7 @@ func cost(id: StringName) -> int:
 	return roundi(u.base * pow(u.growth, levels[id]))
 
 
-func maxed(id: StringName) -> bool: return levels[id] >= UPGRADES[id].cap
+func maxed(id: StringName) -> bool: return levels[id] >= active_cap(id)
 
 
 func buddy_scale(id: StringName) -> float:
@@ -64,6 +97,7 @@ func buddy_scale(id: StringName) -> float:
 
 
 func can_buy(id: StringName) -> bool:
+	if not is_unlocked(id): return false
 	if id in BUDDY_PARTS and levels[&"buddy"] == 0: return false
 	return not maxed(id) and floorf(coins) >= cost(id)
 
@@ -83,8 +117,10 @@ func _stat(id: StringName) -> String:
 		&"blades": return "%d cm" % roundi(cut_radius() * 200)
 		&"battery": return "%d s" % roundi(battery_seconds())
 		&"motor": return "%.1f m/s" % speed()
-		&"sharp": return "%d%%" % roundi(minf(sharpness(), 1.0) * 100)
+		&"sharp": return "%d%%" % roundi(sharpness() * 100)
 		&"mulch": return "×%.2f" % coin_multiplier()
+		&"bramble": return "%d layer%s" % [cut_power(), "" if cut_power() == 1 else "s"]
+		&"overdrive": return "×%.2f" % (1.0 + max_flow())
 		_: return "%d" % levels[id]
 
 
@@ -124,7 +160,7 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
-		buddy_modes = buddy_modes, orchard = orchard, lawns = lawns}))
+		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked, lawns = lawns}))
 
 
 func load_game() -> PackedByteArray:
@@ -142,8 +178,14 @@ func load_game() -> PackedByteArray:
 	orchard = data.get("orchard", false)
 	coins = data.coins
 	runs = int(data.runs)
+	var has_t2 := false
 	for id in UPGRADES:
-		levels[id] = clampi(int(data.levels.get(id, 0)), 0, UPGRADES[id].cap)
+		levels[id] = clampi(int(data.levels.get(id, 0)), 0, max_cap(id))
+		if int(UPGRADES[id].get("tier", 1)) >= 2 and levels[id] > 0:
+			has_t2 = true
+		elif levels[id] > int(UPGRADES[id].cap):
+			has_t2 = true
+	orchard_unlocked = bool(data.get("orchard_unlocked", false)) or orchard or not masks["orchard"].is_empty() or has_t2
 	var modes: Variant = data.get("buddy_modes", [])
 	buddy_modes.fill("Roam")
 	if modes is Array:
@@ -158,6 +200,7 @@ func reset() -> void:
 	coins = 0
 	runs = 0
 	orchard = false
+	orchard_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	found.clear()
 	for id in UPGRADES:

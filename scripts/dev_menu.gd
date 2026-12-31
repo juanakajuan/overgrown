@@ -60,7 +60,7 @@ func _ready() -> void:
 	for id in Game.UPGRADES:
 		var slider := HSlider.new()
 		upgrades[id] = slider
-		_slider(box, Game.UPGRADES[id].name, slider, Game.UPGRADES[id].cap)
+		_slider(box, Game.UPGRADES[id].name, slider, Game.max_cap(id))
 		slider.value_changed.connect(_on_upgrade_changed.bind(id))
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
@@ -118,6 +118,7 @@ func _capture_snapshot() -> void:
 		buddy_states.append({pos = b.ground(), heading = b._heading, active = b.active})
 	_snapshot = {
 		orchard = Game.orchard,
+		orchard_unlocked = Game.orchard_unlocked,
 		masks = saved_masks,
 		coins = Game.coins,
 		levels = Game.levels.duplicate(),
@@ -165,6 +166,7 @@ func _on_lawn_selected(idx: int) -> void:
 	_mark_dirty()
 	Game.masks["orchard" if Game.orchard else "front"] = main.lawn.cut_data.duplicate()
 	Game.orchard = next_orchard
+	if next_orchard: Game.unlock_orchard()
 	main._build_lawn()
 	main.mower.place(main.lawn.dock, 0)
 	main._snap_camera()
@@ -194,6 +196,8 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	if Game.levels[id] == level: return
 	_mark_dirty()
 	Game.levels[id] = level
+	if level > int(Game.UPGRADES[id].cap) or (int(Game.UPGRADES[id].get("tier", 1)) >= 2 and level > 0):
+		Game.unlock_orchard()
 	if id == &"buddy":
 		_sync_buddies()
 	elif id in Game.BUDDY_PARTS:
@@ -271,7 +275,12 @@ func _start_from_args() -> void:
 func _apply_configured() -> void:
 	Game.reset()
 	Game.orchard = lawn_choice.selected == 1
-	for id in upgrades: Game.levels[id] = int(upgrades[id].value)
+	if Game.orchard: Game.unlock_orchard()
+	for id in upgrades:
+		var lvl := int(upgrades[id].value)
+		Game.levels[id] = lvl
+		if lvl > int(Game.UPGRADES[id].cap) or (int(Game.UPGRADES[id].get("tier", 1)) >= 2 and lvl > 0):
+			Game.unlock_orchard()
 	unlimited = battery.button_pressed
 	flying = fly.button_pressed
 	for buddy in main.buddies: buddy.free()
@@ -357,6 +366,7 @@ func _restore_run() -> void:
 	unlimited = false
 	flying = false
 	Game.orchard = _snapshot.orchard
+	Game.orchard_unlocked = _snapshot.orchard_unlocked
 	Game.masks["front"] = (_snapshot.masks["front"] as PackedByteArray).duplicate()
 	Game.masks["orchard"] = (_snapshot.masks["orchard"] as PackedByteArray).duplicate()
 	Game.coins = _snapshot.coins

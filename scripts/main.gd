@@ -108,6 +108,7 @@ func _build_lawn(percent := 0) -> void:
 		if node: node.free()
 	_milestone = int(lawn.progress() * 4)
 	_won = lawn.progress() >= Game.GOAL
+	if Game.orchard: Game.unlock_orchard()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	_guide_patches.clear()
@@ -132,6 +133,7 @@ func _travel() -> void:
 	await hud.fade(true)
 	Game.save_game(lawn.cut_data)
 	Game.orchard = not Game.orchard
+	if Game.orchard: Game.unlock_orchard()
 	_build_lawn()
 	if through_gate:
 		mower.place(Lawn.ORCHARD_GATE if Game.orchard else Lawn.FRONT_GATE, 0.0 if Game.orchard else PI)
@@ -182,7 +184,7 @@ func launch() -> void:
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
 	if Game.orchard:
-		hud.announce("The Orchard", "Golden apple earned." if _won else "Mow fallen apples for coins and a burst of flow.", "")
+		hud.announce("The Orchard", "Golden apple earned." if _won else "Thick weeds and brambles take multiple passes. Tier II upgrades unlocked!", "")
 	elif _won:
 		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "")
 
@@ -262,7 +264,7 @@ func _on_flower(at: Vector3, color: Color) -> void:
 	var bonus := 2.5 * Game.coin_multiplier()
 	Game.add_coins(bonus)
 	trip.coins += bonus
-	flow = minf(flow + 0.03, 1.0)
+	flow = minf(flow + 0.03, Game.max_flow())
 	Sfx.play("cut_4", -20, randf_range(1.2, 1.5))
 
 
@@ -275,7 +277,7 @@ func _harvest() -> void:
 			if state != State.MOWING: return
 			trip.coins += bonus
 			_pending += bonus
-			flow = minf(flow + 0.18 * apples, 1.0)
+			flow = minf(flow + 0.18 * apples, Game.max_flow())
 			_grace = 0.8
 			Sfx.play("cut_4", -5, 0.75 + flow * 0.5)
 
@@ -376,12 +378,17 @@ func _process(dt: float) -> void:
 		elif not autopilot: mower.want = _read_input()
 		else: mower.steer_self(dt)
 		if mower.want != Vector2.ZERO: hud.hint_done()
-		hud.route_hint(lawn.routes.hint(mower), dt)
+		var hint_msg := lawn.routes.hint(mower)
+		if hint_msg == "" and Game.orchard and mower.fresh() > 0.05:
+			var req := lawn.required_passes_at(mower.ground())
+			if req > Game.cut_power():
+				hint_msg = "Dense brambles · %d passes (upgrade Bramble Mulcher)" % req if req >= 3 else "Thick weeds · %d passes" % req
+		hud.route_hint(hint_msg, dt)
 		if not (preview and preview.unlimited):
 			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
-		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, 1)
+		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
@@ -395,7 +402,7 @@ func _process(dt: float) -> void:
 		var exit_direction := 1.0 if Game.orchard else -1.0
 		if _battery <= 0:
 			_power_down()
-		elif not autopilot and (Game.orchard or _won) and Lawn.at_gate(at.x) and at.y * exit_direction > 11.5 and mower.want.y * exit_direction > 0.5:
+		elif not autopilot and (Game.orchard or _won) and Lawn.at_gate(at.x) and at.y * exit_direction > lawn.half - 0.5 and mower.want.y * exit_direction > 0.5:
 			_travel()
 	else:
 		mower.want = Vector2.ZERO
