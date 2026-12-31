@@ -27,8 +27,8 @@ Progress saves at the dock, when you finish a lawn and when you switch lawns. Ad
 
 ## Tools
 
-- `godot --headless --audio-driver Dummy --path . -- --check` checks the first trip, legacy saves and travel between lawns.
-- `godot --path . -- --demo --out=/abs/dir` plays unattended, takes screenshots and prints pacing.
+- `tools/check.sh` checks the first trip, legacy saves and travel between lawns.
+- `godot --path . --fixed-fps 30 -- --demo --out=/abs/dir` plays unattended, takes screenshots and prints pacing. `--fixed-fps` renders only the frames the run needs. Leave it out when you measure frame rate.
 - `tools/build_mower.py`, `tools/build_fence.py` and `tools/build_tree.py` rebuild the Blender models.
 
 ## Credits
