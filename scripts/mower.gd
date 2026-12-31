@@ -99,7 +99,8 @@ func _tint_body() -> void:
 
 
 func place(at: Vector2, heading: float) -> void:
-	position = Vector3(at.x, 0, at.y)
+	var y := Pond.surface_height(at) if lawn and lawn.pond else 0.0
+	position = Vector3(at.x, y, at.y)
 	_heading = heading
 	_target = Vector2.INF
 	_edge_retry = 0.0
@@ -124,6 +125,8 @@ func _physics_process(dt: float) -> void:
 		var diff := angle_difference(_heading, target)
 		_heading += clampf(diff, -5.2 * dt, 5.2 * dt) * (0.35 + 0.65 * minf(absf(diff) * 2.0, 1.0))
 		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain)
+		if lawn.pond and Pond.is_shallow(ground()):
+			goal_speed *= Game.shallow_speed()
 	velocity = velocity.lerp(forward() * goal_speed, 1.0 - exp(-dt * (6.5 if throttle > 0.05 else 4.5)))
 	var at := ground() + velocity * dt
 	for o in lawn.obstacles:
@@ -131,9 +134,12 @@ func _physics_process(dt: float) -> void:
 		var gap := o.z * 0.86 + BODY_RADIUS * 0.8
 		if away.length() < gap: at = Vector2(o.x, o.y) + away.normalized() * gap
 	at = lawn.routes.collide(self, at, dt)
+	if lawn.pond:
+		at = lawn.pond.collide(self, at, dt)
 	var lim := lawn.half - 0.42
 	at = at.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
-	position = Vector3(at.x, 0, at.y)
+	var y := Pond.surface_height(at) if lawn.pond else 0.0
+	position = Vector3(at.x, y, at.y)
 	rotation.y = _heading
 
 	var speed := velocity.length()
@@ -221,7 +227,8 @@ func steer_self(dt: float) -> void:
 					_target = p
 			if _target != Vector2.INF: break
 		if _target == Vector2.INF: _target = lawn.nearest_uncut(at)
-	want = Vector2.ZERO if _target == Vector2.INF else (_target - at).normalized()
+	var goal := Pond.waypoint(at, _target) if (lawn.pond and _target != Vector2.INF) else _target
+	want = Vector2.ZERO if goal == Vector2.INF else (goal - at).normalized()
 
 
 func _process(dt: float) -> void:

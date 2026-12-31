@@ -78,7 +78,7 @@ func _process(dt: float) -> void:
 		var progress: float = main.lawn.progress()
 		dry_time = 0
 		if progress - start < 0.01 and not main._won: stalls += 1
-		if main._won and Game.orchard:
+		if main._won and Game.is_pond():
 			_summary()
 			get_tree().quit()
 			return
@@ -100,5 +100,5 @@ func _process(dt: float) -> void:
 
 
 func _summary() -> void:
-	print("RESULT ", strategy, " ", run_seed, " ", "orchard" if Game.orchard else "front",
+	print("RESULT ", strategy, " ", run_seed, " ", Game.lawn_id,
 		" trips=%d seconds=%.1f stalls=%d empty=%d turns=%d left=%d " % [trips + 1, elapsed, stalls, empty_shops, recoveries, Game.coins], Game.levels)

@@ -1,0 +1,641 @@
+class_name Pond
+extends Node3D
+## Lawn 3: The Pond. Water SDF, wooden bridges, stepping stones, tall reeds,
+## pond treasures, and wetland restoration (lily pads, lotus blooms, frogs, dragonflies).
+
+const HALF := 16.0
+const SIZE := 38.0
+const DOCK := Vector2(-1.2, 13.6)
+const SOUTH_GATE := Vector2(0.0, 15.0)
+const SHALLOW_BAND := 1.35
+const WATER_MARGIN := 0.28
+const BRIDGE_RAIL_INSET := 0.06
+const BRIDGE_RAIL_RADIUS := 0.32
+const REED_CONTACT := 0.54
+const REED_CLEAR_SECONDS := 0.55
+
+const FINDS: Array[Dictionary] = [
+	{id = &"pond_duck", model = "rubber_duck_toy", name = "Admiral Quack", line = "Claimed the whole pond while nobody was looking.", reward = 500, spot = Vector2(-10.5, 5.5), shelf = Vector3(-2.6, 0.0, 14.5), yaw = 35.0, size = 1.15},
+	{id = &"pond_lantern", model = "wooden_lantern_01", name = "The Pier Lantern", line = "Kept the frogs up past their bedtime.", reward = 800, spot = Vector2(10.8, 5.2), shelf = Vector3(1.8, 0.0, 14.5), yaw = 190.0, size = 1.05},
+	{id = &"pond_bucket", model = "wooden_bucket_02", name = "Tackle Bucket", line = "Still smells faintly of minnows.", reward = 1100, spot = Vector2(10.2, -9.8), shelf = Vector3(-3.45, 0.0, 14.5), yaw = 25.0, size = 0.9},
+	{id = &"pond_chest", model = "treasure_chest", name = "Sunken Coffer", line = "Fished up from the reeds. Still dry inside.", reward = 1600, spot = Vector2(-10.4, -10.5), shelf = Vector3(2.8, 0.0, 14.5), yaw = 175.0, size = 0.78},
+]
+
+const OBSTACLES: Array[Vector3] = [
+	Vector3(-12.2, 10.2, 0.85),   # mossy boulder SW
+	Vector3(12.4, 9.8, 0.78),     # tree stump SE
+	Vector3(-12.8, -6.5, 0.85),   # mossy boulder NW
+	Vector3(12.6, -5.8, 0.82),    # mossy boulder NE
+	Vector3(-6.4, -11.4, 0.65),   # weeping tree NW
+	Vector3(6.8, -11.0, 0.65),    # weeping tree NE
+	Vector3(-7.6, 9.6, 0.65),     # weeping tree SW
+	Vector3(7.4, 10.2, 0.65),     # weeping tree SE
+	Vector3(-2.6, 14.5, 0.40),    # shelf: duck
+	Vector3(1.8, 14.5, 0.45),     # shelf: lantern
+	Vector3(-3.45, 14.5, 0.45),   # shelf: bucket
+	Vector3(2.8, 14.5, 0.50),     # shelf: chest
+	Vector3(0.95, 14.5, 0.35),    # trophy pedestal
+]
+
+## Crossing rectangles (x0, z0, width, height) where the mower drives dry over water.
+const BRIDGES: Array[Rect2] = [
+	Rect2(-1.25, -5.6, 2.5, 9.2),   # central main bridge
+	Rect2(9.35, -1.2, 2.3, 4.4),    # east footbridge
+]
+const STEPPING_STONES := Rect2(-11.6, -3.4, 2.2, 4.2)  # west stepping stones
+
+var reeds: Dictionary[Vector2, Node3D] = {}
+var _reed_work: Dictionary[Vector2, float] = {}
+var _cleared_reeds := 0
+var _lawn: Lawn
+var _time := 0.0
+var _pads: MultiMesh
+var _pad_spots: Array[Transform3D] = []
+var _lotus: MultiMesh
+var _lotus_spots: Array[Transform3D] = []
+var _frogs: MultiMesh
+var _frog_spots: Array[Vector3] = []
+var _dragonflies: MultiMesh
+var _df_haunts: Array[Vector2] = []
+var _surface := SurfaceTool.new()
+var _faces: PackedVector3Array
+
+
+static func _sd_ellipse(p: Vector2, c: Vector2, r: Vector2) -> float:
+	var q := (p - c) / r
+	return (q.length() - 1.0) * minf(r.x, r.y)
+
+
+static func _sd_capsule(p: Vector2, a: Vector2, b: Vector2, r: float) -> float:
+	return p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) - r
+
+
+static func _smin(a: float, b: float, k: float) -> float:
+	var h := clampf(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+	return lerpf(b, a, h) - k * h * (1.0 - h)
+
+
+## Signed distance to water (< 0 = water, 0 = shoreline, 0..SHALLOW_BAND = damp marsh).
+static func water_sdf(p: Vector2) -> float:
+	var main_pond := _sd_ellipse(p, Vector2(0.0, -1.0), Vector2(5.8, 3.9))
+	var west_ch := _sd_capsule(p, Vector2(-17.5, -1.4), Vector2(-5.2, -1.0), 1.15)
+	var east_ch := _sd_capsule(p, Vector2(5.2, 0.6), Vector2(17.5, 1.4), 1.15)
+	var d := _smin(main_pond, west_ch, 1.2)
+	d = _smin(d, east_ch, 1.2)
+	return d + 0.22 * sin(p.x * 0.55) * cos(p.y * 0.55)
+
+
+## Exact (x, z, radius) of each stepping stone so visuals, elevation, and collision match 1:1.
+static func _stone_discs() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var r := STEPPING_STONES
+	var cx := r.position.x + r.size.x * 0.5
+	for i in 6:
+		var t := (i + 0.5) / 6.0
+		var z := lerpf(r.position.y + 0.25, r.position.y + r.size.y - 0.25, t)
+		var x := cx + sin(i * 1.9) * 0.22
+		var rad := 0.58 + 0.08 * sin(i * 2.7)
+		out.append(Vector3(x, z, rad))
+	return out
+
+
+## Signed distance to the stepping stone union (< 0 inside stones).
+static func _sd_stones(p: Vector2) -> float:
+	var best := INF
+	for s in _stone_discs():
+		best = minf(best, p.distance_to(Vector2(s.x, s.y)) - s.z)
+	return best
+
+
+static func _sd_box(p: Vector2, center: Vector2, half_extents: Vector2) -> float:
+	var q := (p - center).abs() - half_extents
+	return q.maxf(0.0).length() + minf(maxf(q.x, q.y), 0.0)
+
+
+static func _on_bridge(p: Vector2) -> bool:
+	for b in BRIDGES:
+		if b.has_point(p): return true
+	return false
+
+
+static func on_crossing(p: Vector2) -> bool:
+	return _on_bridge(p) or _sd_stones(p) <= 0.05
+
+
+## Unified walkable SDF: > 0 on dry land, bridges, and stepping stones; < 0 in water or bridge rails.
+static func walkable_sdf(p: Vector2) -> float:
+	var land := water_sdf(p) - WATER_MARGIN
+	# Stepping stones: seamless union with dry land, tightened slightly over water so wheels stay on stone.
+	var stones := -(_sd_stones(p) + 0.16)
+	var walkable := maxf(land, stones)
+	# Bridge decks: drivable between rails; rails are smooth capsules so corners never catch.
+	var rail_clear := INF
+	for b in BRIDGES:
+		var center := b.get_center()
+		var half_ext := b.size * 0.5
+		var deck := -_sd_box(p, center, Vector2(half_ext.x - (BRIDGE_RAIL_INSET + BRIDGE_RAIL_RADIUS), half_ext.y))
+		walkable = maxf(walkable, deck)
+		for side: float in [-1.0, 1.0]:
+			var rx := center.x + side * (half_ext.x - BRIDGE_RAIL_INSET)
+			var rail := _sd_capsule(p, Vector2(rx, b.position.y + 0.15), Vector2(rx, b.end.y - 0.15), BRIDGE_RAIL_RADIUS)
+			rail_clear = minf(rail_clear, rail)
+	return minf(walkable, rail_clear)
+
+
+static func _bridge_top(rect: Rect2, z: float) -> float:
+	var t := clampf((z - rect.position.y) / rect.size.y, 0.0, 1.0)
+	var ramp := smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.92, t)
+	return ramp * (0.07 + sin(t * PI) * 0.08)
+
+
+## Ground elevation for the mower: bridges and stepping stones lift the robot above water.
+static func surface_height(p: Vector2) -> float:
+	for b in BRIDGES:
+		if b.has_point(p): return _bridge_top(b, p.y)
+	var sd := _sd_stones(p)
+	if sd < 0.25:
+		return smoothstep(0.25, -0.05, sd) * 0.08
+	return 0.0
+
+
+static func is_water(p: Vector2) -> bool:
+	return water_sdf(p) < 0.0
+
+
+static func is_blocked_water(p: Vector2) -> bool:
+	return walkable_sdf(p) < 0.0
+
+
+static func is_shallow(p: Vector2) -> bool:
+	var d := water_sdf(p)
+	return d >= 0.0 and d < SHALLOW_BAND and not on_crossing(p)
+
+
+## Steers buddies and autopilot over bridges/stepping stones when water lies between from and to.
+static func waypoint(from: Vector2, to: Vector2) -> Vector2:
+	var blocked := false
+	for i in range(1, 6):
+		if is_blocked_water(from.lerp(to, i / 6.0)):
+			blocked = true
+			break
+	if not blocked: return to
+	var best_rect := BRIDGES[0]
+	var best_d := INF
+	var mid := (from + to) * 0.5
+	for r: Rect2 in [BRIDGES[0], BRIDGES[1], STEPPING_STONES]:
+		var d: float = r.get_center().distance_squared_to(mid)
+		if d < best_d:
+			best_d = d
+			best_rect = r
+	var cx := best_rect.position.x + best_rect.size.x * 0.5
+	var south := Vector2(cx, best_rect.position.y + best_rect.size.y + 0.45)
+	var north := Vector2(cx, best_rect.position.y - 0.45)
+	if best_rect.has_point(from):
+		return north if to.y < from.y else south
+	var near := south if from.distance_squared_to(south) < from.distance_squared_to(north) else north
+	var far := north if near == south else south
+	return far if from.distance_to(near) < 0.85 else near
+
+
+static func path_x(z: float) -> float:
+	if z > 3.5:
+		var t := clampf((z - 3.5) / 11.5, 0.0, 1.0)
+		return sin(t * PI) * 0.6
+	return 0.0
+
+
+func setup(lawn: Lawn) -> void:
+	_lawn = lawn
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_build_water()
+	_build_bridges()
+	_build_stepping_stones()
+	_build_shore_props()
+	_build_reeds(lawn)
+	_build_restoration()
+	_process(0.0)
+
+
+func _build_water() -> void:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(SIZE, SIZE)
+	plane.subdivide_width = 48
+	plane.subdivide_depth = 48
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/water.gdshader")
+	var noise := NoiseTexture2D.new()
+	noise.seamless = true
+	noise.generate_mipmaps = true
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.028
+	noise.noise = fn
+	mat.set_shader_parameter(&"noise_tex", noise)
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = plane
+	mesh.material_override = mat
+	mesh.position.y = 0.035
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mesh)
+
+
+func _wood_mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.82
+	return m
+
+
+func _build_bridges() -> void:
+	var plank_mat := _wood_mat(Color("8a5f3b"))
+	var rail_mat := _wood_mat(Color("664226"))
+	for rect in BRIDGES:
+		var cx := rect.position.x + rect.size.x * 0.5
+		var z0 := rect.position.y
+		var z1 := rect.position.y + rect.size.y
+		var plank_count := int(rect.size.y / 0.34)
+		for i in plank_count:
+			var t := (i + 0.5) / plank_count
+			var z := lerpf(z0, z1, t)
+			var top_y := _bridge_top(rect, z)
+			var plank := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(rect.size.x - 0.12, 0.06, 0.28)
+			plank.mesh = box
+			plank.material_override = plank_mat
+			plank.position = Vector3(cx, top_y - 0.03, z)
+			add_child(plank)
+		for side: float in [-1.0, 1.0]:
+			var sx: float = cx + side * (rect.size.x * 0.5 - 0.06)
+			var beam := MeshInstance3D.new()
+			var bmesh := BoxMesh.new()
+			bmesh.size = Vector3(0.08, 0.09, rect.size.y)
+			beam.mesh = bmesh
+			beam.material_override = rail_mat
+			beam.position = Vector3(sx, 0.09, (z0 + z1) * 0.5)
+			add_child(beam)
+			var handrail := MeshInstance3D.new()
+			var hmesh := BoxMesh.new()
+			hmesh.size = Vector3(0.07, 0.06, rect.size.y - 0.3)
+			handrail.mesh = hmesh
+			handrail.material_override = rail_mat
+			handrail.position = Vector3(sx, 0.46, (z0 + z1) * 0.5)
+			add_child(handrail)
+			var posts := maxi(3, int(rect.size.y / 2.2) + 1)
+			for p in posts:
+				var pt := float(p) / (posts - 1)
+				var pz := lerpf(z0 + 0.2, z1 - 0.2, pt)
+				var post := MeshInstance3D.new()
+				var pmesh := CylinderMesh.new()
+				pmesh.top_radius = 0.055
+				pmesh.bottom_radius = 0.065
+				pmesh.height = 0.52
+				post.mesh = pmesh
+				post.material_override = rail_mat
+				post.position = Vector3(sx, 0.24, pz)
+				add_child(post)
+
+
+func _build_stepping_stones() -> void:
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color("7c8276")
+	stone_mat.roughness = 0.88
+	var discs := _stone_discs()
+	for i in discs.size():
+		var s := discs[i]
+		var slab := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.radial_segments = 12
+		cyl.top_radius = s.z
+		cyl.bottom_radius = s.z * 1.12
+		cyl.height = 0.10
+		slab.mesh = cyl
+		slab.material_override = stone_mat
+		slab.position = Vector3(s.x, 0.03, s.y)
+		slab.rotation.y = i * 0.8
+		add_child(slab)
+
+
+func _build_shore_props() -> void:
+	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(-12.2, -0.22, 10.2), 25, 0.72)
+	Props.spawn("tree_stump_01", self, Vector3(12.4, -0.03, 9.8), 65, 0.9)
+	Props.spawn_part("rock_moss_set_01", 2, self, Vector3(-12.8, -0.20, -6.5), 115, 0.70)
+	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(12.6, -0.22, -5.8), 210, 0.68)
+
+
+func _reed_clump() -> Node3D:
+	var clump := Node3D.new()
+	var stalk_mat := StandardMaterial3D.new()
+	stalk_mat.albedo_color = Color("3f6f2c")
+	stalk_mat.roughness = 0.72
+	var head_mat := StandardMaterial3D.new()
+	head_mat.albedo_color = Color("5a3119")
+	head_mat.roughness = 0.92
+	for i in 8:
+		var a := i * TAU / 8.0 + 0.3
+		var rad := 0.08 + 0.16 * (i % 3) * 0.5
+		var h := 0.82 + 0.38 * sin(i * 2.1 + 0.5)
+		var stalk := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.radial_segments = 6
+		sm.top_radius = 0.008
+		sm.bottom_radius = 0.018
+		sm.height = h
+		stalk.mesh = sm
+		stalk.material_override = stalk_mat
+		stalk.position = Vector3(cos(a) * rad, h * 0.5, sin(a) * rad)
+		stalk.rotation = Vector3(sin(a) * 0.14, 0, -cos(a) * 0.14)
+		clump.add_child(stalk)
+		if i % 2 == 0:
+			var head := MeshInstance3D.new()
+			var hm := CapsuleMesh.new()
+			hm.radius = 0.026
+			hm.height = 0.22
+			hm.radial_segments = 8
+			hm.rings = 3
+			head.mesh = hm
+			head.material_override = head_mat
+			head.position = Vector3(0, h * 0.34, 0)
+			stalk.add_child(head)
+	return clump
+
+
+func _build_reeds(lawn: Lawn) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91
+	var spots: Array[Vector2] = []
+	for attempt in 320:
+		if spots.size() >= 28: break
+		var p := Vector2(rng.randf_range(-HALF + 1.4, HALF - 1.4), rng.randf_range(-HALF + 1.4, HALF - 2.0))
+		var d := water_sdf(p)
+		if d < 0.22 or d > 1.25 or on_crossing(p): continue
+		if p.distance_to(DOCK) < 2.8: continue
+		var near_crossing := false
+		for r: Rect2 in [BRIDGES[0], BRIDGES[1], STEPPING_STONES]:
+			if r.grow(1.1).has_point(p):
+				near_crossing = true
+				break
+		if near_crossing: continue
+		var ok := true
+		for s in spots:
+			if s.distance_to(p) < 1.9:
+				ok = false
+				break
+		for o in OBSTACLES:
+			if p.distance_to(Vector2(o.x, o.y)) < o.z + 0.9:
+				ok = false
+				break
+		for f in FINDS:
+			if p.distance_to(f.spot) < 1.4:
+				ok = false
+				break
+		if not ok: continue
+		spots.append(p)
+		if lawn.is_uncut(p):
+			var clump := _reed_clump()
+			clump.position = Vector3(p.x, 0, p.y)
+			clump.rotation.y = rng.randf() * TAU
+			add_child(clump)
+			reeds[p] = clump
+			_reed_work[p] = 0.0
+
+
+## Smoothly slides along water banks, stepping stones, and bridge rails using one unified SDF.
+func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
+	var eps := 0.08
+	for _iter in 3:
+		var d := walkable_sdf(at)
+		if d >= 0.0: break
+		var gx := walkable_sdf(at + Vector2(eps, 0.0)) - walkable_sdf(at - Vector2(eps, 0.0))
+		var gz := walkable_sdf(at + Vector2(0.0, eps)) - walkable_sdf(at - Vector2(0.0, eps))
+		var grad := Vector2(gx, gz)
+		if grad.length_squared() <= 0.000001:
+			at = mower.ground()
+			break
+		at += grad.normalized() * minf(-d + 0.002, 0.25)
+	for center: Vector2 in reeds.keys():
+		var away := at - center
+		if away.length_squared() >= REED_CONTACT * REED_CONTACT: continue
+		var clump := reeds[center]
+		var cutter := not mower.is_buddy and Game.levels[&"reed_cutter"] > 0
+		if cutter:
+			return at
+		if mower.active and mower.want.dot(away) < -0.05:
+			var work: float = _reed_work.get(center, 0.0) + dt / REED_CLEAR_SECONDS
+			_reed_work[center] = work
+			clump.scale.y = 1.0 - 0.55 * minf(work, 1.0)
+			if work >= 1.0:
+				_clear_reed(center)
+				mower.lawn.cut(center, 0.3, mower.forward())
+				_cleared_reeds += 1
+				return at
+		return center + away.normalized() * REED_CONTACT
+	return at
+
+
+func _clear_reed(p: Vector2) -> void:
+	if not reeds.has(p): return
+	var clump := reeds[p]
+	reeds.erase(p)
+	_reed_work.erase(p)
+	var t := create_tween()
+	t.tween_property(clump, "position:y", 0.55, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(clump, "scale", Vector3.ZERO, 0.22)
+	t.tween_callback(Effects.burst.bind(self, clump.position + Vector3.UP * 0.45, Color("b9c97a"), false))
+	t.tween_callback(clump.queue_free)
+
+
+func hint(mower: Mower) -> String:
+	var at := mower.ground()
+	for center in reeds:
+		if at.distance_squared_to(center) < 1.5:
+			return "Reed Cutter slicing reeds" if Game.levels[&"reed_cutter"] > 0 else "Tall reeds · buy Reed Cutter at dock"
+	if is_shallow(at) and Game.levels[&"reed_cutter"] == 0:
+		return "Marshy shallows · Reed Cutter speeds you up"
+	return ""
+
+
+func harvest(lawn: Lawn) -> int:
+	var count := _cleared_reeds
+	_cleared_reeds = 0
+	for p: Vector2 in reeds.keys():
+		if lawn.is_uncut(p): continue
+		_clear_reed(p)
+		count += 1
+	return count
+
+
+func trophy() -> void:
+	var base := Vector3(0.95, 0.045, 14.5)
+	_part_node(CylinderMesh.new(), Color("5a442d"), base, Vector3(0.55, 0.045, 0.55))
+	_part_node(CylinderMesh.new(), Color("ffd24c"), base + Vector3.UP * 0.05, Vector3(0.48, 0.01, 0.48))
+	var lotus := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 10
+	sphere.rings = 5
+	_faces = sphere.get_faces()
+	lotus.mesh = _lotus_mesh(Color("ffcf48"), true)
+	lotus.position = base + Vector3.UP * 0.14
+	lotus.scale = Vector3.ONE * 1.8
+	add_child(lotus)
+	var glow := Effects.glint()
+	glow.position = base + Vector3.UP * 0.45
+	add_child(glow)
+
+
+func _part_node(mesh: Mesh, color: Color, at: Vector3, sz: Vector3) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.32
+	node.material_override = mat
+	node.mesh = mesh
+	node.position = at
+	node.scale = sz
+	add_child(node)
+	return node
+
+
+# ---------------------------------------------------------------- pond restoration
+
+func _build_restoration() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 109
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 10
+	sphere.rings = 4
+	_faces = sphere.get_faces()
+	for attempt in 300:
+		if _pad_spots.size() >= 36: break
+		var p := Vector2(rng.randf_range(-14.5, 14.5), rng.randf_range(-6.0, 4.0))
+		if water_sdf(p) > -0.55 or on_crossing(p): continue
+		var ok := true
+		for t in _pad_spots:
+			if Vector2(t.origin.x, t.origin.z).distance_to(p) < 0.85:
+				ok = false
+				break
+		if not ok: continue
+		var s := rng.randf_range(0.75, 1.35)
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(p.x, 0.055, p.y))
+		_pad_spots.append(xf)
+		if _pad_spots.size() % 2 == 0:
+			_lotus_spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), Vector3(p.x, 0.075, p.y)))
+		if _frog_spots.size() < 10 and _pad_spots.size() % 3 == 0:
+			_frog_spots.append(Vector3(p.x, 0.075, p.y))
+	_df_haunts.assign([
+		Vector2(-2.5, -1.2), Vector2(2.6, -1.0), Vector2(-4.2, 0.6), Vector2(3.8, 0.8),
+		Vector2(-8.2, -1.2), Vector2(8.0, 0.9), Vector2(-13.2, -1.3), Vector2(13.2, 1.2),
+		Vector2(0.0, -3.5), Vector2(0.0, 1.6), Vector2(-2.8, -3.0), Vector2(2.9, -2.8),
+	])
+	_pads = _batch(_lily_pad_mesh(), _pad_spots.size())
+	_lotus = _batch(_lotus_mesh(Color("ff9ac2"), false), _lotus_spots.size())
+	_frogs = _batch(_frog_mesh(), _frog_spots.size())
+	_dragonflies = _batch(_dragonfly_mesh(), _df_haunts.size())
+
+
+func _process(dt: float) -> void:
+	if not _lawn: return
+	_time += dt
+	var p := _lawn.progress()
+	var pad_count := floori(_pad_spots.size() * clampf(p / Game.GOAL, 0.15, 1.0))
+	_pads.visible_instance_count = pad_count
+	for i in pad_count:
+		var xf := _pad_spots[i]
+		xf.origin.y = 0.055 + sin(_time * 1.6 + i) * 0.008
+		_pads.set_instance_transform(i, xf)
+	var lotus_count := floori(_lotus_spots.size() * clampf(remap(p, 0.05, Game.GOAL, 0.0, 1.0), 0.0, 1.0))
+	_lotus.visible_instance_count = lotus_count
+	for i in lotus_count:
+		var xf := _lotus_spots[i]
+		xf.origin.y = 0.075 + sin(_time * 1.6 + i * 2) * 0.008
+		_lotus.set_instance_transform(i, xf)
+	var frog_count := floori(_frog_spots.size() * clampf(remap(p, 0.12, Game.GOAL, 0.0, 1.0), 0.0, 1.0))
+	_frogs.visible_instance_count = frog_count
+	for i in frog_count:
+		var t := _time * 1.9 + i * 5.3
+		var hop := maxf(0.0, sin(t) - 0.88) * 1.8
+		var yaw := i * 1.7 + sin(_time * 0.5 + i) * 0.4
+		_frogs.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw), _frog_spots[i] + Vector3.UP * hop))
+	var df_count := 0
+	if p >= 0.08:
+		df_count = floori(remap(minf(p, Game.GOAL), 0.08, Game.GOAL, 2, _df_haunts.size()))
+	_dragonflies.visible_instance_count = df_count
+	for i in df_count:
+		var t := _time * (1.35 + i * 0.06) + i * 3.7
+		var c := _df_haunts[i]
+		var at := Vector3(c.x + 1.45 * sin(t), 0.58 + 0.18 * sin(t * 3.1), c.y + 0.95 * cos(t * 1.3))
+		var heading := Basis(Vector3.UP, atan2(-1.45 * cos(t), 0.95 * 1.3 * sin(t * 1.3)))
+		_dragonflies.set_instance_transform(i, Transform3D(heading, at))
+
+
+func _batch(mesh: Mesh, count: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return mm
+
+
+func _part(at: Vector3, sz: Vector3, color: Color, rot := Basis.IDENTITY) -> void:
+	_surface.set_color(color)
+	for v in _faces:
+		_surface.set_normal((rot * (v / sz)).normalized())
+		_surface.add_vertex(at + rot * (v * sz))
+
+
+func _finish(metallic := 0.0) -> Mesh:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.45 if metallic > 0.0 else 0.78
+	mat.metallic = metallic
+	_surface.set_material(mat)
+	_surface.index()
+	return _surface.commit()
+
+
+func _lily_pad_mesh() -> Mesh:
+	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_part(Vector3.ZERO, Vector3(0.46, 0.022, 0.46), Color("4e8f38"))
+	_part(Vector3(0.06, 0.006, 0.04), Vector3(0.32, 0.018, 0.32), Color("67ab44"))
+	return _finish()
+
+
+func _lotus_mesh(petal_col: Color, gold: bool) -> Mesh:
+	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 8:
+		var a := i * TAU / 8.0
+		var rot := Basis(Vector3.UP, a) * Basis(Vector3.BACK, 0.45)
+		_part(Basis(Vector3.UP, a) * Vector3(0.09, 0.05, 0), Vector3(0.11, 0.045, 0.065), petal_col, rot)
+	for i in 6:
+		var a := i * TAU / 6.0 + 0.3
+		var rot := Basis(Vector3.UP, a) * Basis(Vector3.BACK, 0.78)
+		_part(Basis(Vector3.UP, a) * Vector3(0.05, 0.08, 0), Vector3(0.08, 0.04, 0.05), petal_col.lightened(0.2), rot)
+	_part(Vector3(0, 0.075, 0), Vector3(0.065, 0.055, 0.065), Color("ffd238"))
+	return _finish(0.55 if gold else 0.0)
+
+
+func _frog_mesh() -> Mesh:
+	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := Color("4ea836")
+	var belly := Color("b4de76")
+	_part(Vector3(0, 0.06, 0), Vector3(0.13, 0.09, 0.16), body)
+	_part(Vector3(0, 0.04, 0.02), Vector3(0.11, 0.06, 0.13), belly)
+	for side in [-1.0, 1.0]:
+		_part(Vector3(side * 0.05, 0.115, 0.06), Vector3.ONE * 0.042, Color("ffdc45"))
+		_part(Vector3(side * 0.052, 0.12, 0.075), Vector3.ONE * 0.02, Color.BLACK)
+		_part(Vector3(side * 0.085, 0.045, -0.05), Vector3(0.055, 0.05, 0.09), body.darkened(0.15))
+	return _finish()
+
+
+func _dragonfly_mesh() -> Mesh:
+	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_part(Vector3(0, 0, -0.04), Vector3(0.024, 0.024, 0.24), Color("1fd9c8"))
+	_part(Vector3(0, 0.005, 0.06), Vector3(0.036, 0.032, 0.055), Color("147a99"))
+	for side in [-1.0, 1.0]:
+		_part(Vector3(side * 0.11, 0.012, 0.03), Vector3(0.20, 0.006, 0.045), Color("d6fbff"), Basis(Vector3.UP, side * 0.15))
+		_part(Vector3(side * 0.095, 0.010, -0.02), Vector3(0.17, 0.006, 0.040), Color("c4f5ff"), Basis(Vector3.UP, -side * 0.22))
+	return _finish()

@@ -8,6 +8,7 @@ signal treasure_found(id: StringName, reward: int)
 
 const BUDDY_MODES := ["Roam", "Edges", "Pause"]
 const BUDDY_PARTS := [&"buddy_motor", &"buddy_blades"]
+const LAWNS := ["front", "orchard", "pond"]
 const ECO_LEVEL := 3
 const GOAL := 0.97
 
@@ -18,6 +19,7 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 2.1, cap = 7, t2_cap = 10, desc = "Drive faster"},
 	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, t2_cap = 6, desc = "Cut brush and thick grass faster"},
 	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 2.0, cap = 8, t2_cap = 10, desc = "More coins, double gold bonus"},
+	&"reed_cutter": {name = "Reed Cutter", icon = "plant", base = 900, growth = 2.35, cap = 3, desc = "Slice tall reeds & skim marsh edges"},
 	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 5.0, cap = 2, desc = "Mows even while docked"},
 	&"bramble": {name = "Bramble Mulcher", icon = "plant", base = 1600, growth = 2.5, cap = 2, tier = 2, desc = "Slice extra overgrowth layers per pass"},
 	&"overdrive": {name = "Flow Capacitor", icon = "lightning", base = 1800, growth = 1.95, cap = 4, tier = 2, desc = "Higher max flow & gentler drain"},
@@ -26,9 +28,13 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 }
 
 var buddy_modes: Array[String] = ["Roam", "Roam"]
-var orchard := false
+var lawn_id := "front"
+var orchard: bool:
+	get: return lawn_id == "orchard"
+	set(v): lawn_id = "orchard" if v else "front"
 var orchard_unlocked := false
-var masks := {"front": PackedByteArray(), "orchard": PackedByteArray()}
+var unlocked: Array[String] = ["front"]
+var masks := {"front": PackedByteArray(), "orchard": PackedByteArray(), "pond": PackedByteArray()}
 var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
 var found: Array[StringName] = []
@@ -50,6 +56,24 @@ func coin_multiplier() -> float: return 1.0 + 0.35 * levels[&"mulch"]
 func cut_power() -> int: return 1 + levels[&"bramble"]
 func max_flow() -> float: return 1.0 + 0.18 * levels[&"overdrive"]
 func flow_drain_scale() -> float: return 1.0 - 0.08 * levels[&"overdrive"]
+func is_pond() -> bool: return lawn_id == "pond"
+func is_lawn_unlocked(id: String) -> bool: return id in unlocked
+func shallow_speed() -> float: return clampf(0.58 + 0.14 * levels[&"reed_cutter"], 0.58, 1.0)
+func reed_reward() -> int: return 40 + 25 * levels[&"reed_cutter"]
+
+
+func unlock_lawn(id: String) -> void:
+	if id in LAWNS and id not in unlocked:
+		unlocked.append(id)
+	if id in ["orchard", "pond"]:
+		orchard_unlocked = true
+
+
+static func lawn_title(id: String) -> String:
+	match id:
+		"orchard": return "Orchard"
+		"pond": return "The Pond"
+		_: return "Front lawn"
 
 
 ## Speed factor when pushing through grass of the given toughness (0..1).
@@ -82,6 +106,7 @@ func is_tier2_next(id: StringName) -> bool:
 
 func unlock_orchard() -> void:
 	orchard_unlocked = true
+	unlock_lawn("orchard")
 
 
 func cost(id: StringName) -> int:
@@ -119,6 +144,7 @@ func _stat(id: StringName) -> String:
 		&"motor": return "%.1f m/s" % speed()
 		&"sharp": return "%d%%" % roundi(sharpness() * 100)
 		&"mulch": return "×%.2f" % coin_multiplier()
+		&"reed_cutter": return "%d%% marsh" % roundi(shallow_speed() * 100)
 		&"bramble": return "%d layer%s" % [cut_power(), "" if cut_power() == 1 else "s"]
 		&"overdrive": return "×%.2f" % (1.0 + max_flow())
 		_: return "%d" % levels[id]
@@ -146,11 +172,11 @@ func find_treasure(id: StringName, reward: int) -> void:
 
 
 func current_mask() -> PackedByteArray:
-	return masks["orchard" if orchard else "front"]
+	return masks[lawn_id]
 
 
 func save_game(lawn_mask: PackedByteArray) -> void:
-	masks["orchard" if orchard else "front"] = lawn_mask
+	masks[lawn_id] = lawn_mask
 	if not persist: return
 	var lawns := {}
 	for id: String in masks:
@@ -160,7 +186,8 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
-		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked, lawns = lawns}))
+		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
+		lawn = lawn_id, unlocked = unlocked, lawns = lawns}))
 
 
 func load_game() -> PackedByteArray:
@@ -175,7 +202,18 @@ func load_game() -> PackedByteArray:
 		masks[id] = PackedByteArray()
 		if entry.has_all(["mask", "mask_size"]) and int(entry.mask_size) == Lawn.RES * Lawn.RES * 4:
 			masks[id] = Marshalls.base64_to_raw(entry.mask).decompress(int(entry.mask_size), FileAccess.COMPRESSION_ZSTD)
-	orchard = data.get("orchard", false)
+	var saved_lawn: String = str(data.get("lawn", "orchard" if data.get("orchard", false) else "front"))
+	lawn_id = saved_lawn if saved_lawn in LAWNS else "front"
+	unlocked = ["front"]
+	var saved_unlocked: Variant = data.get("unlocked", [])
+	if saved_unlocked is Array:
+		for id in saved_unlocked:
+			unlock_lawn(str(id))
+	if lawn_id == "orchard" or not (masks["orchard"] as PackedByteArray).is_empty():
+		unlock_lawn("orchard")
+	if lawn_id == "pond" or not (masks["pond"] as PackedByteArray).is_empty():
+		unlock_lawn("orchard")
+		unlock_lawn("pond")
 	coins = data.coins
 	runs = int(data.runs)
 	var has_t2 := false
@@ -185,7 +223,8 @@ func load_game() -> PackedByteArray:
 			has_t2 = true
 		elif levels[id] > int(UPGRADES[id].cap):
 			has_t2 = true
-	orchard_unlocked = bool(data.get("orchard_unlocked", false)) or orchard or not masks["orchard"].is_empty() or has_t2
+	orchard_unlocked = bool(data.get("orchard_unlocked", false)) or orchard or is_pond() or not masks["orchard"].is_empty() or has_t2
+	if orchard_unlocked: unlock_lawn("orchard")
 	var modes: Variant = data.get("buddy_modes", [])
 	buddy_modes.fill("Roam")
 	if modes is Array:
@@ -199,7 +238,8 @@ func reset() -> void:
 	buddy_modes.fill("Roam")
 	coins = 0
 	runs = 0
-	orchard = false
+	lawn_id = "front"
+	unlocked = ["front"]
 	orchard_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	found.clear()
