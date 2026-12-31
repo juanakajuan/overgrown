@@ -80,6 +80,10 @@ var _last_touch := PackedInt32Array()
 var _cut_tick := 0
 
 static var _fields: Dictionary[String, PackedByteArray] = {}   ## field_data by Game.lawn_id; fixed seeds, never written
+static var _field_meta: Dictionary[String, Dictionary] = {}   ## cached mowable_cells & initial _uncut_bins per lawn_id
+static var _blade_near_sets: Array[MultiMesh] = []
+static var _blade_far_sets: Array[MultiMesh] = []
+static var _blade_seed_set: MultiMesh
 
 
 static func at_gate(x: float) -> bool:
@@ -134,6 +138,7 @@ func setup(saved_mask: PackedByteArray, percent := 0) -> void:
 	_noise.frequency = 0.11
 	_noise.fractal_octaves = 3
 	_build_maps(saved_mask, percent)
+	if DisplayServer.get_name() == "headless": return
 	var noise_tex := NoiseTexture2D.new()
 	noise_tex.seamless = true
 	noise_tex.generate_mipmaps = true
@@ -151,33 +156,49 @@ func progress() -> float: return float(cut_cells) / mowable_cells
 # ---------------------------------------------------------------- maps
 
 func _build_maps(saved: PackedByteArray, percent := 0) -> void:
-	if not _fields.has(Game.lawn_id): _fields[Game.lawn_id] = _grow_field()
+	if not _fields.has(Game.lawn_id):
+		var grown := _grow_field()
+		_fields[Game.lawn_id] = grown
+		var bins := PackedInt32Array()
+		bins.resize(GUIDE_BINS * GUIDE_BINS)
+		bins.fill(0)
+		var mowable_count := 0
+		for y in range(first, RES - first):
+			for x in range(first, RES - first):
+				if grown[(y * RES + x) * 4 + 3] <= 127: continue
+				mowable_count += 1
+				bins[_cell_bin(x, y)] += 1
+		_field_meta[Game.lawn_id] = {mowable = mowable_count, bins = bins}
 	field_data = _fields[Game.lawn_id]
-	_uncut_bins.resize(GUIDE_BINS * GUIDE_BINS)
-	_uncut_bins.fill(0)
+	var meta: Dictionary = _field_meta[Game.lawn_id]
 	_last_touch.resize(RES * RES)
 	_last_touch.fill(-1000)
 	_cut_tick = 0
 	var restore := saved.size() == RES * RES * 4
 	if restore:
 		cut_data = saved
+		_uncut_bins.resize(GUIDE_BINS * GUIDE_BINS)
+		_uncut_bins.fill(0)
+		mowable_cells = meta.mowable
+		for y in range(first, RES - first):
+			for x in range(first, RES - first):
+				var i := (y * RES + x) * 4
+				if field_data[i + 3] <= 127: continue
+				if cut_data[i] >= 200: cut_cells += 1
+				else: _uncut_bins[_cell_bin(x, y)] += 1
 	else:
 		var blank := PackedInt32Array()
 		blank.resize(RES * RES)
 		blank.fill(0x00808000)   # bytes 0, 128, 128, 0: uncut, no direction, no flags
 		cut_data = blank.to_byte_array()
-	for y in range(first, RES - first):
-		for x in range(first, RES - first):
-			var i := (y * RES + x) * 4
-			if field_data[i + 3] <= 127: continue
-			mowable_cells += 1
-			if cut_data[i] >= 200: cut_cells += 1
-			else: _uncut_bins[_cell_bin(x, y)] += 1
+		mowable_cells = meta.mowable
+		_uncut_bins = (meta.bins as PackedInt32Array).duplicate()
 	if percent > 0 and not restore: _preview_stripes(percent)
 	add_child(routes)
 	if Game.lawn_id == "front": routes.setup(self)
-	_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
-	_cut_tex = ImageTexture.create_from_image(_cut_image)
+	if DisplayServer.get_name() != "headless":
+		_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
+		_cut_tex = ImageTexture.create_from_image(_cut_image)
 
 
 func _grow_field() -> PackedByteArray:
@@ -343,24 +364,44 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 	var hi := RES - 1 - lo
 	var dx := int(direction.x * 127) + 128
 	var dy := int(direction.y * 127) + 128
-	for y in range(maxi(ceili(cy - r), lo), mini(floori(cy + r), hi) + 1):
-		for x in range(maxi(ceili(cx - r), lo), mini(floori(cx + r), hi) + 1):
-			var amount := r - Vector2(x - cx, y - cy).length()
-			if amount <= 0: continue
-			var i := (y * RES + x) * 4
+	var r_sq := r * r
+	var y_lo := maxi(ceili(cy - r), lo)
+	var y_hi := mini(floori(cy + r), hi)
+	var x_lo := maxi(ceili(cx - r), lo)
+	var x_hi := mini(floori(cx + r), hi)
+	var is_orchard := Game.orchard
+	var inv_step := GUIDE_BINS / (half * 2.0)
+	var half_map := map_size * 0.5
+	var max_edge := RES - first
+	for y in range(y_lo, y_hi + 1):
+		var dy_f := y - cy
+		var dy_sq := dy_f * dy_f
+		var row := y * RES
+		var by := clampi(int((((y + 0.5) * cell - half_map) + half) * inv_step), 0, GUIDE_BINS - 1) * GUIDE_BINS
+		var y_mow := y >= first and y < max_edge
+		for x in range(x_lo, x_hi + 1):
+			var dx_f := x - cx
+			var d_sq := dx_f * dx_f + dy_sq
+			if d_sq >= r_sq: continue
+			var amount := r - sqrt(d_sq)
+			var cell_idx := row + x
+			var i := cell_idx * 4
 			var before := cut_data[i]
 			var after := before
-			var req := _required_passes(i)
+			var req := 1
+			if is_orchard:
+				var t := field_data[i + 1]
+				if t >= BRAMBLE_TOUGH: req = 3
+				elif t >= WEEDS_TOUGH: req = 2
 			if req <= power:
 				after = maxi(before, int(minf(amount, 1.0) * 255))
 			elif before < 200 and amount >= 0.5:
-				var cell_idx := y * RES + x
 				if _cut_tick - _last_touch[cell_idx] >= PASS_GAP_TICKS:
 					var step := ceili(255.0 / req) * power
 					after = mini(255, before + step)
 				_last_touch[cell_idx] = _cut_tick
 			var delta := after - before
-			if delta > 0 and field_data[i + 3] > 127 and x >= first and x < RES - first and y >= first and y < RES - first:
+			if delta > 0 and y_mow and x >= first and x < max_edge and field_data[i + 3] > 127:
 				var cleared_now := before < 200 and after >= 200
 				if req <= power:
 					if cleared_now:
@@ -368,7 +409,8 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 						tough_sum += field_data[i + 1]
 						cleared += 1
 						if cut_data[i + 3] & 128: gold_cells += 1
-						_uncut_bins[_cell_bin(x, y)] -= 1
+						var bx := clampi(int((((x + 0.5) * cell - half_map) + half) * inv_step), 0, GUIDE_BINS - 1)
+						_uncut_bins[by + bx] -= 1
 				else:
 					var frac := float(delta) / 255.0
 					work_frac += frac
@@ -376,14 +418,15 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 					if cleared_now:
 						cleared += 1
 						if cut_data[i + 3] & 128: gold_cells += 1
-						_uncut_bins[_cell_bin(x, y)] -= 1
+						var bx := clampi(int((((x + 0.5) * cell - half_map) + half) * inv_step), 0, GUIDE_BINS - 1)
+						_uncut_bins[by + bx] -= 1
 			cut_data[i] = after
 			if amount > 1.5 and after >= 200:
 				cut_data[i + 1] = dx
 				cut_data[i + 2] = dy
 	_dirty = true
 	cut_cells += cleared
-	_cut_flowers(center, radius)
+	if not _flowers.is_empty(): _cut_flowers(center, radius)
 	return Vector3(work_frac * cell * cell, tough_sum / 255.0 / work_frac if work_frac > 0 else 0.0, gold_cells * cell * cell)
 
 
@@ -396,6 +439,7 @@ func push(slot: int, at: Vector3, radius: float) -> void:
 
 
 func _process(dt: float) -> void:
+	if _cut_tex == null: return
 	if _cut_upload_cd > 0.0:
 		_cut_upload_cd -= dt
 	if _dirty and _cut_upload_cd <= 0.0:
@@ -478,13 +522,12 @@ func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var near := _blade_material(field_tex, noise_tex, {&"width_scale": 1.42})
 	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 4.5})
 	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.2})
-	var mesh := _blade_mesh(3)
-	var near_sets: Array[MultiMesh] = []
-	var far_sets: Array[MultiMesh] = []
-	for i in 4:
-		near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
-		far_sets.append(_blade_multimesh(_blade_mesh(2), 18, rng))
-	var seed_set := _blade_multimesh(_blade_mesh(4), 16, rng)
+	if _blade_near_sets.is_empty():
+		var mesh := _blade_mesh(3)
+		for i in 4:
+			_blade_near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
+			_blade_far_sets.append(_blade_multimesh(_blade_mesh(2), 18, rng))
+		_blade_seed_set = _blade_multimesh(_blade_mesh(4), 16, rng)
 	var limit := half + 12.0
 	var n := int(ceil(limit / CHUNK))
 	for gz in range(-n, n):
@@ -492,10 +535,10 @@ func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 			var at := Vector3((gx + 0.5) * CHUNK, 0, (gz + 0.5) * CHUNK)
 			var inside := absf(at.x) < half + 1.6 and absf(at.z) < half + 1.6
 			if at.z > limit or absf(at.x) > limit: continue
-			var blades := _chunk(near_sets[rng.randi() % 4] if inside else far_sets[rng.randi() % 4], near if inside else far, at, rng)
+			var blades := _chunk(_blade_near_sets[rng.randi() % 4] if inside else _blade_far_sets[rng.randi() % 4], near if inside else far, at, rng)
 			blades.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if not inside: continue
-			var seed_chunk := _chunk(seed_set, seeds, at, rng)
+			var seed_chunk := _chunk(_blade_seed_set, seeds, at, rng)
 			seed_chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 

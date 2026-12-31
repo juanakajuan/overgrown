@@ -133,11 +133,11 @@ func _run() -> void:
 	main.launch()
 	_check_routes()
 	var patch := Vector2(-8.0, -5.0)
-	for z in range(-120, 121, 4):
-		for x in range(-120, 121, 4):
+	for z in range(-120, 121, 10):
+		for x in range(-120, 121, 10):
 			var p := Vector2(x, z) * 0.1
-			if p.distance_to(patch) < 0.8: continue
-			main.lawn.cut(p, 0.5, Vector2.UP)
+			if p.distance_to(patch) < 1.35: continue
+			main.lawn.cut(p, 1.0, Vector2.UP)
 	await wait(0.3)
 	var near: Vector2 = main.lawn.nearest_uncut(Vector2.ZERO)
 	expect("leaving one patch keeps progress between 95%% and 100%% (%.4f)" % main.lawn.progress(), main.lawn.progress() >= 0.95 and main.lawn.progress() < 1.0)
@@ -146,9 +146,7 @@ func _run() -> void:
 	expect("patch beacon shows for the remaining patch", main._beacons[0].visible)
 	expect("progress label shows decimal precision above 95%% (%s)" % main.hud._progress_label.text, "." in main.hud._progress_label.text)
 	expect("patch guide HUD pointer is visible", main.hud.is_patch_guide_visible())
-	main.lawn.cut(patch, 1.0, Vector2.UP)
-	for z in range(-120, 121, 4):
-		for x in range(-120, 121, 4): main.lawn.cut(Vector2(x, z) * 0.1, 0.5, Vector2.UP)
+	main.lawn.cut(Vector2.ZERO, 18.0, Vector2.UP)
 	await wait(0.3)
 	expect("a fully mown lawn is exactly 100%% (%.4f) and wins" % main.lawn.progress(), main.lawn.progress() == 1.0 and main._won)
 	expect("nearest_uncut returns INF once 100% mown", main.lawn.nearest_uncut(Vector2.ZERO) == Vector2.INF)

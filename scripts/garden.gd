@@ -25,7 +25,8 @@ var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
 var _sun: DirectionalLight3D
 var _lamp: OmniLight3D
 var _blossom: ShaderMaterial
-var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
+static var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
+static var _sun_yaw_cache: Dictionary[String, float] = {}
 
 
 static func treasures() -> Array[Dictionary]:
@@ -34,7 +35,8 @@ static func treasures() -> Array[Dictionary]:
 
 
 func setup(lawn: Lawn) -> void:
-	_build_light(lawn)
+	var headless := DisplayServer.get_name() == "headless"
+	if not headless: _build_light(lawn)
 	_build_fence(lawn)
 	_build_trees(lawn)
 	_build_props(lawn.dock)
@@ -43,7 +45,12 @@ func setup(lawn: Lawn) -> void:
 	restoration.setup(lawn)
 	Settings.changed.connect(_on_setting_changed)
 	for t in treasures():
-		var node := Props.spawn(t.model, self, Vector3.ZERO, t.yaw, t.size)
+		var node: Node3D
+		if headless:
+			node = Node3D.new()
+			add_child(node)
+		else:
+			node = Props.spawn(t.model, self, Vector3.ZERO, t.yaw, t.size)
 		if t.id in Game.found:
 			node.position = t.shelf
 			continue
@@ -140,6 +147,8 @@ func _build_light(lawn: Lawn) -> void:
 
 ## Yaw a DirectionalLight3D would need to match the brightest spot of the panorama.
 func _panorama_sun_yaw(tex: Texture2D) -> float:
+	var key := tex.resource_path
+	if _sun_yaw_cache.has(key): return _sun_yaw_cache[key]
 	var img := tex.get_image()
 	if img.is_compressed(): img.decompress()
 	img.resize(128, 64, Image.INTERPOLATE_BILINEAR)
@@ -152,10 +161,18 @@ func _panorama_sun_yaw(tex: Texture2D) -> float:
 				best = l
 				bx = x
 	# panorama centre looks down -Z; the light must point away from the sun
-	return 180.0 - (bx + 0.5) / 128.0 * 360.0 + 180.0
+	var yaw := 180.0 - (bx + 0.5) / 128.0 * 360.0 + 180.0
+	if not key.is_empty(): _sun_yaw_cache[key] = yaw
+	return yaw
 
 
 func _build_fence(lawn: Lawn) -> void:
+	var has_north_gate := Game.lawn_id in ["front", "orchard"]
+	if DisplayServer.get_name() == "headless":
+		if has_north_gate:
+			gate = MeshInstance3D.new()
+			add_child(gate)
+		return
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/fence.gdshader")
 	for k in {wood_d = "diff", wood_n = "nor", wood_r = "arm"}:
@@ -172,7 +189,6 @@ func _build_fence(lawn: Lawn) -> void:
 	var spots: Array[Transform3D] = []
 	var edge := lawn.half + 0.25
 	var panels := int(lawn.half)
-	var has_north_gate := Game.lawn_id in ["front", "orchard"]
 	var has_south_opening := Game.lawn_id in ["orchard", "pond"]
 	for i in panels:
 		var a := -lawn.half + i * 2.0 + 1.0
@@ -261,11 +277,13 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> Node3D:
 
 
 func _build_trees(lawn: Lawn) -> void:
+	var headless := DisplayServer.get_name() == "headless"
 	if Game.is_pond():
 		pond = Pond.new()
 		add_child(pond)
 		pond.setup(lawn)
 		lawn.pond = pond
+		if headless: return
 		for p in [Vector2(-6.4, -11.4), Vector2(6.8, -11.0), Vector2(-7.6, 9.6), Vector2(7.4, 10.2)]:
 			var tree := _tree(Vector3(p.x, 0, p.y), p.x * 31 + p.y, 0.34, true)
 			tree.scale.y = 0.42
@@ -275,12 +293,20 @@ func _build_trees(lawn: Lawn) -> void:
 		orchard = Orchard.new()
 		add_child(orchard)
 		for p in Lawn.FRUIT_TREES:
-			var tree := _tree(Vector3(p.x, 0, p.y), p.x * 42 + p.y, 0.2, true)
-			tree.scale.y = 0.29
+			var tree: Node3D
+			if headless:
+				tree = Node3D.new()
+				tree.position = Vector3(p.x, 0, p.y)
+				add_child(tree)
+			else:
+				tree = _tree(Vector3(p.x, 0, p.y), p.x * 42 + p.y, 0.2, true)
+				tree.scale.y = 0.29
 			orchard.plant(tree, lawn)
+		if headless: return
 		_blossom.set_shader_parameter(&"shade", Color("365521"))
 		_blossom.set_shader_parameter(&"petal", Color("a6bd39"))
 	else:
+		if headless: return
 		_tree(Vector3(6.4, 0, -6.2), 20, 0.42, true)
 		var petals := Effects.falling_petals()
 		petals.position = Vector3(6.4, 3.4, -6.2)
@@ -349,8 +375,9 @@ func _front_props() -> void:
 
 
 func _build_props(dock: Vector2) -> void:
-	if Game.lawn_id == "front": _front_props()
-	Props.place("res://assets/models/mower/dock.glb", self, Vector3(dock.x, 0, dock.y))
+	if DisplayServer.get_name() != "headless":
+		if Game.lawn_id == "front": _front_props()
+		Props.place("res://assets/models/mower/dock.glb", self, Vector3(dock.x, 0, dock.y))
 	_lamp = OmniLight3D.new()
 	_lamp.position = Vector3(dock.x, 0.26, dock.y + 0.18)
 	_lamp.light_color = Color(1.0, 0.66, 0.32)
