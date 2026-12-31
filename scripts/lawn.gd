@@ -69,14 +69,21 @@ static func at_gate(x: float) -> bool:
 	return absf(x) < 1.8 if Game.orchard else absf(x - FRONT_GATE.x) < 0.9
 
 
-static func path_x(z: float) -> float: return 0.0 if Game.orchard else 4.5 * sin((9.6 - z) * 0.22)
+static func path_x(z: float) -> float:
+	if Game.orchard:
+		# Ease three shallow bends into the straight entrance and far fence.
+		var t := clampf((DOCK.y - z) / (DOCK.y + HALF + 0.25), 0.0, 1.0) * PI
+		return 1.35 * sin(t) * sin(3.0 * t)
+	return 4.5 * sin((9.6 - z) * 0.22)
+
+
+static func path_scale(z: float) -> float:
+	var slope := (path_x(z + 0.1) - path_x(z - 0.1)) / 0.2 if Game.orchard else 4.5 * 0.22 * cos((9.6 - z) * 0.22)
+	return sqrt(1.0 + slope * slope)
 
 
 static func path_distance(p: Vector2) -> float:
-	if Game.orchard: return absf(p.x)
-	var a := (9.6 - p.y) * 0.22
-	var slope := 4.5 * 0.22 * cos(a)
-	return absf(p.x - path_x(p.y)) / sqrt(1.0 + slope * slope)
+	return absf(p.x - path_x(p.y)) / path_scale(p.y)
 
 
 func setup(saved_mask: PackedByteArray) -> void:
@@ -115,6 +122,8 @@ func _build_maps(saved: PackedByteArray) -> void:
 		cut_data.resize(RES * RES * 4)
 	for y in RES:
 		var z := (y + 0.5) * CELL - SIZE / 2
+		var center := path_x(z)
+		var width := path_scale(z)
 		var on_path := z >= -HALF - 0.25 if Game.orchard else z < 9.7
 		for x in RES:
 			var p := Vector2((x + 0.5) * CELL - SIZE / 2, z)
@@ -127,7 +136,7 @@ func _build_maps(saved: PackedByteArray) -> void:
 				var weeds := smoothstep(0.1, 0.65, n + 0.45 * absf(sin(p.x * 0.75)))
 				tough = maxf(tough, 0.48 + weeds * 0.52)
 				height += 0.24 * weeds
-			var density := smoothstep(0.52, 0.80, path_distance(p) + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
+			var density := smoothstep(0.52, 0.80, absf(p.x - center) / width + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
 			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
 			for o in obstacles:
 				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))

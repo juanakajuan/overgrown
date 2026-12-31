@@ -17,8 +17,16 @@ uniform float map_size = 30.0;
 
 varying vec3 wp;
 
-float path_dist(vec2 p) { // keep in step with Lawn.path_x
-	if (orchard) return abs(p.x);
+float orchard_path_x(float z) { // keep in step with Lawn.path_x
+	float t = clamp((9.6 - z) / 21.85, 0.0, 1.0) * PI;
+	return 1.35 * sin(t) * sin(3.0 * t);
+}
+
+float path_dist(vec2 p) {
+	if (orchard) {
+		float slope = (orchard_path_x(p.y + 0.1) - orchard_path_x(p.y - 0.1)) / 0.2;
+		return abs(p.x - orchard_path_x(p.y)) / sqrt(1.0 + slope * slope);
+	}
 	float a = (9.6 - p.y) * 0.22;
 	float slope = 4.5 * 0.22 * cos(a);
 	return abs(p.x - 4.5 * sin(a)) / sqrt(1.0 + slope * slope);
