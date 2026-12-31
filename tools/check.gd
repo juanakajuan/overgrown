@@ -1,6 +1,6 @@
 extends Node
 ## Plays the first trip with real input events and checks what a player would notice.
-## godot --headless --audio-driver Dummy --path . -- --check
+## Run it with tools/check.sh
 
 var main: Node3D
 var failed := 0
@@ -129,6 +129,7 @@ func _run() -> void:
 	buddy.steer_self(0.016)
 	expect("edges heads for the fence", buddy.active and is_equal_approx(maxf(absf(buddy._target.x), absf(buddy._target.y)), Lawn.HALF - 0.55))
 	expect("the gate starts closed", main.garden.gate.visible and not main.hud._travel.visible)
+	expect("Tier 2 upgrades are locked on the front lawn", not Game.orchard_unlocked and not Game.is_unlocked(&"bramble") and not Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 8)
 	main.launch()
 	_check_routes()
 	var patch := Vector2(-8.0, -5.0)
@@ -211,35 +212,63 @@ func _orchard() -> void:
 	await wait(0.8)
 	expect("driving through enters a fresh Orchard", Game.orchard and main.lawn.progress() == 0)
 	if not Game.orchard: return
+	expect("Orchard expands scale and unlocks Tier 2", main.lawn.half == Lawn.ORCHARD_HALF and Game.orchard_unlocked and Game.is_unlocked(&"bramble") and Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 11)
 	expect("wallet, upgrades and buddies travel", is_equal_approx(Game.coins, wallet) and Game.levels[&"blades"] == 1 and main.buddies[0].lawn == main.lawn)
+	var bramble_spot := Vector2.INF
+	for z in range(-15, 13, 1):
+		for x in range(-15, 15, 1):
+			var p := Vector2(x, z)
+			if main.lawn.is_uncut(p) and main.lawn.required_passes_at(p) == 3:
+				bramble_spot = p
+				break
+		if bramble_spot != Vector2.INF: break
+	expect("Orchard has 3-pass dense brambles", bramble_spot != Vector2.INF)
+	if bramble_spot != Vector2.INF:
+		var bi: int = main.lawn._index(bramble_spot)
+		main.lawn._cut_tick = 100
+		main.lawn.cut(bramble_spot, 0.3, Vector2.UP, 1)
+		var pass1: int = main.lawn.cut_data[bi]
+		main.lawn._cut_tick = 130
+		main.lawn.cut(bramble_spot, 0.3, Vector2.UP, 1)
+		var pass2: int = main.lawn.cut_data[bi]
+		main.lawn._cut_tick = 160
+		main.lawn.cut(bramble_spot, 0.3, Vector2.UP, 1)
+		var pass3: int = main.lawn.cut_data[bi]
+		expect("3-pass brambles clear in 3 distinct passes", pass1 > 0 and pass1 < 200 and pass2 > pass1 and pass2 < 200 and pass3 >= 200)
+	Game.add_coins(10000)
+	var bought_t2 := main._buy(&"bramble") == null and Game.levels[&"bramble"] == 1 and Game.cut_power() == 2
+	Game.coins = wallet
+	expect("buying Bramble Mulcher raises cut power to 2", bought_t2)
 	var apple: Vector2 = main.garden.orchard._fallen.keys()[0]
-	main.lawn.cut(apple, 0.2, Vector2.UP)
+	main.lawn.cut(apple, 0.25, Vector2.UP, 3)
 	await wait(0.1)
 	expect("apple pays and boosts flow", Game.coins >= wallet + 35 and main.flow >= 0.17)
-	main.lawn.cut(Orchard.FINDS[0].spot, 0.45, Vector2.UP)
+	main.lawn.cut(Orchard.FINDS[0].spot, 0.5, Vector2.UP, 3)
 	await wait(0.1)
 	await main._power_down()
 	var cells: int = main.lawn.cut_cells
 	var coins := Game.coins
 	Game.orchard = false
+	Game.orchard_unlocked = false
+	Game.levels[&"bramble"] = 0
 	Game.found.clear()
 	Game.load_game()
 	main._build_lawn()
-	expect("resume restores Orchard, finds and picked fruit", Game.orchard and main.lawn.cut_cells == cells and &"pail" in Game.found and apple not in main.garden.orchard._fallen)
+	expect("resume restores Orchard, Tier 2, finds and picked fruit", Game.orchard and Game.orchard_unlocked and Game.levels[&"bramble"] == 1 and main.lawn.cut_cells == cells and &"pail" in Game.found and apple not in main.garden.orchard._fallen)
 	main.hud._travel.pressed.emit()
 	await wait(0.8)
 	expect("dock returns to the original lawn", not Game.orchard and main.lawn.cut_data == mask and &"gnome" in Game.found)
 	await main._travel()
 	expect("revisit keeps progress without repaying fruit or finds", main.lawn.cut_cells == cells and is_equal_approx(Game.coins, coins))
-	main.lawn.cut(Vector2.ZERO, 20, Vector2.UP)
+	main.lawn.cut(Vector2.ZERO, 28, Vector2.UP, 3)
 	await wait(0.2)
-	expect("Orchard completion earns the golden apple and unlocks Pond", main._won and Game.is_unlocked("pond") and not main.garden.gate.visible and main.hud._banner_title.text == "Harvest complete" and Game.coins >= coins + 1500)
+	expect("Orchard completion earns the golden apple and unlocks Pond", main._won and Game.is_lawn_unlocked("pond") and not main.garden.gate.visible and main.hud._banner_title.text == "Harvest complete" and Game.coins >= coins + 1500)
 	coins = Game.coins
 	Game.load_game()
 	main._build_lawn()
 	await wait(0.1)
 	expect("completed Orchard pays only once", main._won and is_equal_approx(Game.coins, coins))
-	main.mower.place(Vector2(0, 9), PI)
+	main.mower.place(Vector2(0, Lawn.ORCHARD_HALF - 3.0), PI)
 	key(KEY_S, true)
 	await wait(2.6)
 	key(KEY_S, false)
@@ -258,8 +287,8 @@ func _pond() -> void:
 	two_lawn.close()
 	Game.load_game()
 	main._build_lawn()
-	expect("2-lawn save loads cleanly into Orchard with Pond unlocked on 97%", Game.orchard and main._won and Game.is_unlocked("pond") and is_equal_approx(Game.coins, 4321))
-	main.mower.place(Vector2(0, -11.4), 0)
+	expect("2-lawn save loads cleanly into Orchard with Pond unlocked on 97%", Game.orchard and main._won and Game.is_lawn_unlocked("pond") and is_equal_approx(Game.coins, 4321))
+	main.mower.place(Vector2(0, -(Lawn.ORCHARD_HALF - 0.6)), 0)
 	key(KEY_W, true)
 	await wait(0.45)
 	var wallet := Game.coins
@@ -268,15 +297,19 @@ func _pond() -> void:
 	expect("driving north from completed Orchard enters a fresh Pond", Game.is_pond() and main.lawn.progress() == 0 and main.lawn.half == Pond.HALF)
 	if not Game.is_pond(): return
 	expect("Pond water is excluded from mowable cells", not main.lawn.is_uncut(Vector2(0, -1.0)))
-	# Deep water blocks the mower without teleporting, and bridge rails keep it on top of the deck.
-	main.mower.place(Vector2(2.8, 3.6), 0)
-	var pushed: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.8, 2.2), 1.0 / 60)
-	expect("deep water blocks the mower without teleporting", not Pond.is_blocked_water(pushed) and pushed.distance_to(Vector2(2.8, 3.6)) < 0.5)
+	# Deep water blocks the mower smoothly without teleporting, and bridge rails keep it on top of the deck.
+	main.mower.place(Vector2(2.8, 3.4), 0)
+	var pushed: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.8, 3.0), 1.0 / 60)
+	expect("deep water blocks the mower without teleporting", not Pond.is_blocked_water(pushed) and pushed.distance_to(Vector2(2.8, 3.4)) < 0.5)
 	expect("bridges and stepping stones cross water dry", not Pond.is_blocked_water(Vector2(0.0, -1.0)) and not Pond.is_blocked_water(Vector2(-10.5, -1.2)))
+	# Stepping stones can be entered smoothly from the side on dry land with zero invisible wall or snap.
+	main.mower.place(Vector2(-9.6, 0.6), PI / 2)
+	var step_side: Vector2 = main.garden.pond.collide(main.mower, Vector2(-10.0, 0.6), 1.0 / 60)
+	expect("stepping stones allow smooth side entry from dry land", step_side.is_equal_approx(Vector2(-10.0, 0.6)))
 	main.mower.place(Vector2(0.0, -1.0), 0)
 	expect("mower rides on top of the bridge deck", main.mower.position.y > 0.12)
-	var rail_clamped: Vector2 = main.garden.pond.collide(main.mower, Vector2(2.5, -1.0), 1.0 / 60)
-	expect("bridge rails keep mower on bridge instead of falling into water", Pond.on_crossing(rail_clamped) and absf(rail_clamped.x) <= 1.25 - Pond.CROSSING_MARGIN + 0.001 and is_equal_approx(rail_clamped.y, -1.0))
+	var rail_clamped: Vector2 = main.garden.pond.collide(main.mower, Vector2(1.05, -1.0), 1.0 / 60)
+	expect("bridge rails keep mower on bridge instead of falling into water", Pond.on_crossing(rail_clamped) and absf(rail_clamped.x) <= 1.25 - Pond.BRIDGE_RAIL_INSET - Pond.BRIDGE_RAIL_RADIUS + 0.02 and is_equal_approx(rail_clamped.y, -1.0))
 	# Driving north all the way across the central bridge exits cleanly onto the north bank.
 	main.mower.place(Vector2(0.0, 3.8), 0)
 	main.mower.want = Vector2.UP

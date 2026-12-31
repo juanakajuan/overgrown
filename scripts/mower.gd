@@ -145,12 +145,14 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
+	var power := maxi(1, Game.cut_power() - 1) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
-		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward())
+		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
 		gold_area = got.z
 	var resist := 0.0
 	if got.x > 0:
-		resist = (1.0 - Game.drag(got.y)) / 0.65
+		var extra_passes := maxi(0, lawn.required_passes_at(at) - power)
+		resist = (1.0 - Game.drag(got.y, extra_passes)) / 0.65
 		mowed.emit(got.x, got.y)
 	strain = lerpf(strain, resist, 1.0 - exp(-dt * 7.0))
 	var expect := maxf(speed * dt * Game.cut_radius() * cut_scale * 2.0, 0.0001)
@@ -165,7 +167,7 @@ func eco_active() -> bool:
 
 func battery_drain() -> float:
 	if velocity.length() <= 0.15: return 0.15
-	return 0.5 if eco_active() else 1.0
+	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale()
 
 
 func fresh() -> float: return _fresh
@@ -185,7 +187,7 @@ func configure_buddy() -> void:
 func _edge_target(at: Vector2) -> Vector2:
 	var best := Vector2.INF
 	var distance := INF
-	var steps := int((lawn.half - 0.5) * 2.0)
+	var steps := int(lawn.half * 2) - 1
 	for side in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
 		for step in range(-steps, steps + 1):
 			var p: Vector2 = side * (lawn.half - 0.55) + side.orthogonal() * step * 0.5
@@ -215,7 +217,7 @@ func steer_self(dt: float) -> void:
 		_retarget = 5.0
 		_target = Vector2.INF
 		# prefer something nearby and ahead, widen the search when the area is done
-		for ring in [0.8, 1.6, 3.0, 6.0, 12.0, 20.0]:
+		for ring in [0.8, 1.6, 3.0, 6.0, 12.0, 20.0, 32.0]:
 			var best := -INF
 			for i in 14:
 				var d := Vector2.from_angle(randf() * TAU)

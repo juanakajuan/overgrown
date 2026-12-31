@@ -7,8 +7,8 @@ const PERCHES := [
 	Vector3(12.25, 1.06, -6), Vector3(6, 1.06, -12.25),
 	Vector3(-8, 1.06, -12.25), Vector3(12.25, 1.06, 8),
 ]
-var _perches: Array[Vector3] = []
 var _lawn: Lawn
+var _perches: Array[Vector3] = []
 var _flowers: MultiMesh
 var _spots: Array[Transform3D] = []
 var _opening: Dictionary[int, float] = {}
@@ -30,16 +30,16 @@ func setup(lawn: Lawn) -> void:
 	var edge := lawn.half + 0.25
 	var s := lawn.half / Lawn.HALF
 	_perches.assign([
-		Vector3(0, 1.06, -edge), Vector3(-edge, 1.06, 4 * s),
-		Vector3(edge, 1.06, -6 * s), Vector3(6 * s, 1.06, -edge),
-		Vector3(-8 * s, 1.06, -edge), Vector3(edge, 1.06, 8 * s),
+		Vector3(0, 1.06, -edge), Vector3(-edge, 1.06, 4.0 * s),
+		Vector3(edge, 1.06, -6.0 * s), Vector3(6.0 * s, 1.06, -edge),
+		Vector3(-8.0 * s, 1.06, -edge), Vector3(edge, 1.06, 8.0 * s),
 	])
 	if Game.is_pond():
 		_haunts.assign([Vector2(-9, 8), Vector2(9, 8), Vector2(-9, -9), Vector2(9, -9),
 			Vector2(0, 7), Vector2(0, -10), Vector2(-12, 4), Vector2(12, -4)])
 	else:
-		_haunts.assign([Vector2(1.8, 8), Vector2(-4, 5), Vector2(5, -1), Vector2(-4, -7),
-			Vector2(4, 5), Vector2(-5, -1), Vector2(4, -7), Vector2(0, -4)] if Game.orchard else [
+		_haunts.assign([Vector2(1.8, 12), Vector2(-12.5, 10), Vector2(5, 0), Vector2(-5, -10),
+			Vector2(12.5, 10), Vector2(-12.5, 0), Vector2(12.5, -10), Vector2(0, -6)] if Game.orchard else [
 			Vector2(-2, 8), Vector2(6.4, -6.2), Vector2(-7, 2), Vector2(8.6, 4.4),
 			Vector2(-7.8, -7.4), Vector2(2, 0), Vector2(-4, -10), Vector2(9, -2)])
 	_plant()
@@ -59,8 +59,8 @@ func _plant() -> void:
 		trees = [Vector3(-6.4, -11.4, 0.65), Vector3(6.8, -11.0, 0.65), Vector3(-7.6, 9.6, 0.65), Vector3(7.4, 10.2, 0.65)]
 	else:
 		trees = Lawn.FRUIT_TREES if Game.orchard else Lawn.OBSTACLES.slice(0, 1) # jacaranda
-	var span := int(_lawn.half) - 2
 	# Interleave the beds so each new wave fills gaps across the garden.
+	var span := int(_lawn.half) - 2
 	for wave in 12:
 		for side in 4:
 			for bed in range(-span, span + 1, 2):

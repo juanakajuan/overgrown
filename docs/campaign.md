@@ -1,22 +1,26 @@
 # Campaign pacing
 
-At the front gate the median mower already had maximum blades, battery and motor. Solo players ran out of upgrades before the last Orchard trip in all three baseline runs. To leave useful purchases for the Orchard, raise the price growth factors for blades (1.75 → 2.05), battery (1.65 → 1.95), motor (1.8 → 2.1), mulch (1.85 → 2) and buddies (3 → 5). First prices, stats and rewards stay unchanged.
+Previously, the Orchard matched the 24×24 m size of the front lawn, so players arrived near-maxed, cleared the Orchard in 2 trips (~2 min), and ended with ~25,000 unspent coins. To give the second lawn a full progression arc:
+
+1. **Expanded Orchard (40×40 m)**: Raised `ORCHARD_HALF` from 12 m to 20 m (2.78× area, 12 fruit trees, 72 fallen apples, wider fence and restoration beds).
+2. **Multi-pass overgrowth**: Orchard cells with medium toughness (`>= 140`) require 2 passes and dense brambles (`>= 195`) require 3 passes, with stepped height and color feedback and extra drag until upgraded.
+3. **Tier 2 upgrades (unlocked on entering the Orchard)**: Added **Bramble Mulcher** (`bramble`, +1 overgrowth layer per pass, cap 2) and **Flow Capacitor** (`overdrive`, higher max flow and lower battery drain, cap 4), and raised Tier 2 caps on core upgrades (`blades` 8→11, `battery` 8→11, `motor` 7→10, `sharp` 4→6, `mulch` 8→10, `buddy_motor` 2→4, `buddy_blades` 2→4). Front lawn prices, stats, and Tier 1 caps stay unchanged.
 
 ## Results
 
-Godot 4.8, three seeds per strategy per price set. Each cell gives the independent median before → after. Times are active mowing seconds.
+Godot 4.8, three seeds per strategy (`1, 2, 3`). Each cell gives the independent median **before → after** (before = tuned Tier 1 baseline on `d236b8a`; after = 40×40 m multi-pass Orchard + Tier 2 upgrades). Times are active mowing seconds.
 
 | Strategy | Front trips | Front seconds | Orchard trips | Orchard seconds | Total seconds | Levels bought in Orchard |
 |---|---|---|---|---|---|---|
-| Cheapest | 7 → 8 | 321 → 327 | 2 → 2 | 89 → 133 | 419 → 460 | 3 → 5 |
-| Crew | 9 → 9 | 352 → 387 | 2 → 2 | 119 → 133 | 471 → 520 | 6 → 5 |
-| Solo | 8 → 9 | 328 → 383 | 3 → 3 | 181 → 229 | 517 → 612 | 1 → 5 |
+| Cheapest | 8 → 8 | 327 → 323 | 2 → 8 | 133 → 818 | 460 → 1186 | 5 → 23 |
+| Crew | 9 → 9 | 387 → 382 | 2 → 9 | 133 → 790 | 520 → 1170 | 5 → 25 |
+| Solo | 9 → 9 | 383 → 400 | 3 → 9 | 229 → 980 | 612 → 1387 | 5 → 18 |
 
-All 18 campaigns reached 97% on both lawns. Across nine runs each, the median front-gate blade/battery/motor levels fell from 8/8/7 to 6/7/6. Orchard purchases rose from 32 to 45 total. Empty shops fell from four to three, with none in the tuned Orchard. No unfinished trip gained under one percentage point. Dry-spell turns rose from 12 to 17. Solo took the largest time penalty. The Orchard still takes just two trips with buddies, and the tuned median ending balance is 25,079 coins. The final trip has no further spending opportunity in this model.
+All 9 campaigns reached 97% on both lawns with zero stalls. Front lawn pacing stayed unchanged (median 8–9 trips, 323–400 s). Orchard duration rose from 2–3 trips (2–4 min) to **8–9 trips (13–16 min)**, extending total active mowing from ~8–10 min to **~19.5–23 min**. Orchard upgrade purchases jumped from 45 to **199 total** across the 9 runs (with only one empty Orchard shop, on Solo seed 1), and every strategy reached `bramble` Lv 2, `overdrive` Lv 4, and Tier 2 core levels (`blades` 9–10, `battery` 9–10, `motor` 8–9, `sharp` 6, `mulch` 7–8). Median ending balance fell from 25,079 to 21,619 coins despite the 2.78× larger Orchard, because Tier 2 upgrades absorbed over 130,000 coins per run during the Orchard.
 
 ## Reproduce
 
-Run from the project root after setup. For baseline prices use the same harness with only `scripts/game.gd` from `1f7db80`.
+Run from the project root after setup:
 
 ```sh
 for strategy in cheap crew solo; do

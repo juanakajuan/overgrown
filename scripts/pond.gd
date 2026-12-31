@@ -8,9 +8,10 @@ const SIZE := 38.0
 const DOCK := Vector2(-1.2, 13.6)
 const SOUTH_GATE := Vector2(0.0, 15.0)
 const SHALLOW_BAND := 1.35
-const WATER_MARGIN := 0.36
-const CROSSING_MARGIN := 0.38
-const REED_CONTACT := 0.58
+const WATER_MARGIN := 0.28
+const BRIDGE_RAIL_INSET := 0.06
+const BRIDGE_RAIL_RADIUS := 0.32
+const REED_CONTACT := 0.54
 const REED_CLEAR_SECONDS := 0.55
 
 const FINDS: Array[Dictionary] = [
@@ -84,15 +85,61 @@ static func water_sdf(p: Vector2) -> float:
 	return d + 0.22 * sin(p.x * 0.55) * cos(p.y * 0.55)
 
 
-static func _crossing_at(p: Vector2) -> Rect2:
+## Exact (x, z, radius) of each stepping stone so visuals, elevation, and collision match 1:1.
+static func _stone_discs() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var r := STEPPING_STONES
+	var cx := r.position.x + r.size.x * 0.5
+	for i in 6:
+		var t := (i + 0.5) / 6.0
+		var z := lerpf(r.position.y + 0.25, r.position.y + r.size.y - 0.25, t)
+		var x := cx + sin(i * 1.9) * 0.22
+		var rad := 0.58 + 0.08 * sin(i * 2.7)
+		out.append(Vector3(x, z, rad))
+	return out
+
+
+## Signed distance to the stepping stone union (< 0 inside stones).
+static func _sd_stones(p: Vector2) -> float:
+	var best := INF
+	for s in _stone_discs():
+		best = minf(best, p.distance_to(Vector2(s.x, s.y)) - s.z)
+	return best
+
+
+static func _sd_box(p: Vector2, center: Vector2, half_extents: Vector2) -> float:
+	var q := (p - center).abs() - half_extents
+	return q.maxf(0.0).length() + minf(maxf(q.x, q.y), 0.0)
+
+
+static func _on_bridge(p: Vector2) -> bool:
 	for b in BRIDGES:
-		if b.has_point(p): return b
-	if STEPPING_STONES.has_point(p): return STEPPING_STONES
-	return Rect2()
+		if b.has_point(p): return true
+	return false
 
 
 static func on_crossing(p: Vector2) -> bool:
-	return _crossing_at(p).size != Vector2.ZERO
+	return _on_bridge(p) or _sd_stones(p) <= 0.05
+
+
+## Unified walkable SDF: > 0 on dry land, bridges, and stepping stones; < 0 in water or bridge rails.
+static func walkable_sdf(p: Vector2) -> float:
+	var land := water_sdf(p) - WATER_MARGIN
+	# Stepping stones: seamless union with dry land, tightened slightly over water so wheels stay on stone.
+	var stones := -(_sd_stones(p) + 0.16)
+	var walkable := maxf(land, stones)
+	# Bridge decks: drivable between rails; rails are smooth capsules so corners never catch.
+	var rail_clear := INF
+	for b in BRIDGES:
+		var center := b.get_center()
+		var half_ext := b.size * 0.5
+		var deck := -_sd_box(p, center, Vector2(half_ext.x - (BRIDGE_RAIL_INSET + BRIDGE_RAIL_RADIUS), half_ext.y))
+		walkable = maxf(walkable, deck)
+		for side: float in [-1.0, 1.0]:
+			var rx := center.x + side * (half_ext.x - BRIDGE_RAIL_INSET)
+			var rail := _sd_capsule(p, Vector2(rx, b.position.y + 0.15), Vector2(rx, b.end.y - 0.15), BRIDGE_RAIL_RADIUS)
+			rail_clear = minf(rail_clear, rail)
+	return minf(walkable, rail_clear)
 
 
 static func _bridge_top(rect: Rect2, z: float) -> float:
@@ -105,9 +152,9 @@ static func _bridge_top(rect: Rect2, z: float) -> float:
 static func surface_height(p: Vector2) -> float:
 	for b in BRIDGES:
 		if b.has_point(p): return _bridge_top(b, p.y)
-	if STEPPING_STONES.has_point(p):
-		var t := clampf((p.y - STEPPING_STONES.position.y) / STEPPING_STONES.size.y, 0.0, 1.0)
-		return smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.88, t) * 0.08
+	var sd := _sd_stones(p)
+	if sd < 0.25:
+		return smoothstep(0.25, -0.05, sd) * 0.08
 	return 0.0
 
 
@@ -116,7 +163,7 @@ static func is_water(p: Vector2) -> bool:
 
 
 static func is_blocked_water(p: Vector2) -> bool:
-	return water_sdf(p) < WATER_MARGIN and not on_crossing(p)
+	return walkable_sdf(p) < 0.0
 
 
 static func is_shallow(p: Vector2) -> bool:
@@ -252,22 +299,18 @@ func _build_stepping_stones() -> void:
 	var stone_mat := StandardMaterial3D.new()
 	stone_mat.albedo_color = Color("7c8276")
 	stone_mat.roughness = 0.88
-	var r := STEPPING_STONES
-	var cx := r.position.x + r.size.x * 0.5
-	var count := 6
-	for i in count:
-		var t := (i + 0.5) / count
-		var z := lerpf(r.position.y + 0.25, r.position.y + r.size.y - 0.25, t)
-		var x := cx + sin(i * 1.9) * 0.22
+	var discs := _stone_discs()
+	for i in discs.size():
+		var s := discs[i]
 		var slab := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
-		cyl.radial_segments = 10
-		cyl.top_radius = 0.58 + 0.08 * sin(i * 2.7)
-		cyl.bottom_radius = cyl.top_radius * 1.12
+		cyl.radial_segments = 12
+		cyl.top_radius = s.z
+		cyl.bottom_radius = s.z * 1.12
 		cyl.height = 0.10
 		slab.mesh = cyl
 		slab.material_override = stone_mat
-		slab.position = Vector3(x, 0.03, z)
+		slab.position = Vector3(s.x, 0.03, s.y)
 		slab.rotation.y = i * 0.8
 		add_child(slab)
 
@@ -356,38 +399,19 @@ func _build_reeds(lawn: Lawn) -> void:
 			_reed_work[p] = 0.0
 
 
-## Keeps the mower inside bridge rails, blocks water without teleporting, and resists tall reeds.
+## Smoothly slides along water banks, stepping stones, and bridge rails using one unified SDF.
 func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
-	var prev := mower.ground()
-	var crossing := _crossing_at(prev)
-	if crossing.size != Vector2.ZERO:
-		var clamped_x := clampf(at.x, crossing.position.x + CROSSING_MARGIN, crossing.end.x - CROSSING_MARGIN)
-		if at.y >= crossing.position.y and at.y <= crossing.end.y:
-			at.x = clamped_x
-		elif is_blocked_water(at):
-			at.x = clamped_x
-			at.y = clampf(at.y, crossing.position.y, crossing.end.y)
-	else:
-		var entering := _crossing_at(at)
-		if entering.size != Vector2.ZERO and prev.y >= entering.position.y and prev.y <= entering.end.y:
-			at.x = prev.x
-		if is_blocked_water(at):
-			var eps := 0.15
-			var gx := water_sdf(prev + Vector2(eps, 0)) - water_sdf(prev - Vector2(eps, 0))
-			var gz := water_sdf(prev + Vector2(0, eps)) - water_sdf(prev - Vector2(0, eps))
-			var grad := Vector2(gx, gz)
-			if grad.length_squared() > 0.0001:
-				var normal := grad.normalized()
-				var move := at - prev
-				var into := move.dot(normal)
-				if into < 0.0:
-					move -= normal * into
-				var candidate := prev + move
-				if is_blocked_water(candidate):
-					candidate += normal * clampf(WATER_MARGIN - water_sdf(candidate), 0.0, 0.12)
-				at = prev if is_blocked_water(candidate) else candidate
-			else:
-				at = prev
+	var eps := 0.08
+	for _iter in 3:
+		var d := walkable_sdf(at)
+		if d >= 0.0: break
+		var gx := walkable_sdf(at + Vector2(eps, 0.0)) - walkable_sdf(at - Vector2(eps, 0.0))
+		var gz := walkable_sdf(at + Vector2(0.0, eps)) - walkable_sdf(at - Vector2(0.0, eps))
+		var grad := Vector2(gx, gz)
+		if grad.length_squared() <= 0.000001:
+			at = mower.ground()
+			break
+		at += grad.normalized() * minf(-d + 0.002, 0.25)
 	for center: Vector2 in reeds.keys():
 		var away := at - center
 		if away.length_squared() >= REED_CONTACT * REED_CONTACT: continue

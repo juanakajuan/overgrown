@@ -1,6 +1,6 @@
 extends Node
 ## Plays the game unattended, takes screenshots and prints pacing.
-## godot --path . -- --demo --out=/abs/dir [--trips=1] [--shots=4] [--grant=500] [--fast=8] [--premow]
+## godot --path . --fixed-fps 30 -- --demo --out=/abs/dir [--trips=1] [--shots=4] [--grant=500] [--fast=8] [--premow]
 
 var main: Node3D
 var out := "/tmp"

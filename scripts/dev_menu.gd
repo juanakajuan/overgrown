@@ -61,7 +61,7 @@ func _ready() -> void:
 	for id in Game.UPGRADES:
 		var slider := HSlider.new()
 		upgrades[id] = slider
-		_slider(box, Game.UPGRADES[id].name, slider, Game.UPGRADES[id].cap)
+		_slider(box, Game.UPGRADES[id].name, slider, Game.max_cap(id))
 		slider.value_changed.connect(_on_upgrade_changed.bind(id))
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
@@ -119,6 +119,7 @@ func _capture_snapshot() -> void:
 	_snapshot = {
 		lawn_id = Game.lawn_id,
 		unlocked = Game.unlocked.duplicate(),
+		orchard_unlocked = Game.orchard_unlocked,
 		masks = saved_masks,
 		coins = Game.coins,
 		levels = Game.levels.duplicate(),
@@ -195,6 +196,8 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	if Game.levels[id] == level: return
 	_mark_dirty()
 	Game.levels[id] = level
+	if level > int(Game.UPGRADES[id].cap) or (int(Game.UPGRADES[id].get("tier", 1)) >= 2 and level > 0):
+		Game.unlock_orchard()
 	if id == &"buddy":
 		_sync_buddies()
 	elif id in Game.BUDDY_PARTS:
@@ -290,7 +293,11 @@ func _apply_configured() -> void:
 	Game.reset()
 	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
 	Game.unlock_lawn(Game.lawn_id)
-	for id in upgrades: Game.levels[id] = int(upgrades[id].value)
+	for id in upgrades:
+		var lvl := int(upgrades[id].value)
+		Game.levels[id] = lvl
+		if lvl > int(Game.UPGRADES[id].cap) or (int(Game.UPGRADES[id].get("tier", 1)) >= 2 and lvl > 0):
+			Game.unlock_orchard()
 	unlimited = battery.button_pressed
 	flying = fly.button_pressed
 	for buddy in main.buddies: buddy.free()
@@ -378,6 +385,7 @@ func _restore_run() -> void:
 	flying = false
 	Game.lawn_id = _snapshot.lawn_id
 	Game.unlocked.assign(_snapshot.unlocked)
+	Game.orchard_unlocked = _snapshot.orchard_unlocked
 	for id: String in Game.masks:
 		Game.masks[id] = (_snapshot.masks[id] as PackedByteArray).duplicate()
 	Game.coins = _snapshot.coins

@@ -93,8 +93,8 @@ func _ready() -> void:
 
 
 func _build_lawn(percent := 0) -> void:
-	if lawn: lawn.free()
-	if garden: garden.free()
+	# Freed after the new lawn is built, so shared models and textures stay cached.
+	var old: Array[Node] = [lawn, garden]
 	lawn = Lawn.new()
 	add_child(lawn)
 	lawn.setup(Game.current_mask(), percent)
@@ -104,8 +104,11 @@ func _build_lawn(percent := 0) -> void:
 	garden = Garden.new()
 	add_child(garden)
 	garden.setup(lawn)
+	for node in old:
+		if node: node.free()
 	_milestone = int(lawn.progress() * 4)
 	_won = lawn.progress() >= Game.GOAL
+	if Game.orchard: Game.unlock_orchard()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	_guide_patches.clear()
@@ -131,9 +134,9 @@ func _open_reward() -> void:
 func _travel(target := "") -> void:
 	if target == "":
 		if Game.lawn_id == "front": target = "orchard"
-		elif Game.lawn_id == "orchard": target = "pond" if (_won and Game.is_unlocked("pond")) else "front"
+		elif Game.lawn_id == "orchard": target = "pond" if (_won and Game.is_lawn_unlocked("pond")) else "front"
 		else: target = "orchard"
-	var allowed := target != Game.lawn_id and (Game.is_unlocked(target) or (_won and ((Game.lawn_id == "front" and target == "orchard") or (Game.lawn_id == "orchard" and target == "pond"))))
+	var allowed := target != Game.lawn_id and (Game.is_lawn_unlocked(target) or (_won and ((Game.lawn_id == "front" and target == "orchard") or (Game.lawn_id == "orchard" and target == "pond"))))
 	if state not in [State.MOWING, State.DOCKED] or not allowed: return
 	var prev := Game.lawn_id
 	var through_gate := state == State.MOWING
@@ -200,7 +203,7 @@ func launch() -> void:
 	if Game.is_pond():
 		hud.announce("The Pond", "Golden lotus earned." if _won else "Cross the bridges, slice tall reeds, and restore the pond.", "")
 	elif Game.orchard:
-		hud.announce("The Orchard", "The Pond is open to the north." if _won else "Mow fallen apples for coins and a burst of flow.", "")
+		hud.announce("The Orchard", "The Pond is open to the north." if _won else "Thick weeds and brambles take multiple passes. Tier II upgrades unlocked!", "")
 	elif _won:
 		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "")
 
@@ -280,7 +283,7 @@ func _on_flower(at: Vector3, color: Color) -> void:
 	var bonus := 2.5 * Game.coin_multiplier()
 	Game.add_coins(bonus)
 	trip.coins += bonus
-	flow = minf(flow + 0.03, 1.0)
+	flow = minf(flow + 0.03, Game.max_flow())
 	Sfx.play("cut_4", -20, randf_range(1.2, 1.5))
 
 
@@ -293,7 +296,7 @@ func _harvest() -> void:
 			if state != State.MOWING: return
 			trip.coins += bonus
 			_pending += bonus
-			flow = minf(flow + 0.18 * apples, 1.0)
+			flow = minf(flow + 0.18 * apples, Game.max_flow())
 			_grace = 0.8
 			Sfx.play("cut_4", -5, 0.75 + flow * 0.5)
 	elif Game.is_pond() and garden.pond:
@@ -304,7 +307,7 @@ func _harvest() -> void:
 			if state != State.MOWING: return
 			trip.coins += bonus
 			_pending += bonus
-			flow = minf(flow + 0.14 * reeds, 1.0)
+			flow = minf(flow + 0.14 * reeds, Game.max_flow())
 			_grace = 0.8
 			Sfx.play("cut_4", -5, 0.72 + flow * 0.45)
 
@@ -409,13 +412,17 @@ func _process(dt: float) -> void:
 		elif not autopilot: mower.want = _read_input()
 		else: mower.steer_self(dt)
 		if mower.want != Vector2.ZERO: hud.hint_done()
-		var route_msg := garden.pond.hint(mower) if (Game.is_pond() and garden.pond) else lawn.routes.hint(mower)
-		hud.route_hint(route_msg, dt)
+		var hint_msg := garden.pond.hint(mower) if (Game.is_pond() and garden.pond) else lawn.routes.hint(mower)
+		if hint_msg == "" and Game.orchard and mower.fresh() > 0.05:
+			var req := lawn.required_passes_at(mower.ground())
+			if req > Game.cut_power():
+				hint_msg = "Dense brambles · %d passes (upgrade Bramble Mulcher)" % req if req >= 3 else "Thick weeds · %d passes" % req
+		hud.route_hint(hint_msg, dt)
 		if not (preview and preview.unlimited):
 			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
-		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, 1)
+		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
