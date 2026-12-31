@@ -21,7 +21,7 @@ var environment: Environment
 var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
 var _lamp: OmniLight3D
 var _blossom: ShaderMaterial
-var _outer_tree_meshes: Dictionary[Mesh, ArrayMesh] = {}
+var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
 
 
 func setup() -> void:
@@ -108,12 +108,6 @@ func _build_light() -> void:
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
 	e.tonemap_exposure = 1.32
-	e.glow_enabled = true
-	e.glow_intensity = 0.55
-	e.glow_strength = 1.0
-	e.glow_bloom = 0.04
-	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	e.glow_hdr_threshold = 1.1
 	e.fog_enabled = true
 	e.fog_mode = Environment.FOG_MODE_DEPTH
 	e.fog_light_color = Color(1.0, 0.74, 0.42)
@@ -184,8 +178,9 @@ func _build_fence() -> void:
 
 ## Keep 1 of every `stride` triangle pairs for distant trees blurred by fog and DOF.
 func _thin_mesh(src: Mesh, stride: int) -> ArrayMesh:
-	if _outer_tree_meshes.has(src):
-		return _outer_tree_meshes[src]
+	var key := "%d:%d" % [src.get_instance_id(), stride]
+	if _outer_tree_meshes.has(key):
+		return _outer_tree_meshes[key]
 	var dst := ArrayMesh.new()
 	for s in src.get_surface_count():
 		var arrays := src.surface_get_arrays(s)
@@ -204,7 +199,7 @@ func _thin_mesh(src: Mesh, stride: int) -> ArrayMesh:
 			arrays[Mesh.ARRAY_INDEX] = kept
 		dst.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		dst.surface_set_material(s, src.surface_get_material(s))
-	_outer_tree_meshes[src] = dst
+	_outer_tree_meshes[key] = dst
 	return dst
 
 
@@ -215,9 +210,11 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> void:
 		m.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		if not shadows:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var is_leaves := false
 		for i in m.mesh.get_surface_count():
 			var src := m.mesh.surface_get_material(i) as BaseMaterial3D
 			if src == null or not "leaves" in src.resource_name: continue
+			is_leaves = true
 			if _blossom == null:
 				_blossom = ShaderMaterial.new()
 				_blossom.shader = preload("res://shaders/blossom.gdshader")
@@ -227,8 +224,10 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> void:
 				n.noise = FastNoiseLite.new()
 				_blossom.set_shader_parameter(&"noise_tex", n)
 			if not shadows:
-				m.mesh = _thin_mesh(m.mesh, 3)
+				m.mesh = _thin_mesh(m.mesh, 5)
 			m.set_surface_override_material(i, _blossom)
+		if not shadows and not is_leaves:
+			m.mesh = _thin_mesh(m.mesh, 3)
 
 
 func _build_trees() -> void:

@@ -248,12 +248,11 @@ func _build_intro() -> void:
 	_intro.add_child(shade)
 	var title := _label("Overgrown", _display, 148, PAPER, 26)
 	_pin(title, _intro, Vector2(0, 0.5), Vector2(96, -190), Vector2(900, 180))
-	var sub := _label("Nobody has cut this grass in years.\nThen, one evening, something in it wakes up.", _body, 27, PAPER, 10)
-	sub.label_settings.line_spacing = 6
-	_pin(sub, _intro, Vector2(0, 0.5), Vector2(104, 0), Vector2(700, 90))
+	var sub := _label("Nobody has cut this grass in years.", _body, 27, PAPER, 10)
+	_pin(sub, _intro, Vector2(0, 0.5), Vector2(104, 0), Vector2(700, 48))
 	var go := _label("Press any key", _strong, 25, GOLD, 10)
 	go.name = "Go"
-	_pin(go, _intro, Vector2(0, 0.5), Vector2(104, 122), Vector2(500, 40))
+	_pin(go, _intro, Vector2(0, 0.5), Vector2(104, 72), Vector2(500, 40))
 
 
 func _build_banner() -> void:

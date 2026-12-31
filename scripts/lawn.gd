@@ -13,7 +13,7 @@ const MOWABLE := HALF - 0.3  ## grass inside this counts and pays; the rest is t
 const FIRST := int((SIZE / 2 - MOWABLE) / CELL)   ## first mowable row and column
 const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
-const BLADES_PER_ROW := 62        ## per chunk edge; coverage is a jittered square grid
+const BLADES_PER_ROW := 54        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
 
 ## x, z, radius: things that stand on the lawn. No grass under them, nothing drives through.
@@ -245,15 +245,15 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var near := _blade_material(field_tex, noise_tex, {&"width_scale": 1.32})
-	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 3.8})
+	var near := _blade_material(field_tex, noise_tex, {&"width_scale": 1.42})
+	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 4.5})
 	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.2})
 	var mesh := _blade_mesh(3)
 	var near_sets: Array[MultiMesh] = []
 	var far_sets: Array[MultiMesh] = []
 	for i in 4:
 		near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
-		far_sets.append(_blade_multimesh(_blade_mesh(2), 24, rng))
+		far_sets.append(_blade_multimesh(_blade_mesh(2), 18, rng))
 	var seed_set := _blade_multimesh(_blade_mesh(4), 16, rng)
 	var n := int(ceil(30.0 / CHUNK))
 	for gz in range(-n, n):

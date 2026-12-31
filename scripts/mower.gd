@@ -41,6 +41,7 @@ var _retarget := 0.0
 
 func _ready() -> void:
 	_model = (load(MODEL) as PackedScene).instantiate()
+	_model.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_model)
 	for n in ["EyeL", "EyeR", "WheelL", "WheelR", "CasterL", "CasterR", "Blade", "Antenna", "Glass", "Led0", "Led1", "Led2", "Led3", "Led4"]:
 		_parts[n] = _model.find_child(n, true, false)
@@ -93,6 +94,7 @@ func place(at: Vector2, heading: float) -> void:
 	rotation.y = heading
 	velocity = Vector2.ZERO
 	_last_vel = Vector2.ZERO
+	reset_physics_interpolation()
 
 
 func forward() -> Vector2: return Vector2(-sin(_heading), -cos(_heading))
@@ -169,14 +171,13 @@ func _process(dt: float) -> void:
 	_reach = lerpf(_reach, Game.cut_radius() * (cut_scale if not is_buddy else 1.0) / BLADE_MODEL_RADIUS if active else 0.95, 1.0 - exp(-dt * 6.0))
 	_parts.Blade.scale = Vector3(_reach, 1, _reach)
 
-	# body language: lean into acceleration, tremble when the grass fights back
+	# body language: lean into acceleration
 	var accel := (velocity - _last_vel) / maxf(dt, 0.001)
 	_last_vel = velocity
 	var side := Vector2(cos(_heading), -sin(_heading))
 	var t := Time.get_ticks_msec() / 1000.0
-	var tremble := (strain * 0.018 + minf(speed, 2.0) * 0.0035) * float(active)
-	_model.rotation.x = lerpf(_model.rotation.x, clampf(accel.dot(forward()) * 0.012, -0.08, 0.08), dt * 8) + sin(t * 47) * tremble * 0.5
-	_model.rotation.z = lerpf(_model.rotation.z, clampf(accel.dot(side) * 0.010, -0.09, 0.09), dt * 8) + sin(t * 39 + 1) * tremble * 0.5
+	_model.rotation.x = lerpf(_model.rotation.x, clampf(accel.dot(forward()) * 0.012, -0.08, 0.08), dt * 8)
+	_model.rotation.z = lerpf(_model.rotation.z, clampf(accel.dot(side) * 0.010, -0.09, 0.09), dt * 8)
 	_joy = maxf(0, _joy - dt * 1.4)
 	_model.position.y = absf(sin(_joy * PI * 2.5)) * _joy * 0.12
 

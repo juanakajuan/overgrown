@@ -26,7 +26,6 @@ var _zoom := 1.0
 var _cam_pos := Vector3.ZERO
 var _cam_look := Vector3.ZERO
 var _cam_blend := 1.0         ## 0 right after a cut to a new shot, 1 when settled
-var _shake := 0.0
 var _pollen: GPUParticles3D
 var _attributes := CameraAttributesPractical.new()
 var _milestone := 0
@@ -58,14 +57,14 @@ func _ready() -> void:
 	camera.fov = 42
 	camera.near = 0.05
 	camera.attributes = _attributes
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(camera)
 	camera.make_current()
 	_pollen = Effects.pollen()
+	_pollen.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_pollen)
 	hud = Hud.new()
 	add_child(hud)
-	get_viewport().size_changed.connect(_fit_resolution)
-	_fit_resolution()
 	hud.launch_pressed.connect(launch)
 	hud.buy_pressed.connect(_buy)
 	hud.reset_pressed.connect(_reset)
@@ -75,13 +74,6 @@ func _ready() -> void:
 	hud.show_intro(not saved.is_empty())
 	if "--check" in args: add_child((load("res://tools/check.gd") as GDScript).new())
 	if "--demo" in args: add_child((load("res://tools/demo.gd") as GDScript).new())
-
-
-## Grass is all sub-pixel edges, so 3D renders at up to 1440 lines and is upscaled past that.
-func _fit_resolution() -> void:
-	var v := get_viewport()
-	v.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-	v.scaling_3d_scale = minf(1.0, 1440.0 / maxf(get_window().size.y, 1.0))
 
 
 func _make_mower(slot: int, buddy: bool) -> Mower:
@@ -275,8 +267,8 @@ func _process(dt: float) -> void:
 # ---------------------------------------------------------------- camera
 
 ## [position, look-at, fov, depth-of-field focus distance or 0]
-func _shot() -> Array:
-	var m := mower.position
+func _shot(interpolated := true) -> Array:
+	var m := mower.get_global_transform_interpolated().origin if interpolated and state == State.MOWING else mower.position
 	match state:
 		State.INTRO:
 			var drift := sin(_time * 0.22) * 0.12
@@ -291,7 +283,7 @@ func _shot() -> Array:
 
 
 func _snap_camera() -> void:
-	var s := _shot()
+	var s := _shot(false)
 	_cam_pos = s[0]
 	_cam_look = s[1]
 	camera.fov = s[2]
@@ -305,11 +297,9 @@ func _move_camera(dt: float) -> void:
 	_cam_pos = _cam_pos.lerp(s[0], k)
 	_cam_look = _cam_look.lerp(s[1], k)
 	camera.fov = lerpf(camera.fov, s[2], k)
-	_shake = lerpf(_shake, mower.strain * 0.006 + mower.fresh() * 0.0012, dt * 6)
-	var jolt := Vector3(sin(_time * 61), cos(_time * 53), 0) * _shake
-	camera.look_at_from_position(_cam_pos + jolt, _cam_look + jolt * 0.5)
+	camera.look_at_from_position(_cam_pos, _cam_look)
 	var close: bool = s[3] > 0
-	var focus: float = _cam_pos.distance_to(mower.position)
+	var focus: float = _cam_pos.distance_to(mower.get_global_transform_interpolated().origin if state == State.MOWING else mower.position)
 	_attributes.dof_blur_far_enabled = close
 	_attributes.dof_blur_near_enabled = close
 	_attributes.dof_blur_far_distance = focus + 0.7
