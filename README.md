@@ -35,6 +35,27 @@ Pick a lawn, restoration percentage and upgrade levels, then choose **Apply & re
 - Free camera parks your mower. WASD flies, Q/E lowers/raises, right drag looks around. Buddies keep working.
 - F3 reopens the menu. F3 or Esc dismisses pending edits. **Exit preview** or close the preview window, then press Esc in the original game to resume. Preview progress, purchases, resets and settings never write to disk.
 
+### Start a configured preview
+
+```sh
+godot --audio-driver Dummy --path . -- --preview \
+  --lawn=orchard --progress=100 --max-upgrades --buddies=2 --free-camera
+```
+
+With any preview option, the game applies the setup immediately and prints the starting state. Press F3 to adjust it. Bare `--preview` opens the menu as usual.
+
+- `--lawn=front` or `--lawn=orchard`, `--progress=0` through `100` (whole percent), `--free-camera`, `--unlimited-battery`.
+- `--max-upgrades` sets every level to its cap. Explicit levels override it in any order. Use `--blades=4`, `--battery=3`, `--motor=2`, `--sharp=1`, `--mulch=1`, `--buddies=0`, `--buddy_motor=1` or `--buddy_blades=2`. Unspecified values default to the front lawn, zero progress and upgrades, and both toggles off.
+- `--screenshot=/absolute/path/shot.png` saves one frame after 4.5 seconds of play and exits. Use an existing directory. Active buddies may mow during that time. Invalid options exit with code 2 and capture failures exit with code 1.
+
+For a silent Linux capture without a desktop window, use Gamescope. Godot’s own `--headless` driver skips rendering.
+
+```sh
+gamescope --backend headless -W 1600 -H 900 -w 1600 -h 900 -- \
+  godot --display-driver x11 --audio-driver Dummy --fixed-fps 30 --path . -- \
+  --preview --lawn=front --progress=55 --blades=4 --screenshot=/tmp/front.png
+```
+
 ## Tools
 
 - `godot --headless --audio-driver Dummy --path . -- --check` checks the first trip, legacy saves and travel between lawns.

@@ -67,6 +67,52 @@ func _ready() -> void:
 		if title == "Apply & restart": button.pressed.connect(_apply)
 		else: button.pressed.connect(main._quit)
 	_toggle(true)
+	_start_from_args.call_deferred()
+
+
+func _start_from_args() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--check-preview" in args: return
+	var configured := false
+	var screenshot := ""
+	if "--max-upgrades" in args:
+		for slider in upgrades.values(): slider.value = slider.max_value
+	for arg in args:
+		if arg in ["--preview", "--fresh"]: continue
+		configured = true
+		var option := arg.get_slice("=", 0)
+		var value := arg.trim_prefix(option + "=")
+		match option:
+			"--lawn" when value in ["front", "orchard"]:
+				lawn_choice.selected = int(value == "orchard")
+			"--progress" when value.is_valid_int() and int(value) >= 0 and int(value) <= 100:
+				progress.value = int(value)
+			"--max-upgrades" when arg == option:
+				pass
+			"--free-camera" when arg == option:
+				fly.button_pressed = true
+			"--unlimited-battery" when arg == option:
+				battery.button_pressed = true
+			"--screenshot" when value.is_absolute_path() and value.ends_with(".png") and DisplayServer.get_name() != "headless":
+				screenshot = value
+			_:
+				var id := StringName(option.trim_prefix("--"))
+				if option == "--buddies": id = &"buddy"
+				if not option.begins_with("--") or not upgrades.has(id) or not value.is_valid_int() or int(value) < 0 or int(value) > upgrades[id].max_value:
+					printerr("Invalid preview option: ", arg, ". See Developer preview in README.md.")
+					get_tree().quit(2)
+					return
+				upgrades[id].value = int(value)
+	if not configured: return
+	_apply()
+	print("PREVIEW lawn=", "orchard" if Game.orchard else "front", " progress=", roundi(main.lawn.progress() * 100),
+		" free_camera=", flying, " unlimited_battery=", unlimited, " levels=", Game.levels)
+	if screenshot.is_empty(): return
+	await get_tree().create_timer(4.5).timeout
+	await RenderingServer.frame_post_draw
+	var error := get_viewport().get_texture().get_image().save_png(screenshot)
+	if error != OK: printerr("Preview capture failed: ", error_string(error))
+	get_tree().quit(0 if error == OK else 1)
 
 
 func _slider(box: VBoxContainer, title: String, slider: HSlider, cap: int) -> void:
