@@ -1,6 +1,6 @@
 extends Node
 ## Plays the first trip with real input events and checks what a player would notice.
-## godot --headless --audio-driver Dummy --path . -- --check
+## Run it with tools/check.sh
 
 var main: Node3D
 var failed := 0

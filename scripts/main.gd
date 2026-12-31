@@ -8,6 +8,7 @@ const WAKE_SPOT := Vector2(-1.05, 7.7)
 const GUIDE_THRESHOLD := 0.90
 const GUIDE_BEACONS := 6
 
+var preview: CanvasLayer
 var state := State.INTRO
 var lawn: Lawn
 var garden: Garden
@@ -40,7 +41,7 @@ var _guide_announced := false
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	if "--demo" in args or "--fresh" in args: Game.persist = false
+	if "--demo" in args or "--fresh" in args or "--campaign" in args or "--preview" in args: Game.persist = false
 	if "--check" in args:
 		Game.save_path = "user://check.json"
 		DirAccess.remove_absolute(Game.save_path)
@@ -80,16 +81,26 @@ func _ready() -> void:
 	Game.treasure_found.connect(func(id: StringName, _r: int) -> void: if id == &"boombox": Sfx.start_music())
 	_snap_camera()
 	hud.show_intro(not saved.is_empty())
+	if "--preview" in args:
+		Settings.persist = false
+		preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
+		preview.standalone = true
+		add_child(preview)
+	if "--check-preview" in args: add_child((load("res://tools/check_preview.gd") as GDScript).new())
 	if "--check" in args: add_child((load("res://tools/check.gd") as GDScript).new())
 	if "--demo" in args: add_child((load("res://tools/demo.gd") as GDScript).new())
+	if "--campaign" in args: add_child((load("res://tools/campaign.gd") as GDScript).new())
 
 
-func _build_lawn() -> void:
+func _build_lawn(percent := 0) -> void:
 	# Freed after the new lawn is built, so shared models and textures stay cached.
 	var old: Array[Node] = [lawn, garden]
 	lawn = Lawn.new()
 	add_child(lawn)
-	lawn.setup(Game.current_mask())
+	lawn.setup(Game.current_mask(), percent)
+	if percent > 0:
+		for item in Garden.treasures():
+			if not lawn.is_uncut(item.spot): Game.found.append(item.id)
 	garden = Garden.new()
 	add_child(garden)
 	garden.setup(lawn)
@@ -323,6 +334,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.toggle_settings()
 				get_viewport().set_input_as_handled()
 				return
+			KEY_F3:
+				if OS.is_debug_build() and not preview and not hud.is_settings_open() and state not in [State.DYING, State.TRAVEL]:
+					preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
+					add_child(preview)
+					get_viewport().set_input_as_handled()
+				return
 			KEY_F11:
 				var cur := int(Settings.get_value(&"window_mode"))
 				Settings.set_value(&"window_mode", 1 if cur == 0 else 0)
@@ -355,11 +372,13 @@ func _process(dt: float) -> void:
 	if state != State.MOWING and not _won and lawn.progress() >= Game.GOAL:
 		_complete()
 	if state == State.MOWING:
-		if not autopilot: mower.want = _read_input()
+		if preview and preview.flying: mower.want = Vector2.ZERO
+		elif not autopilot: mower.want = _read_input()
 		else: mower.steer_self(dt)
 		if mower.want != Vector2.ZERO: hud.hint_done()
 		hud.route_hint(lawn.routes.hint(mower), dt)
-		_battery -= dt * mower.battery_drain() / Game.battery_seconds()
+		if not (preview and preview.unlimited):
+			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
 		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, 1)
@@ -376,14 +395,15 @@ func _process(dt: float) -> void:
 		var exit_direction := 1.0 if Game.orchard else -1.0
 		if _battery <= 0:
 			_power_down()
-		elif (Game.orchard or _won) and Lawn.at_gate(at.x) and at.y * exit_direction > 11.5 and mower.want.y * exit_direction > 0.5:
+		elif not autopilot and (Game.orchard or _won) and Lawn.at_gate(at.x) and at.y * exit_direction > 11.5 and mower.want.y * exit_direction > 0.5:
 			_travel()
 	else:
 		mower.want = Vector2.ZERO
 		flow = 0.0
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
-	_move_camera(dt)
+	if preview and preview.flying and state == State.MOWING: preview.move_camera(dt)
+	else: _move_camera(dt)
 	if Game.orchard: garden.orchard.clear_view(camera.position, mower.position)
 	_update_guide(dt)
 

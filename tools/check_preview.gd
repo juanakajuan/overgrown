@@ -1,0 +1,126 @@
+extends Node
+
+var out := ""
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--out="): out = arg.trim_prefix("--out=")
+	if get_parent().preview: _run_standalone()
+	else: _run_inplace()
+
+
+func _snap(title: String) -> void:
+	if out.is_empty() or DisplayServer.get_name() == "headless": return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out.path_join(title + ".png"))
+
+
+func _digest(path: String) -> String:
+	return FileAccess.get_sha256(path) if FileAccess.file_exists(path) else "missing"
+
+
+func _press_key(code: Key, pressed: bool) -> void:
+	var key := InputEventKey.new()
+	key.physical_keycode = code
+	key.pressed = pressed
+	Input.parse_input_event(key)
+
+
+func _run_standalone() -> void:
+	var save := _digest(Game.save_path)
+	var settings := _digest(Settings.config_path)
+	var main := get_parent()
+	var menu: CanvasLayer = main.preview
+	await get_tree().create_timer(2.5).timeout
+	assert(not Game.persist and not Settings.persist and get_tree().paused)
+	menu.progress.value = 55
+	menu.upgrades[&"blades"].value = 4
+	menu.battery.button_pressed = true
+	menu.fly.button_pressed = true
+	assert(Game.levels[&"blades"] == 4 and absf(main.lawn.progress() - 0.55) < 0.0001 and not main._won)
+	menu._apply()
+	var origin: Vector3 = main.camera.position
+	_press_key(KEY_E, true)
+	await get_tree().create_timer(1.0).timeout
+	_press_key(KEY_E, false)
+	assert(main._battery == 1 and main.camera.position.y > origin.y and main.mower.ground() == main.lawn.dock)
+	await get_tree().create_timer(2.0).timeout
+	await _snap("front")
+	_press_key(KEY_F3, true)
+	await get_tree().process_frame
+	assert(get_tree().paused and menu.panel.is_visible_in_tree())
+	menu.lawn_choice.selected = 1
+	menu.progress.value = 100
+	for slider in menu.upgrades.values(): slider.value = slider.max_value
+	menu.fly.button_pressed = false
+	await get_tree().create_timer(0.25).timeout
+	await _snap("menu")
+	menu._apply()
+	assert(Game.orchard and main._won and main.lawn.progress() == 1 and main.buddies.size() == 2)
+	assert(main.buddies[0].speed_scale == Game.buddy_scale(&"buddy_motor"))
+	await get_tree().create_timer(4.5).timeout
+	await _snap("orchard")
+	await main._power_down()
+	assert(main.state == main.State.DOCKED)
+	menu._toggle(true)
+	menu.progress.value = 0
+	menu.upgrades[&"buddy"].value = 0
+	menu.battery.button_pressed = false
+	menu._apply()
+	assert(main.state == main.State.DOCKED and main.lawn.progress() == 0 and not main._won and main.buddies.is_empty())
+	main.launch()
+	await get_tree().create_timer(0.5).timeout
+	assert(main._battery < 1)
+	Settings.save_settings()
+	Game.reset()
+	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
+	print("PASS standalone preview: save isolation, live rebuild, flight, battery, buddies, docking and reset")
+	main._quit()
+
+
+func _run_inplace() -> void:
+	var save := _digest(Game.save_path)
+	var settings := _digest(Settings.config_path)
+	var main := get_parent()
+	await get_tree().create_timer(0.8).timeout
+	main.launch()
+	_press_key(KEY_W, true)
+	await get_tree().create_timer(1.5).timeout
+	_press_key(KEY_W, false)
+	await get_tree().process_frame
+	_press_key(KEY_F3, true)
+	_press_key(KEY_F3, false)
+	await get_tree().process_frame
+	var menu: CanvasLayer = main.preview
+	var pos_before: Vector2 = main.mower.ground()
+	var coins_before := Game.coins
+	var cells_before: int = main.lawn.cut_cells
+	var bat_before: float = main._battery
+	assert(main.state == main.State.MOWING and cells_before > 0 and bat_before < 1.0)
+	assert(menu != null and not menu.standalone and not menu.dirty and get_tree().paused and Game.persist and Settings.persist)
+	menu.upgrades[&"blades"].value = 4
+	assert(Game.levels[&"blades"] == 4 and menu.dirty and not Game.persist and not Settings.persist)
+	assert(main.mower.ground().is_equal_approx(pos_before))
+	menu.upgrades[&"buddy"].value = 2
+	assert(main.buddies.size() == 2)
+	menu.battery.button_pressed = true
+	assert(main._battery == 1.0)
+	menu._apply()
+	assert(not get_tree().paused and main.state == main.State.MOWING and main.mower.ground().is_equal_approx(pos_before))
+	await get_tree().create_timer(0.4).timeout
+	assert(main._battery == 1.0 and menu.badge.visible)
+	Settings.save_settings()
+	_press_key(KEY_F3, true)
+	_press_key(KEY_F3, false)
+	await get_tree().process_frame
+	assert(get_tree().paused and menu.panel.is_visible_in_tree())
+	menu._restore_run()
+	assert(not get_tree().paused and not menu.dirty and Game.persist and Settings.persist)
+	assert(Game.levels[&"blades"] == 0 and main.buddies.is_empty() and not menu.badge.visible)
+	assert(main.mower.ground().is_equal_approx(pos_before) and is_equal_approx(Game.coins, coins_before))
+	assert(main.lawn.cut_cells == cells_before and is_equal_approx(main._battery, bat_before))
+	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
+	print("PASS in-place F3: live edits, no restart, save isolation and restore run")
+	main._quit()

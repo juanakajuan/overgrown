@@ -7,5 +7,9 @@ assets/textures/
 assets/models/*
 !assets/models/mower/
 !assets/models/fence/
+# .gdignore keeps Godot from importing the 3.9M-triangle source of tree.glb
+!assets/models/jacaranda_tree/
+assets/models/jacaranda_tree/*
+!assets/models/jacaranda_tree/.gdignore
 assets/models/mower/*.png*
 assets/models/fence/*.png*
