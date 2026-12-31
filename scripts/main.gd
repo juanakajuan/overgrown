@@ -185,6 +185,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 	var value := area * COINS_PER_M2 * (1.0 + 1.6 * toughness) * Game.coin_multiplier()
 	if by == mower:
+		value += by.gold_area * COINS_PER_M2 * (2 if Game.levels[&"mulch"] else 1)
 		value *= 1.0 + flow
 		trip.coins += value
 		_pending += value
@@ -276,6 +277,7 @@ func _process(dt: float) -> void:
 		if not autopilot: mower.want = _read_input()
 		else: mower.steer_self(dt)
 		if mower.want != Vector2.ZERO: hud.hint_done()
+		hud.route_hint(lawn.routes.hint(mower), dt)
 		if mower.velocity.length() > 0.15: _battery -= dt / Game.battery_seconds()
 		else: _battery -= dt * 0.15 / Game.battery_seconds()
 		mower.charge = _battery

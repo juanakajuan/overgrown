@@ -11,8 +11,8 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 1.75, cap = 8, desc = "Cut a broader strip"},
 	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.65, cap = 8, desc = "Stay out longer"},
 	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 1.8, cap = 7, desc = "Drive faster"},
-	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, desc = "Thick grass slows you less"},
-	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 1.85, cap = 8, desc = "Every clipping pays more"},
+	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, desc = "Cut brush and thick grass faster"},
+	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 1.85, cap = 8, desc = "More coins, double gold bonus"},
 	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 3.0, cap = 2, desc = "Mows by itself, forever"},
 }
 

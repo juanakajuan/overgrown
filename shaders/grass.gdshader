@@ -5,7 +5,7 @@ render_mode cull_disabled, world_vertex_coords;
 // two maps: field (what grows here) and cut (what the mower did to it).
 
 uniform sampler2D field_tex : repeat_disable, filter_linear; // R height, G toughness, B tint, A density
-uniform sampler2D cut_tex : repeat_disable, filter_linear;   // R cut, GB mowing direction, A freshness
+uniform sampler2D cut_tex : repeat_disable, filter_linear;   // R cut, GB mowing direction, A route flags
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform float map_size = 30.0;
 uniform float max_height = 0.6;
@@ -23,6 +23,7 @@ uniform vec3 thick_col : source_color = vec3(0.17, 0.38, 0.22);
 uniform vec3 lawn_col : source_color = vec3(0.45, 0.66, 0.20);
 
 varying vec3 v_normal;
+varying float golden;
 varying vec4 v_data;   // t, cut, tint, random
 varying vec3 v_extra;  // toughness, stripe, gust
 
@@ -34,8 +35,9 @@ void vertex() {
 	vec4 field = textureLod(field_tex, uv, 0.0);
 	vec4 cut = textureLod(cut_tex, uv, 0.0);
 	float t = UV.y;
+	golden = smoothstep(0.1, 0.48, cut.a);
 	float c = smoothstep(0.25, 0.75, cut.r);
-	float presence = seed_heads ? step(0.45, field.g) * step(0.7, field.a) * (1.0 - step(0.35, cut.r)) : field.a;
+	float presence = seed_heads ? max(golden, step(0.45, field.g)) * step(0.7, field.a) * (1.0 - step(0.35, cut.r)) : field.a;
 	float to_cam = distance(root, CAMERA_POSITION_WORLD);
 
 	float h = field.r * max_height * (0.62 + 0.62 * r.y * r.y);
@@ -94,6 +96,7 @@ void fragment() {
 	tall = mix(tall, dry_col, step(0.88, v_data.w) * smoothstep(0.15, 0.8, t) * 0.8);
 	tall *= 0.92 + 0.22 * v_extra.z;
 	if (seed_heads) tall = mix(mid_col * 0.8, dry_col, smoothstep(0.35, 0.8, t));
+	tall = mix(tall, mix(vec3(0.65, 0.19, 0.012), vec3(1.0, 0.72, 0.095), t), golden * smoothstep(0.12, 0.65, t));
 	vec3 lawn = lawn_col * mix(0.42, 1.08, t) * (1.0 + 0.36 * v_extra.y);
 	lawn = mix(lawn, lawn * vec3(1.22, 1.06, 0.72), v_data.z * 0.45);
 	vec3 col = mix(tall, lawn, c) * (0.84 + 0.32 * v_data.w);

@@ -19,6 +19,7 @@ var cut_scale := 1.0
 var speed_scale := 1.0
 var strain := 0.0             ## 0..1, how hard the grass is resisting
 
+var gold_area := 0.0
 var _heading := 0.0
 var _model: Node3D
 var _parts: Dictionary[String, Node3D] = {}
@@ -69,6 +70,8 @@ func _ready() -> void:
 	glass.clearcoat_enabled = true
 	(_parts.Glass as MeshInstance3D).material_override = glass
 	if is_buddy: _tint_body()
+	else:
+		_model.add_child(MowerKit.new())
 	_headlight = SpotLight3D.new()
 	_headlight.position = Vector3(0, 0.19, -0.30)
 	_headlight.rotation.x = deg_to_rad(-9)
@@ -122,15 +125,18 @@ func _physics_process(dt: float) -> void:
 		var away := at - Vector2(o.x, o.y)
 		var gap := o.z * 0.86 + BODY_RADIUS * 0.8
 		if away.length() < gap: at = Vector2(o.x, o.y) + away.normalized() * gap
+	at = lawn.routes.collide(self, at, dt)
 	var lim := Lawn.HALF - 0.42
 	at = at.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
 	position = Vector3(at.x, 0, at.y)
 	rotation.y = _heading
 
 	var speed := velocity.length()
-	var got := Vector2.ZERO
+	gold_area = 0.0
+	var got := Vector3.ZERO
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward())
+		gold_area = got.z
 	var resist := 0.0
 	if got.x > 0:
 		resist = (1.0 - Game.drag(got.y)) / 0.65
