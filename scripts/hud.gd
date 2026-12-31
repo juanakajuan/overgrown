@@ -246,8 +246,13 @@ func _build_intro() -> void:
 	shade.anchor_right = 0.72
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intro.add_child(shade)
-	var title := _label("Overgrown", _display, 148, PAPER, 26)
-	_pin(title, _intro, Vector2(0, 0.5), Vector2(96, -190), Vector2(900, 180))
+	var title := TextureRect.new()
+	title.texture = load("res://assets/logo/wordmark.png")
+	title.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	title.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pin(title, _intro, Vector2(0, 0.5), Vector2(64, -236), Vector2(940, 214))
 	var sub := _label("Nobody has cut this grass in years.", _body, 27, PAPER, 10)
 	_pin(sub, _intro, Vector2(0, 0.5), Vector2(104, 0), Vector2(700, 48))
 	var go := _label("Press any key", _strong, 25, GOLD, 10)
