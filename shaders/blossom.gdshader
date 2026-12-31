@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
+render_mode cull_disabled;
 // Jacaranda canopy: most leaf cards turned to lilac blossom, light passing through, slow sway.
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
@@ -26,6 +26,4 @@ void fragment() {
 	SPECULAR = 0.15;
 	ALPHA = t.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
-	ALPHA_ANTIALIASING_EDGE = 0.3;
-	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(leaf_tex, 0));
 }

@@ -33,6 +33,7 @@ var _battery_icon: TextureRect
 var _progress_bar: Bar
 var _progress_label: Label
 var _found_label: Label
+var _fps_label: Label
 var _banner: PanelContainer
 var _banner_title: Label
 var _banner_line: Label
@@ -52,21 +53,24 @@ class Bar extends Control:
 	var color := Color.WHITE
 	var track := Color(0.10, 0.12, 0.07, 0.55)
 	var _shown := 0.0
+	var _track_box := StyleBoxFlat.new()
+	var _fill_box := StyleBoxFlat.new()
 
 	func _process(dt: float) -> void:
-		_shown = lerpf(_shown, value, 1.0 - exp(-dt * 10.0))
-		queue_redraw()
+		var next := lerpf(_shown, value, 1.0 - exp(-dt * 10.0))
+		if absf(next - _shown) > 0.0005:
+			_shown = next
+			queue_redraw()
 
 	func _draw() -> void:
-		var box := StyleBoxFlat.new()
-		box.set_corner_radius_all(int(size.y / 2))
-		box.bg_color = track
-		draw_style_box(box, Rect2(Vector2.ZERO, size))
+		_track_box.set_corner_radius_all(int(size.y / 2))
+		_track_box.bg_color = track
+		draw_style_box(_track_box, Rect2(Vector2.ZERO, size))
 		var w := (size.x - 6) * clampf(_shown, 0, 1)
 		if w > size.y - 6:
-			box.set_corner_radius_all(int((size.y - 6) / 2))
-			box.bg_color = color
-			draw_style_box(box, Rect2(3, 3, w, size.y - 6))
+			_fill_box.set_corner_radius_all(int((size.y - 6) / 2))
+			_fill_box.bg_color = color
+			draw_style_box(_fill_box, Rect2(3, 3, w, size.y - 6))
 
 
 ## The coin: drawn, so it stays crisp at any size.
@@ -103,6 +107,9 @@ func _ready() -> void:
 	_build_intro()
 	_build_shop()
 	_build_banner()
+	_fps_label = _label("", _strong, 17, PAPER, 6)
+	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-148, 10), Vector2(124, 24))
 	_fade = ColorRect.new()
 	_fade.color = Color(0.05, 0.045, 0.03)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -493,4 +500,5 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_progress_bar.value = progress
 	_progress_label.text = "Front lawn  %d%%" % floori(progress * 100)
 	_found_label.text = "Lost things  %d / %d" % [Game.found.size(), Garden.TREASURES.size()]
+	_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	(_intro.get_node("Go") as Label).modulate.a = 0.65 + 0.35 * sin(_time * 2.6)

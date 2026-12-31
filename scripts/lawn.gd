@@ -13,7 +13,7 @@ const MOWABLE := HALF - 0.3  ## grass inside this counts and pays; the rest is t
 const FIRST := int((SIZE / 2 - MOWABLE) / CELL)   ## first mowable row and column
 const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
-const BLADES_PER_ROW := 92        ## per chunk edge; coverage is a jittered square grid
+const BLADES_PER_ROW := 62        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
 
 ## x, z, radius: things that stand on the lawn. No grass under them, nothing drives through.
@@ -45,6 +45,8 @@ var cut_cells := 0
 var _cut_image: Image
 var _cut_tex: ImageTexture
 var _dirty := false
+var _cut_upload_cd := 0.0
+var _pushers_dirty := false
 var _materials: Array[ShaderMaterial] = []
 var _pushers: Array[Vector4] = [Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01)]
 var _flowers: Dictionary[Vector2i, Array] = {}   ## 1 m bins of [position, multimesh, index, color]
@@ -158,16 +160,24 @@ func cut(center: Vector2, radius: float, direction: Vector2) -> Vector2:
 
 ## Bends grass away from a moving thing.
 func push(slot: int, at: Vector3, radius: float) -> void:
-	_pushers[slot] = Vector4(at.x, at.y, at.z, radius)
+	var next := Vector4(at.x, at.y, at.z, radius)
+	if _pushers[slot] != next:
+		_pushers[slot] = next
+		_pushers_dirty = true
 
 
-func _process(_dt: float) -> void:
-	if _dirty:
+func _process(dt: float) -> void:
+	if _cut_upload_cd > 0.0:
+		_cut_upload_cd -= dt
+	if _dirty and _cut_upload_cd <= 0.0:
 		_dirty = false
+		_cut_upload_cd = 0.033
 		_cut_image.set_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
 		_cut_tex.update(_cut_image)
-	for m in _materials:
-		m.set_shader_parameter(&"pushers", _pushers)
+	if _pushers_dirty:
+		_pushers_dirty = false
+		for m in _materials:
+			m.set_shader_parameter(&"pushers", _pushers)
 
 
 # ---------------------------------------------------------------- blades
@@ -235,19 +245,16 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var near := _blade_material(field_tex, noise_tex, {})
-	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 2.3})
-	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.15})
-	var mesh := _blade_mesh(5)
+	var near := _blade_material(field_tex, noise_tex, {&"width_scale": 1.32})
+	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 3.8})
+	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.2})
+	var mesh := _blade_mesh(3)
 	var near_sets: Array[MultiMesh] = []
 	var far_sets: Array[MultiMesh] = []
 	for i in 4:
 		near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
-		far_sets.append(_blade_multimesh(_blade_mesh(3), 46, rng))
-	# a third of the blades, wider, stand in for all of them in the shadow maps
-	var caster := _blade_material(field_tex, noise_tex, {&"width_scale": 2.0})
-	var caster_set := _blade_multimesh(_blade_mesh(3), 52, rng)
-	var seed_set := _blade_multimesh(_blade_mesh(10), 16, rng)
+		far_sets.append(_blade_multimesh(_blade_mesh(2), 24, rng))
+	var seed_set := _blade_multimesh(_blade_mesh(4), 16, rng)
 	var n := int(ceil(30.0 / CHUNK))
 	for gz in range(-n, n):
 		for gx in range(-n, n):
@@ -255,10 +262,10 @@ func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 			var inside := absf(at.x) < HALF + 1.6 and absf(at.z) < HALF + 1.6
 			if at.z > 24 or absf(at.x) > 24: continue
 			var blades := _chunk(near_sets[rng.randi() % 4] if inside else far_sets[rng.randi() % 4], near if inside else far, at, rng)
-			if not inside: continue
 			blades.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_chunk(caster_set, caster, at, rng).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-			_chunk(seed_set, seeds, at, rng)
+			if not inside: continue
+			var seed_chunk := _chunk(seed_set, seeds, at, rng)
+			seed_chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _chunk(mm: MultiMesh, mat: Material, at: Vector3, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
@@ -324,6 +331,8 @@ func _build_flowers() -> void:
 				_flowers[bin].append([Vector2(t.origin.x, t.origin.z), mm, i, kind.color])
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = mm
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			add_child(node)
 
 

@@ -310,12 +310,12 @@ func _move_camera(dt: float) -> void:
 	camera.look_at_from_position(_cam_pos + jolt, _cam_look + jolt * 0.5)
 	var close: bool = s[3] > 0
 	var focus: float = _cam_pos.distance_to(mower.position)
-	_attributes.dof_blur_far_enabled = true
+	_attributes.dof_blur_far_enabled = close
 	_attributes.dof_blur_near_enabled = close
-	_attributes.dof_blur_far_distance = focus + (0.7 if close else 3.4)
-	_attributes.dof_blur_far_transition = 2.5 if close else 9.0
+	_attributes.dof_blur_far_distance = focus + 0.7
+	_attributes.dof_blur_far_transition = 2.5
 	_attributes.dof_blur_near_distance = focus - 0.75
 	_attributes.dof_blur_near_transition = 0.8
 	_attributes.exposure_multiplier = lerpf(_attributes.exposure_multiplier, 0.72 if state == State.DOCKED else 1.0, k)
-	_attributes.dof_blur_amount = 0.09 if close else 0.045
+	_attributes.dof_blur_amount = 0.09
 	_pollen.position = Vector3(_cam_look.x, 0, _cam_look.z)

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, world_vertex_coords, diffuse_burley;
+render_mode cull_disabled, world_vertex_coords;
 
 // Each instance is one blade. Position, height, lean and colour all come from
 // two maps: field (what grows here) and cut (what the mower did to it).
@@ -73,7 +73,7 @@ void vertex() {
 	float w = mix(0.0030, 0.0052, r.x) * width_scale * (1.0 + to_cam * 0.085);
 	float shape = seed_heads
 		? mix(0.32, 1.55 * sin(clamp((t - 0.72) / 0.28, 0.0, 1.0) * 3.14159), step(0.72, t))
-		: mix(1.0 - pow(t, 2.2), 1.05, c * 0.75);
+		: mix(1.0 - t * t, 1.05, c * 0.75);
 	pos += side * UV.x * w * shape * step(r.x * 0.96 + 0.02, presence);
 	if (presence < r.x * 0.96 + 0.02) pos = root - vec3(0.0, 0.05, 0.0);
 
