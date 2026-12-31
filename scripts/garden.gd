@@ -36,6 +36,9 @@ func setup(lawn: Lawn) -> void:
 	_build_fence()
 	_build_trees(lawn)
 	_build_props(lawn.dock)
+	var restoration := GardenRestoration.new()
+	add_child(restoration)
+	restoration.setup(lawn)
 	Settings.changed.connect(_on_setting_changed)
 	for t in treasures():
 		var node := Props.spawn(t.model, self, Vector3.ZERO, t.yaw, t.size)
