@@ -229,7 +229,7 @@ func _run() -> void:
 	await _ui_polish_and_grass_finder()
 	await _save_slots_and_title()
 	await _gamepad()
-	DirAccess.remove_absolute(Game.save_path)
+	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
 	Music.shutdown()
@@ -812,9 +812,47 @@ func _save_slots_and_title() -> void:
 		and Game.journal.is_discovered(&"duck")
 		and not Game.contracts.get_active().is_empty())
 
-	# 3. Slot deletion leaves other slots intact and does not resurrect legacy save.
+	# 3. Crash-safe atomic saves, .bak creation, corrupt-primary recovery, and full file cleanup.
+	Game.select_slot(2)
+	var slot2_path := SaveSlots.slot_path(2)
+	var slot2_bak := SaveSlots.backup_path(slot2_path)
+	var slot2_tmp := SaveSlots.temp_path(slot2_path)
+	Game.coins = 3333.0
+	Game.runs = 12
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	expect("second atomic save creates .bak of previous valid save and leaves no .tmp",
+		FileAccess.file_exists(slot2_path) and FileAccess.file_exists(slot2_bak) and not FileAccess.file_exists(slot2_tmp))
+
+	# Truncate/corrupt primary .json and verify automatic recovery from .bak.
+	var corrupt_file := FileAccess.open(slot2_path, FileAccess.WRITE)
+	corrupt_file.store_string("{\"coins\": 9999, \"levels\":")
+	corrupt_file.close()
+	Game.clear_state()
+	Game.select_slot(2)
+	Game.load_game()
+	expect("corrupt primary .json automatically recovers previous valid save from .bak",
+		Game.lawn_id == "orchard" and is_equal_approx(Game.coins, 2450.0) and Game.runs == 11 and Game.levels[&"blades"] == 5)
+	var recovered_summary := SaveSlots.get_summary(2)
+	expect("slot summary matches recovered .bak state",
+		recovered_summary.exists and recovered_summary.lawn_id == "orchard" and is_equal_approx(float(recovered_summary.coins), 2450.0))
+
+	# Missing primary .json with valid .bak still reports slot_exists and recovers cleanly.
+	DirAccess.remove_absolute(slot2_path)
+	expect("slot_exists remains true when primary is missing but .bak exists", SaveSlots.slot_exists(2))
+	Game.clear_state()
+	Game.load_game()
+	expect("missing primary .json recovers from .bak cleanly",
+		is_equal_approx(Game.coins, 2450.0) and Game.runs == 11 and FileAccess.file_exists(slot2_path))
+
+	# Leave a stray .tmp alongside .json and .bak, then confirm delete_slot removes all three.
+	var stray_tmp := FileAccess.open(slot2_tmp, FileAccess.WRITE)
+	stray_tmp.store_string("partial")
+	stray_tmp.close()
 	var deleted := SaveSlots.delete_slot(2)
-	expect("deleting Slot 2 removes only Slot 2", deleted and not SaveSlots.slot_exists(2) and SaveSlots.slot_exists(1) and SaveSlots.slot_exists(3))
+	expect("deleting Slot 2 removes .json, .bak, and .tmp while leaving other slots intact",
+		deleted and not SaveSlots.slot_exists(2)
+		and not FileAccess.file_exists(slot2_path) and not FileAccess.file_exists(slot2_bak) and not FileAccess.file_exists(slot2_tmp)
+		and SaveSlots.slot_exists(1) and SaveSlots.slot_exists(3))
 	expect("empty Slot 2 summary reports exists=false", not SaveSlots.get_summary(2).exists)
 	expect("migrate_legacy does not resurrect deleted slots", not SaveSlots.migrate_legacy())
 
