@@ -10,6 +10,9 @@ uniform sampler2D soil_r : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_r : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec4 pushers[3];
+uniform bool ambient_occlusion;
+uniform bool ground_detail;
 uniform bool orchard;
 uniform bool pond = false;
 uniform vec2 dock;
@@ -53,6 +56,26 @@ void vertex() {
 	BINORMAL = vec3(0.0, 0.0, 1.0);
 }
 
+// Sample nearby standing grass in world space so the contact band follows
+// the mower even when the blades themselves are outside the camera frustum.
+float canopy(vec2 uv) {
+	vec4 field = textureLod(field_tex, uv, 0.0);
+	return field.r * field.a * (1.0 - textureLod(cut_tex, uv, 0.0).r);
+}
+
+float ground_occlusion(vec2 uv) {
+	vec2 offset = vec2(0.15 / map_size, 0.0);
+	float shade = canopy(uv + offset) + canopy(uv - offset)
+		+ canopy(uv + offset.yx) + canopy(uv - offset.yx);
+	float occlusion = 0.19 * shade;
+	for (int i = 0; i < 3; i++) {
+		vec3 delta = wp - pushers[i].xyz;
+		float radius = i == 0 ? 0.52 : 0.34;
+		occlusion += 0.68 * (1.0 - smoothstep(0.0, radius * radius, dot(delta, delta)));
+	}
+	return 1.0 - min(occlusion, 0.78);
+}
+
 void fragment() {
 	vec2 uv = wp.xz / map_size + 0.5;
 	vec4 field = texture(field_tex, uv);
@@ -74,6 +97,13 @@ void fragment() {
 	vec3 lawn = mix(soil * vec3(0.42, 0.62, 0.26), vec3(0.055, 0.105, 0.022), 0.55);
 	vec3 under = mix(vec3(0.020, 0.030, 0.010), lawn, cut) * (0.8 + 0.5 * n);
 	under = mix(soil * vec3(0.36, 0.38, 0.20), under, smoothstep(0.05, 0.6, field.a));
+	if (ground_detail) {
+		float flecks = texture(noise_tex, wp.xz * 2.3).r;
+		float wear = smoothstep(0.64, 0.85, n * 0.68 + flecks * 0.32 + 0.14 * (1.0 - field.a));
+		vec3 earth = vec3(0.165, 0.078, 0.028) * (0.45 + soil.r + flecks);
+		under *= mix(vec3(0.56, 0.82, 0.68), vec3(1.3, 1.13, 0.72), n);
+		under = mix(under, earth, wear * max(cut, 1.0 - field.a));
+	}
 	vec3 col = mix(under, stone, k);
 	// fallen blossom under the jacaranda
 	float litter = smoothstep(0.60, 0.72, texture(noise_tex, wp.xz * 1.7).r + 0.32 * smoothstep(5.2, 1.0, distance(wp.xz, tree_at)) - 0.14);
@@ -81,7 +111,11 @@ void fragment() {
 	ALBEDO = col;
 	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
 	NORMAL_MAP_DEPTH = 1.1;
-	ROUGHNESS = mix(0.95, texture(stone_r, pu).g * 0.9, k);
+	ROUGHNESS = mix(0.95, stone_arm.g * 0.9, k);
 	SPECULAR = mix(0.15, 0.4, k);
 	AO = mix(mix(0.6, 1.0, cut), stone_arm.r, k);
+	if (ambient_occlusion) {
+		AO *= ground_occlusion(uv);
+		AO_LIGHT_AFFECT = 0.4;
+	}
 }

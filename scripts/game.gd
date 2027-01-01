@@ -47,6 +47,7 @@ var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
 var found: Array[StringName] = []
 var runs := 0
+var hints_done: Array[StringName] = []
 var persist := true
 var active_slot := 1
 var save_path := "user://overgrown.json"
@@ -245,6 +246,7 @@ func start_next_season() -> int:
 	for id: String in masks: masks[id] = PackedByteArray()
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
 	found.clear()
+	hints_done.clear()
 	for id in UPGRADES:
 		levels[id] = 0
 	contracts.on_season_changed()
@@ -300,6 +302,7 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 	if f == null: return
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
+		hints_done = hints_done,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
 		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
@@ -372,6 +375,23 @@ func load_game() -> PackedByteArray:
 		for i in mini(modes.size(), levels[&"buddy"]):
 			if modes[i] in BUDDY_MODES: buddy_modes[i] = modes[i]
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
+	hints_done.clear()
+	var saved_hints: Variant = data.get("hints_done", null)
+	if saved_hints is Array:
+		for h in saved_hints:
+			var sid := StringName(str(h))
+			if sid != &"" and sid not in hints_done:
+				hints_done.append(sid)
+	elif runs > 0:
+		# Legacy save from an existing player: skip first-minute movement/battery hints.
+		hints_done.append_array([&"move", &"low_battery"])
+		var bought_any := false
+		for id in UPGRADES:
+			if levels[id] > 0:
+				bought_any = true
+				break
+		if bought_any:
+			hints_done.append(&"first_upgrade")
 	journal.from_dict(data.get("journal", null))
 	journal.backfill_from_game(self)
 	journal_changed.emit()
@@ -392,6 +412,7 @@ func clear_state() -> void:
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
 	for id: String in lawn_progress: lawn_progress[id] = 0.0
 	found.clear()
+	hints_done.clear()
 	for id in UPGRADES:
 		levels[id] = 0
 	prestige.reset()

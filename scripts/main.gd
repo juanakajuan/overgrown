@@ -13,6 +13,7 @@ var state := State.INTRO
 var lawn: Lawn
 var garden: Garden
 var weather: Weather
+var grass_finder: GrassFinder
 var hud: Hud
 var photo_mode: PhotoMode
 var timelapse: Timelapse
@@ -90,9 +91,13 @@ func _ready() -> void:
 	weather = Weather.new()
 	add_child(weather)
 	weather.attach_hud(hud)
+	hud.register_weather_pill(weather._hud_pill)
 	weather.sync_trip(Game.runs)
 	weather.update(0.0, garden, lawn, _cam_look)
+	grass_finder = GrassFinder.new()
+	add_child(grass_finder)
 	hud.launch_pressed.connect(launch)
+	hud.grass_finder_pressed.connect(trigger_grass_finder)
 	hud.buy_pressed.connect(_buy)
 	hud.perk_buy_pressed.connect(_buy_perk)
 	hud.cosmetic_selected.connect(_select_cosmetic)
@@ -114,11 +119,13 @@ func _ready() -> void:
 		state = State.INTRO
 		_snap_camera()
 		hud.show_intro(not saved.is_empty())
+		Music.set_context(Game.lawn_id, false, false)
 	else:
 		state = State.TITLE
 		for b in buddies: b.active = false
 		_snap_camera()
 		hud.show_title()
+		Music.set_context(Game.lawn_id, true, false)
 	if "--preview" in args:
 		Settings.persist = false
 		preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
@@ -153,6 +160,7 @@ func _build_lawn(percent := 0) -> void:
 	lawn.cut_stroke.connect(func(c: Vector2, r: float, d: Vector2) -> void:
 		if timelapse: timelapse.record_stroke(Game.lawn_id, c, r, d))
 	_guide_patches.clear()
+	if grass_finder: grass_finder.clear()
 	if _won:
 		_open_reward()
 		Game.prestige.mark_lawn_completed(Game.lawn_id)
@@ -161,6 +169,7 @@ func _build_lawn(percent := 0) -> void:
 	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
 	if mower: mower.lawn = lawn
 	if weather: weather.update(0.0, garden, lawn, _cam_look)
+	Music.set_context(Game.lawn_id, state == State.TITLE, state == State.DOCKED)
 	for i in buddies.size():
 		buddies[i].lawn = lawn
 		buddies[i].place(lawn.dock + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
@@ -250,6 +259,8 @@ func launch() -> void:
 	_cam_blend = 0.0
 	Sfx.play("power_up", -9)
 	Sfx.muffle(false)
+	Music.play_lawn(Game.lawn_id)
+	Music.set_docked(false)
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
 	if Game.is_pond():
@@ -263,6 +274,8 @@ func launch() -> void:
 func _power_down() -> void:
 	state = State.DYING
 	mower.active = false
+	if grass_finder: grass_finder.clear()
+	hud.complete_onboarding_hint(&"low_battery")
 	Game.runs += 1
 	Sfx.play("power_down", -8)
 	hud.battery_dead()
@@ -288,7 +301,9 @@ func _buy(id: StringName) -> void:
 	if not Game.buy(id):
 		Sfx.play("click", -6, 0.7)
 		return
+	hud.complete_onboarding_hint(&"first_upgrade")
 	Sfx.play_upgrade_fanfare()
+	Gamepad.rumble(&"upgrade")
 	mower.celebrate_upgrade()
 	Effects.upgrade_celebration(self, mower.position + Vector3.UP * 0.25)
 	if id == &"buddy": _add_buddy()
@@ -302,6 +317,7 @@ func _buy_perk(id: StringName) -> void:
 		Sfx.play("click", -6, 0.7)
 		return
 	Sfx.play("upgrade", -7, randf_range(0.96, 1.06))
+	Gamepad.rumble(&"upgrade")
 	mower.cheer()
 	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
 	if id == &"buddy_turbo":
@@ -331,6 +347,7 @@ func _on_contract_completed(c: Dictionary) -> void:
 	trip.coins += float(c.get("reward_coins", 0))
 	hud.announce("Contract Complete!", "%s  ·  %s" % [str(c.get("title", "")), str(c.get("desc", ""))], Contracts.reward_text(c))
 	Sfx.play("find", -4, 1.15)
+	Gamepad.rumble(&"contract")
 	mower.cheer()
 	for i in 5:
 		Effects.burst(self, mower.position + Vector3(randf_range(-1.2, 1.2), 0.35, randf_range(-1.2, 1.2)), Color.from_hsv(randf(), 0.65, 1.0), true)
@@ -427,11 +444,13 @@ func return_to_title() -> void:
 		Game.save_game(lawn.cut_data, lawn.progress())
 	mower.active = false
 	mower.want = Vector2.ZERO
+	if grass_finder: grass_finder.clear()
 	for b in buddies: b.active = false
 	flow = 0.0
 	Sfx.reset_flow()
 	Sfx.muffle(false)
 	state = State.TITLE
+	Music.set_title_mode(true, Game.lawn_id)
 	_cam_blend = 0.0
 	hud.show_title()
 
@@ -445,6 +464,7 @@ func _quit() -> void:
 	get_tree().paused = false
 	if state not in [State.MOWING, State.TITLE]: Game.save_game(lawn.cut_data, lawn.progress())
 	Sfx.shutdown()
+	Music.shutdown()
 	get_tree().quit()
 
 
@@ -467,6 +487,11 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 		_pending += value
 		_grace = 0.55
 		Game.contracts.record_mowed(by.gold_area)
+		if area > 0.0005 and state == State.MOWING:
+			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
+				Sfx.play_bramble_crunch(maxf(mower.fresh(), 0.25))
+			else:
+				Sfx.snip(maxf(mower.fresh(), 0.22))
 	Game.add_coins(value)
 
 
@@ -505,6 +530,7 @@ func _harvest() -> void:
 			flow = minf(flow + 0.14 * reeds, Game.max_flow())
 			_grace = 0.8
 			Sfx.play_reed_slice(clampf(0.5 + 0.25 * reeds, 0.0, 1.0))
+			Gamepad.rumble(&"reed")
 
 
 func _complete() -> void:
@@ -536,7 +562,8 @@ func _track_progress() -> void:
 		Game.find_treasure(def.id, def.reward)
 		trip.coins += def.reward
 		hud.announce(def.name, def.line, "+%d" % def.reward)
-		Sfx.play("find", -5)
+		Sfx.play_treasure_jingle()
+		Gamepad.rumble(&"treasure")
 		mower.cheer()
 	var p := lawn.progress()
 	Game.sync_journal(Game.lawn_id, p)
@@ -563,6 +590,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
 			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+	if event is InputEventJoypadButton and event.pressed:
+		if _handle_gamepad_button(event as InputEventJoypadButton):
+			get_viewport().set_input_as_handled()
+		return
 	var press: bool = (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo()
 	if not press: return
 	if event is InputEventKey:
@@ -598,15 +629,64 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if state == State.MOWING: _power_down()
 				return
+			KEY_G:
+				if state == State.MOWING and not hud.is_settings_open() and not hud.is_journal_open() and not (preview and preview.panel.is_visible_in_tree()):
+					trigger_grass_finder()
+					get_viewport().set_input_as_handled()
+				return
 	if state == State.TITLE: return
 	if state == State.INTRO and _time > 0.6: launch()
 	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
+
+
+func _handle_gamepad_button(jb: InputEventJoypadButton) -> bool:
+	if hud.is_settings_open() or hud.is_journal_open() or hud.is_prestige_prompt_open() or state == State.TITLE:
+		return false
+	if state == State.INTRO:
+		if _time > 0.6 and jb.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
+			launch()
+			return true
+		return false
+	if state == State.MOWING:
+		match jb.button_index:
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				hud.toggle_settings()
+				return true
+			JOY_BUTTON_X:
+				if not (preview and preview.panel.is_visible_in_tree()):
+					hud.toggle_journal()
+				return true
+			JOY_BUTTON_Y:
+				trigger_grass_finder()
+				return true
+			JOY_BUTTON_BACK:
+				_power_down()
+				return true
+		return false
+	if state == State.DOCKED:
+		match jb.button_index:
+			JOY_BUTTON_X:
+				if not (preview and preview.panel.is_visible_in_tree()):
+					hud.toggle_journal()
+				return true
+			JOY_BUTTON_Y:
+				if hud.get_shop_tab() == "contracts":
+					_rotate_contracts()
+				else:
+					launch()
+				return true
+			JOY_BUTTON_START:
+				hud.toggle_settings()
+				return true
+		return Gamepad.handle_ui_button(jb, hud._shop, func() -> void: hud.toggle_settings(), func(step: int) -> void: hud.cycle_shop_tab(step))
+	return false
 
 
 func _read_input() -> Vector2:
 	var v := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
+	if v == Vector2.ZERO: v = Gamepad.read_drive_vector()
 	if v == Vector2.ZERO: v = Input.get_vector(&"ui_left", &"ui_right", &"ui_up", &"ui_down")
 	if v == Vector2.ZERO and bool(Settings.get_value(&"mouse_drive")) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		var mouse := get_viewport().get_mouse_position()
@@ -645,15 +725,17 @@ func _process(dt: float) -> void:
 		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() * w_flow if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		Sfx.update_flow(flow, Game.max_flow())
+		Music.set_flow(flow, Game.max_flow())
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
 			hud.pop_coins(_pending, camera.unproject_position(mower.position + Vector3.UP * 0.35))
 			_pending = 0
 			_pop_timer = 0.24
 			Sfx.coin(flow)
-		if mower.fresh() > 0.15:
+		if mower.fresh() > 0.02:
 			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
 				Sfx.play_bramble_crunch(mower.fresh())
+				Gamepad.rumble(&"bramble")
 				if _bramble_fx_cd <= 0.0:
 					_bramble_fx_cd = 0.22
 					Effects.bramble_debris(self, mower.position + Vector3.UP * 0.14)
@@ -677,6 +759,11 @@ func _process(dt: float) -> void:
 		var done_contract := Game.contracts.tick_trip(dt, mower, lawn, flow, trip.coins)
 		if not done_contract.is_empty():
 			_on_contract_completed(done_contract)
+		var zoom_axis := Gamepad.read_zoom_axis()
+		if absf(zoom_axis) > 0.0:
+			var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
+			_zoom = clampf(_zoom + zoom_axis * inv * dt * 0.85, 0.6, 1.6)
+			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
 		var at := mower.ground()
 		var gate_edge := lawn.half - 0.5
 		if _battery <= 0:
@@ -692,6 +779,7 @@ func _process(dt: float) -> void:
 		mower.want = Vector2.ZERO
 		flow = 0.0
 		Sfx.reset_flow()
+		Music.set_flow(0.0, 1.0)
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
 	Sfx.set_ambient_state(Game.lawn_id, lawn.progress())
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
@@ -704,36 +792,82 @@ func _process(dt: float) -> void:
 		weather.update(dt, garden, lawn, _cam_look)
 	if Game.orchard and garden.orchard: garden.orchard.clear_view(camera.position, mower.position)
 	_update_guide(dt)
+	_update_onboarding_hints()
+
+
+func trigger_grass_finder() -> bool:
+	if state != State.MOWING or grass_finder == null or lawn == null:
+		return false
+	var ok := grass_finder.trigger(lawn, mower.ground())
+	if ok:
+		Sfx.play("find", -12, 1.35)
+		hud.complete_onboarding_hint(&"grass_finder")
+		hud.set_grass_finder_state(true, lawn.progress(), grass_finder.distance_m)
+	else:
+		Sfx.play("click", -12, 1.15)
+	return ok
+
+
+func _total_upgrades() -> int:
+	var total := 0
+	for id in Game.UPGRADES:
+		total += int(Game.levels[id])
+	return total
+
+
+func _can_afford_any_upgrade() -> bool:
+	for id in Game.UPGRADES:
+		if id not in Game.BUDDY_PARTS and Game.can_buy(id):
+			return true
+	return false
+
+
+func _update_onboarding_hints() -> void:
+	if state == State.MOWING:
+		if _battery <= 0.25 and not hud.is_onboarding_hint_done(&"low_battery") and hud.is_onboarding_hint_done(&"move"):
+			hud.show_onboarding_hint(&"low_battery", "Battery low · press R to return to dock early", false)
+		elif lawn.progress() >= 0.88 and lawn.cut_cells < lawn.mowable_cells and not hud.is_onboarding_hint_done(&"grass_finder"):
+			hud.show_onboarding_hint(&"grass_finder", "Almost spotless · press G to pulse the Grass Finder", false)
+	elif state == State.DOCKED:
+		if not hud.is_onboarding_hint_done(&"first_upgrade") and _total_upgrades() == 0 and _can_afford_any_upgrade():
+			hud.show_onboarding_hint(&"first_upgrade", "Pick an upgrade on the right, then press Space to mow again", true)
 
 
 func _update_guide(dt: float) -> void:
+	if grass_finder:
+		grass_finder.tick(dt, lawn, mower.ground(), state == State.MOWING)
+		hud.set_grass_finder_state(grass_finder.is_active(), lawn.progress(), grass_finder.distance_m)
 	var active := state == State.MOWING and lawn.progress() >= GUIDE_THRESHOLD and lawn.cut_cells < lawn.mowable_cells
 	if not active:
 		for b in _beacons: b.visible = false
-		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0)
-		return
-	if not _guide_announced:
-		_guide_announced = true
-		hud.announce("Almost spotless", "The last patches are glowing in the grass.", "")
-	_guide_timer -= dt
-	if _guide_timer <= 0.0 or _guide_patches.is_empty():
-		_guide_timer = 0.2
-		_guide_patches = lawn.uncut_patches(mower.ground(), _beacons.size(), 1.8)
-	for i in _beacons.size():
-		if i < _guide_patches.size():
-			var p := _guide_patches[i]
-			_beacons[i].position = Vector3(p.x, 0.0, p.y)
-			_beacons[i].visible = true
-		else:
-			_beacons[i].visible = false
-	if _guide_patches.is_empty():
-		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0)
 	else:
+		if not _guide_announced:
+			_guide_announced = true
+			hud.announce("Almost spotless", "The last patches are glowing in the grass.", "")
+		_guide_timer -= dt
+		if _guide_timer <= 0.0 or _guide_patches.is_empty():
+			_guide_timer = 0.2
+			_guide_patches = lawn.uncut_patches(mower.ground(), _beacons.size(), 1.8)
+		for i in _beacons.size():
+			if i < _guide_patches.size():
+				var p := _guide_patches[i]
+				_beacons[i].position = Vector3(p.x, 0.0, p.y)
+				_beacons[i].visible = true
+			else:
+				_beacons[i].visible = false
+	if grass_finder and grass_finder.is_active():
+		var world_pos := Vector3(grass_finder.target.x, 0.45, grass_finder.target.y)
+		var in_front := not camera.is_position_behind(world_pos)
+		var screen_pos := camera.unproject_position(world_pos)
+		hud.set_patch_guide(true, screen_pos, in_front, grass_finder.distance_m, true)
+	elif active and not _guide_patches.is_empty():
 		var world_pos := Vector3(_guide_patches[0].x, 0.35, _guide_patches[0].y)
 		var in_front := not camera.is_position_behind(world_pos)
 		var screen_pos := camera.unproject_position(world_pos)
 		var dist := mower.ground().distance_to(_guide_patches[0])
-		hud.set_patch_guide(true, screen_pos, in_front, dist)
+		hud.set_patch_guide(true, screen_pos, in_front, dist, false)
+	else:
+		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0, false)
 
 
 # ---------------------------------------------------------------- camera

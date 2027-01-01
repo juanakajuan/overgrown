@@ -16,7 +16,7 @@ const ORCHARD_HALF := 20.0   ## expanded 40x40 m Orchard fence line
 const ORCHARD_SIZE := 46.0   ## metres covered by Orchard maps (3 m margin per side)
 const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
-const BLADES_PER_ROW := 54        ## per chunk edge; coverage is a jittered square grid
+const BLADES_PER_ROW := [40, 54, 64]        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
 const FRONT_GATE := Vector2(-5.0, -11.0)
 const ORCHARD_GATE := Vector2(0.0, 19.0)
@@ -82,9 +82,18 @@ var _cut_tick := 0
 
 static var _fields: Dictionary[String, PackedByteArray] = {}   ## field_data by Game.lawn_id; fixed seeds, never written
 static var _field_meta: Dictionary[String, Dictionary] = {}   ## cached mowable_cells & initial _uncut_bins per lawn_id
-static var _blade_near_sets: Array[MultiMesh] = []
+static var _blade_near_sets: Dictionary[int, Array] = {}
 static var _blade_far_sets: Array[MultiMesh] = []
 static var _blade_seed_set: MultiMesh
+static var _meadow_grid: MultiMesh
+
+var _near_chunks: Dictionary[MultiMeshInstance3D, int] = {}
+var _meadow_material: ShaderMaterial
+var _meadow: Array[MultiMeshInstance3D] = []
+var _shadow_focus := Vector3.INF
+var _grass_shadows := false
+var _near_material: ShaderMaterial
+var _ground_material: ShaderMaterial
 
 
 static func at_gate(x: float) -> bool:
@@ -452,6 +461,7 @@ func flush_cut_texture() -> void:
 
 func _process(dt: float) -> void:
 	if _cut_tex == null: return
+	if _grass_shadows: _update_grass_shadows()
 	if _cut_upload_cd > 0.0:
 		_cut_upload_cd -= dt
 	if _dirty and _cut_upload_cd <= 0.0:
@@ -529,18 +539,140 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 	return m
 
 
+# One shared plant mesh. UV flags let the shader hide the flower separately
+# from its clover leaves, and tint petals without changing the pollen disk.
+func _meadow_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_uv2(Vector2.ZERO)
+	for ring in 3:
+		var count: int = [3, 8, 1][ring]
+		var height: float = [0.18, 0.41, 0.415][ring]
+		var center := Vector3.UP * height
+		var color: Color = [Color(0.028, 0.17, 0.035), Color(0.75, 0.68, 0.5), Color(0.74, 0.24, 0.005)][ring]
+		st.set_uv(Vector2(float(ring > 0), float(ring == 1)))
+		if ring < 2:
+			st.set_uv2(Vector2.ZERO)
+			st.set_color(Color(0.045, 0.18, 0.015))
+			for axis: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+				var edge := axis * 0.002
+				for point in [-edge, edge, center + edge, center + edge, center - edge, -edge]:
+					st.add_vertex(point)
+		for i in count:
+			var direction := Vector3.RIGHT.rotated(Vector3.UP, TAU * i / count)
+			var side := direction.cross(Vector3.UP)
+			var length: float = [0.046, 0.034, 0.0][ring]
+			var width: float = [0.037, 0.013, 0.016][ring]
+			var hub := center + direction * length + Vector3.UP * length * 0.32
+			var edge: Array[Vector3] = []
+			for j in 8:
+				var a := TAU * j / 8
+				var reach := cos(a) * (length if ring < 2 else width)
+				var fold := absf(sin(a)) * width * 0.38
+				if ring == 0 and j == 0: reach *= 0.58
+				edge.append(hub + direction * reach + side * sin(a) * width + Vector3.UP * (reach * 0.32 + fold))
+			for j in 8:
+				st.set_uv2(Vector2(0.5, 0.5) if ring == 0 else Vector2.ZERO)
+				st.set_color(Color(0.07, 0.24, 0.045) if ring == 0 else color)
+				st.add_vertex(hub)
+				st.set_color(color)
+				for k in [j, (j + 1) % 8]:
+					if ring == 0: st.set_uv2(Vector2(0.5, 0.5) + Vector2.from_angle(TAU * k / 8) * 0.5)
+					st.add_vertex(edge[k])
+	st.generate_normals()
+	st.index()
+	return st.commit()
+
+
+func _build_meadow() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 703
+	var mat := ShaderMaterial.new()
+	_meadow_material = mat
+	mat.shader = preload("res://shaders/meadow.gdshader")
+	mat.set_shader_parameter(&"layered_wind", Settings.get_value(&"layered_wind"))
+	for key in [&"field_tex", &"noise_tex", &"cut_tex", &"map_size"]:
+		mat.set_shader_parameter(key, _near_material.get_shader_parameter(key))
+	mat.set_shader_parameter(&"pushers", _pushers)
+	_materials.append(mat)
+	if not _meadow_grid: _meadow_grid = _blade_multimesh(_meadow_mesh(), 10, rng)
+	rng.seed = 704
+	for chunk in _near_chunks:
+		var plants := _chunk(_meadow_grid, mat, chunk.position, rng)
+		plants.visibility_range_end = 15.0
+		plants.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_meadow.append(plants)
+
+
+func _update_grass_shadows() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera: return
+	var ray := -camera.global_basis.z
+	var focus := camera.global_position + ray * clampf(camera.global_position.y / maxf(-ray.y, 0.1), 0.0, 9.0)
+	focus.y = 0.0
+	if focus.distance_squared_to(_shadow_focus) < 1.0: return
+	_shadow_focus = focus
+	for chunk in _near_chunks:
+		var nearby := chunk.position.distance_squared_to(focus) < 25.0
+		chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if nearby else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _apply_grass_detail(quality: int) -> void:
+	var detail := mini(quality, 2)
+	var meadow := quality == 3
+	_near_material.set_shader_parameter(&"meadow", meadow)
+	if meadow and _meadow.is_empty(): _build_meadow()
+	for plants in _meadow: plants.visible = meadow
+	# All chunks share four jittered grids. Swap only their geometry, keeping
+	# the cut map, wind and gameplay state intact during live changes.
+	if not _blade_near_sets.has(detail):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		var mesh := _blade_mesh(2 + detail)
+		var grids: Array[MultiMesh] = []
+		for i in 4:
+			grids.append(_blade_multimesh(mesh, BLADES_PER_ROW[detail], rng))
+		_blade_near_sets[detail] = grids
+	_near_material.set_shader_parameter(&"width_scale", [2.25, 1.42, 1.15][detail])
+	for chunk in _near_chunks:
+		chunk.multimesh = _blade_near_sets[detail][_near_chunks[chunk]]
+
+
+func _refresh_shadow_quality() -> void:
+	_grass_shadows = int(Settings.get_value(&"shadow_quality")) == 3 and bool(Settings.get_value(&"shadows"))
+	_shadow_focus = Vector3.INF
+	if _grass_shadows:
+		_update_grass_shadows()
+	else:
+		for chunk in _near_chunks: chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == &"shadow_quality" or key == &"shadows": _refresh_shadow_quality()
+	if key == &"layered_wind":
+		_near_material.set_shader_parameter(key, value)
+		if _meadow_material: _meadow_material.set_shader_parameter(key, value)
+	if key == &"ground_detail":
+		_ground_material.set_shader_parameter(key, value)
+		_near_material.set_shader_parameter(key, value)
+	if key == &"grass_detail": _apply_grass_detail(int(value))
+	if key == &"ambient_occlusion": _ground_material.set_shader_parameter(key, value)
+
+
 func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var near := _blade_material(field_tex, noise_tex, {&"width_scale": 1.42})
+	_near_material = _blade_material(field_tex, noise_tex, {
+		&"ground_detail": Settings.get_value(&"ground_detail"),
+		&"layered_wind": Settings.get_value(&"layered_wind"),
+	})
 	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 4.5})
 	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.2})
-	if _blade_near_sets.is_empty():
-		var mesh := _blade_mesh(3)
+	if _blade_far_sets.is_empty():
 		for i in 4:
-			_blade_near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
 			_blade_far_sets.append(_blade_multimesh(_blade_mesh(2), 18, rng))
 		_blade_seed_set = _blade_multimesh(_blade_mesh(4), 16, rng)
+	rng.seed = 42
 	var limit := half + 12.0
 	var n := int(ceil(limit / CHUNK))
 	for gz in range(-n, n):
@@ -548,11 +680,17 @@ func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 			var at := Vector3((gx + 0.5) * CHUNK, 0, (gz + 0.5) * CHUNK)
 			var inside := absf(at.x) < half + 1.6 and absf(at.z) < half + 1.6
 			if at.z > limit or absf(at.x) > limit: continue
-			var blades := _chunk(_blade_near_sets[rng.randi() % 4] if inside else _blade_far_sets[rng.randi() % 4], near if inside else far, at, rng)
+			var grid := rng.randi() % 4
+			var mm: MultiMesh = null if inside else _blade_far_sets[grid]
+			var blades := _chunk(mm, _near_material if inside else far, at, rng)
+			if inside: _near_chunks[blades] = grid
 			blades.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if not inside: continue
 			var seed_chunk := _chunk(_blade_seed_set, seeds, at, rng)
 			seed_chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_apply_grass_detail(int(Settings.get_value(&"grass_detail")))
+	_refresh_shadow_quality()
+	Settings.changed.connect(_on_setting_changed)
 
 
 func _chunk(mm: MultiMesh, mat: Material, at: Vector3, rng: RandomNumberGenerator) -> MultiMeshInstance3D:
@@ -569,6 +707,10 @@ func _chunk(mm: MultiMesh, mat: Material, at: Vector3, rng: RandomNumberGenerato
 func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/ground.gdshader")
+	_ground_material = m
+	_materials.append(m)
+	m.set_shader_parameter(&"ground_detail", Settings.get_value(&"ground_detail"))
+	m.set_shader_parameter(&"ambient_occlusion", Settings.get_value(&"ambient_occlusion"))
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
 	m.set_shader_parameter(&"dock", dock)

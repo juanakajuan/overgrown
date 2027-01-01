@@ -13,9 +13,21 @@ const CONTROLS_REF: Array[Array] = [
 	["Scroll Wheel", "Zoom camera"],
 	["R", "Return to dock"],
 	["Space", "Leave dock"],
+	["J", "Garden Journal"],
 	["P", "Photo Mode"],
 	["F11", "Toggle fullscreen"],
 	["Esc", "Settings / Pause"],
+]
+
+const GAMEPAD_CONTROLS_REF: Array[Array] = [
+	["Left Stick / D-Pad", "Drive / Navigate UI"],
+	["Right Stick", "Zoom camera"],
+	["A / Cross", "Confirm / Start / Buy"],
+	["B / Circle", "Cancel / Pause"],
+	["X / Square", "Garden Journal"],
+	["Y / Triangle", "Grass Finder / Secondary"],
+	["LB / RB", "Cycle Shop & Menu Tabs"],
+	["Back / Select", "Return to dock"],
 ]
 
 var _display: Font
@@ -23,6 +35,8 @@ var _body: Font
 var _strong: Font
 var _active_tab := &"video"
 var _tab_buttons: Dictionary[StringName, Button] = {}
+var _tab_lb: Label
+var _tab_rb: Label
 var _rows_box: VBoxContainer
 var _widgets: Dictionary[StringName, Dictionary] = {}
 var _syncing := false
@@ -50,11 +64,39 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	Settings.changed.connect(_on_setting_changed)
+	Gamepad.device_changed.connect(_on_device_changed)
 
 
 func open() -> void:
 	visible = true
 	_select_tab(_active_tab)
+	if Gamepad.using_gamepad():
+		Gamepad.ensure_focus(self)
+
+
+func select_tab(tab_id: StringName) -> void:
+	_select_tab(tab_id)
+
+
+func cycle_tab(step: int) -> void:
+	var idx := 0
+	for i in Settings.TABS.size():
+		if Settings.TABS[i].id == _active_tab:
+			idx = i
+			break
+	var next_id: StringName = Settings.TABS[(idx + step + Settings.TABS.size()) % Settings.TABS.size()].id
+	Sfx.play("click", -18, 1.15)
+	_select_tab(next_id)
+	if visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(self)
+
+
+func _on_device_changed(_gp: bool) -> void:
+	var gp := Gamepad.using_gamepad()
+	if _tab_lb: _tab_lb.visible = gp
+	if _tab_rb: _tab_rb.visible = gp
+	if visible and _active_tab == &"controls":
+		_select_tab(&"controls")
 
 
 func close() -> void:
@@ -67,6 +109,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not visible: return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.physical_keycode == KEY_ESCAPE:
 		close()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
+		close()
+		get_viewport().set_input_as_handled()
+		return
+	if Gamepad.handle_ui_button(event, self, close, cycle_tab):
 		get_viewport().set_input_as_handled()
 
 
@@ -106,6 +155,8 @@ func _build() -> void:
 	var tab_bar := HBoxContainer.new()
 	tab_bar.add_theme_constant_override("separation", 10)
 	col.add_child(tab_bar)
+	_tab_lb = Gamepad.make_bumper_badge("LB", _strong)
+	tab_bar.add_child(_tab_lb)
 	for tab in Settings.TABS:
 		var btn := Button.new()
 		btn.text = tab.label
@@ -121,6 +172,8 @@ func _build() -> void:
 			_select_tab(tab_id))
 		tab_bar.add_child(btn)
 		_tab_buttons[tab_id] = btn
+	_tab_rb = Gamepad.make_bumper_badge("RB", _strong)
+	tab_bar.add_child(_tab_rb)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -202,6 +255,11 @@ func _select_tab(tab_id: StringName) -> void:
 
 	if tab_id == &"controls":
 		_rows_box.add_child(_build_controls_ref())
+	Gamepad.prepare_focus_tree(self)
+	if visible and Gamepad.using_gamepad():
+		var row_focusables := Gamepad.collect_focusables(_rows_box)
+		var pref: Control = row_focusables[0] if not row_focusables.is_empty() else _tab_buttons.get(tab_id, null)
+		Gamepad.ensure_focus(self, pref)
 
 
 func _build_row(entry: Dictionary) -> Control:
@@ -277,7 +335,7 @@ func _build_row(entry: Dictionary) -> Control:
 			var prev_btn := _pill_button("<", _strong, 17, Hud.PAPER_DIM, Hud.INK, Hud.CORAL, Hud.PAPER, 14)
 			prev_btn.custom_minimum_size = Vector2(36, 36)
 			var val_label := _label("", _strong, 16, Hud.INK)
-			val_label.custom_minimum_size.x = 112
+			val_label.custom_minimum_size.x = 136
 			val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			var next_btn := _pill_button(">", _strong, 17, Hud.PAPER_DIM, Hud.INK, Hud.CORAL, Hud.PAPER, 14)
 			next_btn.custom_minimum_size = Vector2(36, 36)
@@ -306,13 +364,14 @@ func _build_controls_ref() -> Control:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	panel.add_child(col)
-	col.add_child(_label("Controls Reference", _strong, 17, Hud.INK))
+	var gp := Gamepad.using_gamepad()
+	col.add_child(_label("Controller Controls" if gp else "Controls Reference", _strong, 17, Hud.INK))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 6)
 	col.add_child(grid)
-	for pair in CONTROLS_REF:
+	for pair in (GAMEPAD_CONTROLS_REF if gp else CONTROLS_REF):
 		var k := _label(pair[0], _strong, 15, Hud.INK)
 		k.custom_minimum_size.x = 165
 		grid.add_child(k)

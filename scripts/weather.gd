@@ -364,6 +364,15 @@ func _apply_lighting(garden: Garden) -> void:
 	fscat = lerpf(fscat, 0.68, g * g_rain_damp)
 	sat = lerpf(sat, lerpf(1.28, 0.96, rain_intensity), g)
 
+	if garden.environment.glow_enabled:
+		var sunlit := w.x + 0.5 * w.y
+		lcol = lcol.lerp(Color(1.0, 0.76, 0.46), sunlit * 0.55 * (1.0 - g))
+		lenergy *= 1.0 + 0.13 * sunlit
+		amb *= 1.0 - 0.18 * sunlit
+		fbegin *= 0.55
+		fend *= 0.72
+		fscat += 0.22 * sunlit
+
 	var sun_yaw := Garden.SUN_YAW + yaw_off
 	garden.sun.rotation_degrees = Vector3(pitch, sun_yaw, 0.0)
 	garden.sun.light_color = lcol

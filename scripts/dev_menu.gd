@@ -25,10 +25,13 @@ var cosmetic_choices: Dictionary[StringName, OptionButton] = {}
 var unlock_cosmetics := CheckBox.new()
 var weather_choice := OptionButton.new()
 var golden_slider := HSlider.new()
+var music_choice := OptionButton.new()
+var music_status: Label
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var photo_mode_btn := Button.new()
 var timelapse_btn := Button.new()
+var gamepad_prompts := CheckBox.new()
 var badge: Label
 
 var _status: Label
@@ -189,8 +192,16 @@ func _ready() -> void:
 	_slider_auto(right, "Golden Hour", golden_slider)
 	golden_slider.value_changed.connect(_on_golden_changed)
 	right.add_child(HSeparator.new())
-	for toggle in [battery, fly]:
-		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
+	right.add_child(hud._label("Adaptive Music", hud._strong, 21, Hud.INK))
+	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond"]:
+		music_choice.add_item(item)
+	music_choice.item_selected.connect(_on_music_selected)
+	right.add_child(music_choice)
+	music_status = hud._label("", hud._body, 16, Hud.INK_SOFT)
+	right.add_child(music_status)
+	right.add_child(HSeparator.new())
+	for toggle in [battery, fly, gamepad_prompts]:
+		toggle.text = "Unlimited battery" if toggle == battery else ("Free camera" if toggle == fly else "Gamepad prompts")
 		toggle.add_theme_font_override("font", hud._strong)
 		toggle.add_theme_font_size_override("font_size", 21)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
@@ -198,6 +209,8 @@ func _ready() -> void:
 		right.add_child(toggle)
 	battery.toggled.connect(_on_battery_toggled)
 	fly.toggled.connect(_on_fly_toggled)
+	gamepad_prompts.toggled.connect(func(on: bool) -> void:
+		if not _syncing: Gamepad.set_prompt_override(1 if on else 0))
 	right.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
 	var showcase_row := HBoxContainer.new()
 	showcase_row.add_theme_constant_override("separation", 8)
@@ -290,6 +303,7 @@ func _capture_snapshot() -> void:
 		weather_override = main.weather.override_state,
 		weather_golden = main.weather.golden_override,
 		weather_state = main.weather.state,
+		music_override = Music.track_override,
 	}
 
 
@@ -530,6 +544,15 @@ func _on_golden_changed(val: float) -> void:
 	main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
 
 
+func _on_music_selected(idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	var ids: Array[StringName] = [&"", &"front", &"orchard", &"pond"]
+	Music.set_track_override(ids[clampi(idx, 0, ids.size() - 1)], 0.6)
+	if music_status:
+		music_status.text = Music.status_summary()
+
+
 func _on_battery_toggled(on: bool) -> void:
 	if _syncing: return
 	_mark_dirty()
@@ -576,6 +599,14 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var journal_tab := &""
 	var journal_discover := ""
 	var journal_claim := &""
+	var open_settings := false
+	var settings_tab := &""
+	var open_title := false
+	var gp_override := -99
+	var pulse_finder := false
+	var preview_hint := ""
+	var viewport_override := Vector2i.ZERO
+	var mower_override := Vector2.INF
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
 	var open_photo_mode := false
@@ -671,6 +702,27 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				timelapse_at = int(value)
 			"--completion-banner" when arg == option:
 				show_completion_banner = true
+			"--gamepad-prompts" when arg == option or value in ["on", "off", "true", "false", "auto"]:
+				if arg == option or value in ["on", "true"]: gp_override = 1
+				elif value in ["off", "false"]: gp_override = -1
+				else: gp_override = 0
+			"--settings" when arg == option:
+				open_settings = true
+			"--settings-tab" when value in ["video", "audio", "camera", "controls"]:
+				settings_tab = StringName(value)
+				open_settings = true
+			"--title" when arg == option:
+				open_title = true
+			"--grass-finder" when arg == option:
+				pulse_finder = true
+			"--hint" when value in ["move", "low_battery", "first_upgrade", "grass_finder"]:
+				preview_hint = value
+			"--viewport" when value.split("x").size() == 2 and value.split("x")[0].is_valid_int() and value.split("x")[1].is_valid_int():
+				var parts := value.split("x")
+				viewport_override = Vector2i(int(parts[0]), int(parts[1]))
+			"--mower" when value.split(",").size() == 2 and value.split(",")[0].is_valid_float() and value.split(",")[1].is_valid_float():
+				var mp := value.split(",")
+				mower_override = Vector2(float(mp[0]), float(mp[1]))
 			"--wait" when value.is_valid_float() and float(value) >= 0.0:
 				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
@@ -729,6 +781,12 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main.weather.set_override(weather_choice.selected - 1)
 		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
 		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+	if gp_override != -99:
+		Gamepad.set_prompt_override(gp_override)
+		gamepad_prompts.button_pressed = gp_override > 0
+	if viewport_override.x > 0 and viewport_override.y > 0:
+		get_window().content_scale_size = viewport_override
+		main.hud.apply_layout(Vector2(viewport_override))
 	if open_dock:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
 		main.hud._banner.modulate.a = 0.0
@@ -740,6 +798,35 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main._snap_camera()
 		main._move_camera(0.0)
 		if open_prompt: main.hud.open_prestige_prompt()
+		if Gamepad.using_gamepad():
+			Gamepad.ensure_focus(main.hud._shop)
+	if mower_override.is_finite():
+		main.mower.place(mower_override, 0.0)
+		main._snap_camera()
+		main._move_camera(0.0)
+	if pulse_finder and main.state == main.State.MOWING:
+		main.hud._play.modulate.a = 1.0
+		main.hud.hide_onboarding_hint()
+		main.trigger_grass_finder()
+		if main.grass_finder:
+			main.grass_finder.tick(0.28, main.lawn, main.mower.ground(), true)
+		main._update_guide(0.0)
+	if not preview_hint.is_empty():
+		Game.hints_done.erase(StringName(preview_hint))
+		main.hud._play.modulate.a = 1.0 if not open_dock else 0.0
+		match preview_hint:
+			"move":
+				main.hud.show_onboarding_hint(&"move", "WASD or hold left-click to drive", false)
+			"low_battery":
+				main._battery = 0.18
+				main.hud.show_onboarding_hint(&"low_battery", "Battery low · press R to return to dock early", false)
+			"first_upgrade":
+				main.hud.show_onboarding_hint(&"first_upgrade", "Pick an upgrade on the right, then press Space to mow again", true)
+			"grass_finder":
+				main.hud.show_onboarding_hint(&"grass_finder", "Almost spotless · press G to pulse the Grass Finder", false)
+		if main.hud._onboarding_tween: main.hud._onboarding_tween.kill()
+		main.hud._hint.modulate.a = 1.0
+		main.hud._hint.visible = true
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
@@ -763,6 +850,22 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
 		main.hud._banner.modulate.a = 1.0
 		main.hud._banner.scale = Vector2.ONE
+	elif open_title:
+		badge.visible = false
+		main.return_to_title()
+		main._snap_camera()
+		main._move_camera(0.0)
+		if Gamepad.using_gamepad():
+			Gamepad.ensure_focus(main.hud.title_screen.active_focus_root(), main.hud.title_screen._play_btn)
+	elif open_settings:
+		badge.visible = false
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
+		main.hud.open_settings()
+		if settings_tab != &"":
+			main.hud._settings_menu.select_tab(settings_tab)
+		if Gamepad.using_gamepad():
+			Gamepad.ensure_focus(main.hud._settings_menu)
 	elif open_menu:
 		if not contract_complete:
 			if main.hud._banner_tween: main.hud._banner_tween.kill()
@@ -951,8 +1054,13 @@ func _toggle(open: bool) -> void:
 	if main.weather:
 		weather_choice.selected = main.weather.override_state + 1
 		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
+	var m_ids: Array[StringName] = [&"", &"front", &"orchard", &"pond"]
+	music_choice.selected = maxi(0, m_ids.find(Music.track_override))
+	if music_status:
+		music_status.text = Music.status_summary()
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
+	gamepad_prompts.button_pressed = Gamepad.prompt_override > 0
 	_syncing = false
 	_refresh_journal_status()
 	_update_status()
@@ -1027,6 +1135,8 @@ func _restore_run() -> void:
 		main.weather.state = _snapshot.weather_state
 		main.weather._snap_weights()
 		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+	Music.set_track_override(_snapshot.get("music_override", &""), 0.25)
+	Music.set_context(Game.lawn_id, main.state == main.State.TITLE, main.state == main.State.DOCKED, 0.25)
 	_snapshot.clear()
 	dirty = false
 	_update_status()

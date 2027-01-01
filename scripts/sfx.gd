@@ -9,8 +9,6 @@ const FLOW_HYSTERESIS := 0.08
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _motor: AudioStreamPlayer
-var _music: AudioStreamPlayer
-var _music_filter: AudioEffectLowPassFilter
 var _last_cut := 0.0
 
 var _amb_pool: Array[AudioStreamPlayer] = []
@@ -39,7 +37,7 @@ var ambient_breeze_db := -26.0
 var ambient_rain_db := -60.0
 var _weather_rain := 0.0
 var sfx_counts: Dictionary[StringName, int] = {}
-var _bird_timer := 2.4
+var _bird_timer := 8.5
 var _frog_timer := 3.2
 var _amb_time := 0.0
 
@@ -58,15 +56,7 @@ func _ready() -> void:
 		add_child(ap)
 		_amb_pool.append(ap)
 	_motor = _loop("motor_loop", -60, &"SFX")
-	_ambience_base = _loop("ambience", -13, &"Ambience")
-	var bus := AudioServer.get_bus_index("Music")
-	if bus == -1:
-		bus = AudioServer.bus_count
-		AudioServer.add_bus(bus)
-		AudioServer.set_bus_name(bus, "Music")
-	_music_filter = AudioEffectLowPassFilter.new()
-	_music_filter.cutoff_hz = 20000
-	AudioServer.add_bus_effect(bus, _music_filter)
+	_ambience_base = _loop("ambience", -15.5, &"Ambience")
 	_build_procedural_streams()
 	_breeze_player = _loop_wav(_proc_streams[&"breeze"], -26.0, &"Ambience")
 	_water_amb_player = _loop_wav(_proc_streams[&"water_lap"], -60.0, &"Ambience")
@@ -488,7 +478,12 @@ func play_bramble_crunch(intensity := 1.0) -> void:
 	if now - _last_bramble < 0.11: return
 	_last_bramble = now
 	sfx_counts[&"bramble_crunch"] = sfx_counts.get(&"bramble_crunch", 0) + 1
-	_play_wav(_proc_streams[&"bramble_crunch"], lerpf(-16.0, -9.0, clampf(intensity, 0.0, 1.0)), randf_range(0.86, 1.16))
+	var db := lerpf(-16.0, -9.0, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(0.86, 1.16)
+	if ResourceLoader.exists(DIR + "bramble_crunch.ogg"):
+		play("bramble_crunch", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"bramble_crunch"], db, pitch)
 
 
 func play_reed_slice(intensity := 1.0) -> void:
@@ -497,7 +492,12 @@ func play_reed_slice(intensity := 1.0) -> void:
 	if now - _last_reed < 0.09: return
 	_last_reed = now
 	sfx_counts[&"reed_slice"] = sfx_counts.get(&"reed_slice", 0) + 1
-	_play_wav(_proc_streams[&"reed_slice"], lerpf(-15.0, -8.0, clampf(intensity, 0.0, 1.0)), randf_range(0.90, 1.18))
+	var db := lerpf(-15.0, -8.0, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(0.90, 1.18)
+	if ResourceLoader.exists(DIR + "reed_slice.ogg"):
+		play("reed_slice", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"reed_slice"], db, pitch)
 
 
 func play_water_splash(intensity := 1.0) -> void:
@@ -506,7 +506,12 @@ func play_water_splash(intensity := 1.0) -> void:
 	if now - _last_splash < 0.16: return
 	_last_splash = now
 	sfx_counts[&"water_splash"] = sfx_counts.get(&"water_splash", 0) + 1
-	_play_wav(_proc_streams[&"water_splash"], lerpf(-19.0, -11.0, clampf(intensity, 0.0, 1.0)), randf_range(0.88, 1.22))
+	var db := lerpf(-19.0, -11.0, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(0.88, 1.22)
+	if ResourceLoader.exists(DIR + "water_splash.ogg"):
+		play("water_splash", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"water_splash"], db, pitch)
 
 
 func play_apple_squish(flow := 0.0) -> void:
@@ -515,14 +520,30 @@ func play_apple_squish(flow := 0.0) -> void:
 	if now - _last_apple < 0.06: return
 	_last_apple = now
 	sfx_counts[&"apple_squish"] = sfx_counts.get(&"apple_squish", 0) + 1
-	_play_wav(_proc_streams[&"apple_squish"], -9.0, clampf(0.88 + flow * 0.35 + randf_range(-0.04, 0.04), 0.82, 1.38))
+	var pitch := clampf(0.88 + flow * 0.35 + randf_range(-0.04, 0.04), 0.82, 1.38)
+	if ResourceLoader.exists(DIR + "apple_squish.ogg"):
+		play("apple_squish", -9.0, pitch)
+	else:
+		_play_wav(_proc_streams[&"apple_squish"], -9.0, pitch)
 
 
 func play_upgrade_fanfare() -> void:
 	if _shutting_down: return
 	sfx_counts[&"upgrade_fanfare"] = sfx_counts.get(&"upgrade_fanfare", 0) + 1
-	_play_wav(_proc_streams[&"upgrade_fanfare"], -8.0, randf_range(0.98, 1.03))
-	play("upgrade", -12.0, randf_range(0.97, 1.04))
+	if ResourceLoader.exists(DIR + "upgrade_chime.ogg"):
+		play("upgrade_chime", -7.0, randf_range(0.98, 1.03))
+	else:
+		_play_wav(_proc_streams[&"upgrade_fanfare"], -8.0, randf_range(0.98, 1.03))
+		play("upgrade", -12.0, randf_range(0.97, 1.04))
+
+
+func play_treasure_jingle() -> void:
+	if _shutting_down: return
+	sfx_counts[&"treasure_jingle"] = sfx_counts.get(&"treasure_jingle", 0) + 1
+	if ResourceLoader.exists(DIR + "treasure_jingle.ogg"):
+		play("treasure_jingle", -5.0, randf_range(0.98, 1.02))
+	else:
+		play("find", -5.0)
 
 
 func set_ambient_state(lawn_id: String, restoration: float) -> void:
@@ -558,8 +579,8 @@ func _process(dt: float) -> void:
 		if _bird_timer <= 0.0:
 			var stream: AudioStreamWAV = _proc_streams.get(StringName("bird_%d" % randi_range(0, 2)))
 			if stream:
-				_play_amb(stream, lerpf(-28.0, -15.0, ambient_bird_gain), randf_range(0.92, 1.12))
-			_bird_timer = lerpf(8.5, 2.6, ambient_bird_gain) * randf_range(0.75, 1.35)
+				_play_amb(stream, lerpf(-30.0, -19.0, ambient_bird_gain), randf_range(0.92, 1.12))
+			_bird_timer = lerpf(20.0, 10.0, ambient_bird_gain) * randf_range(0.85, 1.45)
 	if ambient_frog_gain > 0.02:
 		_frog_timer -= dt
 		if _frog_timer <= 0.0:
@@ -593,7 +614,7 @@ func snip(intensity: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last_cut < 0.085: return
 	_last_cut = now
-	play("cut_%d" % randi_range(1, 3), lerpf(-22, -13, intensity), randf_range(0.85, 1.25))
+	play("cut_%d" % randi_range(1, 3), lerpf(-16.5, -9.5, clampf(intensity, 0.0, 1.0)), randf_range(0.88, 1.22))
 
 
 ## Quiet flat-pitched coin tick; flow state is signaled by milestone chimes instead.
@@ -641,19 +662,13 @@ func motor(throttle: float, load_: float) -> void:
 
 func start_music() -> void:
 	if _shutting_down: return
-	if _music: return
-	_music = _loop("music", -40, &"Music")
-	var tw := create_tween()
-	tw.tween_property(_music, "volume_db", -15.0, 2.5)
-	_track_tween(tw)
+	Music.play_lawn(Game.lawn_id)
 
 
-## The boombox sounds far away while the shop is open.
+## The soundtrack softens while the shop is open.
 func muffle(on: bool) -> void:
 	if _shutting_down: return
-	var tw := create_tween()
-	tw.tween_property(_music_filter, "cutoff_hz", 900.0 if on else 20000.0, 0.6)
-	_track_tween(tw)
+	Music.set_docked(on)
 
 
 func shutdown() -> void:
@@ -671,16 +686,10 @@ func shutdown() -> void:
 		if p:
 			p.stop()
 			p.stream = null
-	for p in [_motor, _music, _ambience_base, _breeze_player, _water_amb_player, _rain_player]:
+	for p in [_motor, _ambience_base, _breeze_player, _water_amb_player, _rain_player]:
 		if p:
 			p.stop()
 			p.stream = null
-	var bus := AudioServer.get_bus_index("Music")
-	if bus != -1 and _music_filter:
-		for i in range(AudioServer.get_bus_effect_count(bus) - 1, -1, -1):
-			if AudioServer.get_bus_effect(bus, i) == _music_filter:
-				AudioServer.remove_bus_effect(bus, i)
-	_music_filter = null
 	_proc_streams.clear()
 	flow_tier = 0
 
