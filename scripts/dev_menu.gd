@@ -25,6 +25,8 @@ var cosmetic_choices: Dictionary[StringName, OptionButton] = {}
 var unlock_cosmetics := CheckBox.new()
 var weather_choice := OptionButton.new()
 var golden_slider := HSlider.new()
+var music_choice := OptionButton.new()
+var music_status: Label
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var gamepad_prompts := CheckBox.new()
@@ -188,6 +190,14 @@ func _ready() -> void:
 	_slider_auto(right, "Golden Hour", golden_slider)
 	golden_slider.value_changed.connect(_on_golden_changed)
 	right.add_child(HSeparator.new())
+	right.add_child(hud._label("Adaptive Music", hud._strong, 21, Hud.INK))
+	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond"]:
+		music_choice.add_item(item)
+	music_choice.item_selected.connect(_on_music_selected)
+	right.add_child(music_choice)
+	music_status = hud._label("", hud._body, 16, Hud.INK_SOFT)
+	right.add_child(music_status)
+	right.add_child(HSeparator.new())
 	for toggle in [battery, fly, gamepad_prompts]:
 		toggle.text = "Unlimited battery" if toggle == battery else ("Free camera" if toggle == fly else "Gamepad prompts")
 		toggle.add_theme_font_override("font", hud._strong)
@@ -274,6 +284,7 @@ func _capture_snapshot() -> void:
 		weather_override = main.weather.override_state,
 		weather_golden = main.weather.golden_override,
 		weather_state = main.weather.state,
+		music_override = Music.track_override,
 	}
 
 
@@ -512,6 +523,15 @@ func _on_golden_changed(val: float) -> void:
 	var g := -1.0 if int(val) < 0 else clampf(val / 100.0, 0.0, 1.0)
 	main.weather.set_golden_override(g)
 	main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+
+
+func _on_music_selected(idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	var ids: Array[StringName] = [&"", &"front", &"orchard", &"pond"]
+	Music.set_track_override(ids[clampi(idx, 0, ids.size() - 1)], 0.6)
+	if music_status:
+		music_status.text = Music.status_summary()
 
 
 func _on_battery_toggled(on: bool) -> void:
@@ -966,6 +986,10 @@ func _toggle(open: bool) -> void:
 	if main.weather:
 		weather_choice.selected = main.weather.override_state + 1
 		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
+	var m_ids: Array[StringName] = [&"", &"front", &"orchard", &"pond"]
+	music_choice.selected = maxi(0, m_ids.find(Music.track_override))
+	if music_status:
+		music_status.text = Music.status_summary()
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
 	gamepad_prompts.button_pressed = Gamepad.prompt_override > 0
@@ -1043,6 +1067,8 @@ func _restore_run() -> void:
 		main.weather.state = _snapshot.weather_state
 		main.weather._snap_weights()
 		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+	Music.set_track_override(_snapshot.get("music_override", &""), 0.25)
+	Music.set_context(Game.lawn_id, main.state == main.State.TITLE, main.state == main.State.DOCKED, 0.25)
 	_snapshot.clear()
 	dirty = false
 	_update_status()
