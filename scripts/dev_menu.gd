@@ -554,6 +554,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var settings_tab := &""
 	var open_title := false
 	var gp_override := -99
+	var pulse_finder := false
+	var preview_hint := ""
+	var viewport_override := Vector2i.ZERO
+	var mower_override := Vector2.INF
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
 	_syncing = true
@@ -641,6 +645,16 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				open_settings = true
 			"--title" when arg == option:
 				open_title = true
+			"--grass-finder" when arg == option:
+				pulse_finder = true
+			"--hint" when value in ["move", "low_battery", "first_upgrade", "grass_finder"]:
+				preview_hint = value
+			"--viewport" when value.split("x").size() == 2 and value.split("x")[0].is_valid_int() and value.split("x")[1].is_valid_int():
+				var parts := value.split("x")
+				viewport_override = Vector2i(int(parts[0]), int(parts[1]))
+			"--mower" when value.split(",").size() == 2 and value.split(",")[0].is_valid_float() and value.split(",")[1].is_valid_float():
+				var mp := value.split(",")
+				mower_override = Vector2(float(mp[0]), float(mp[1]))
 			"--wait" when value.is_valid_float() and float(value) >= 0.0:
 				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
@@ -702,6 +716,9 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	if gp_override != -99:
 		Gamepad.set_prompt_override(gp_override)
 		gamepad_prompts.button_pressed = gp_override > 0
+	if viewport_override.x > 0 and viewport_override.y > 0:
+		get_window().content_scale_size = viewport_override
+		main.hud.apply_layout(Vector2(viewport_override))
 	if open_dock:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
 		main.hud._banner.modulate.a = 0.0
@@ -715,6 +732,33 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		if open_prompt: main.hud.open_prestige_prompt()
 		if Gamepad.using_gamepad():
 			Gamepad.ensure_focus(main.hud._shop)
+	if mower_override.is_finite():
+		main.mower.place(mower_override, 0.0)
+		main._snap_camera()
+		main._move_camera(0.0)
+	if pulse_finder and main.state == main.State.MOWING:
+		main.hud._play.modulate.a = 1.0
+		main.hud.hide_onboarding_hint()
+		main.trigger_grass_finder()
+		if main.grass_finder:
+			main.grass_finder.tick(0.28, main.lawn, main.mower.ground(), true)
+		main._update_guide(0.0)
+	if not preview_hint.is_empty():
+		Game.hints_done.erase(StringName(preview_hint))
+		main.hud._play.modulate.a = 1.0 if not open_dock else 0.0
+		match preview_hint:
+			"move":
+				main.hud.show_onboarding_hint(&"move", "WASD or hold left-click to drive", false)
+			"low_battery":
+				main._battery = 0.18
+				main.hud.show_onboarding_hint(&"low_battery", "Battery low · press R to return to dock early", false)
+			"first_upgrade":
+				main.hud.show_onboarding_hint(&"first_upgrade", "Pick an upgrade on the right, then press Space to mow again", true)
+			"grass_finder":
+				main.hud.show_onboarding_hint(&"grass_finder", "Almost spotless · press G to pulse the Grass Finder", false)
+		if main.hud._onboarding_tween: main.hud._onboarding_tween.kill()
+		main.hud._hint.modulate.a = 1.0
+		main.hud._hint.visible = true
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false

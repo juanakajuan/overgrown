@@ -200,7 +200,7 @@ func glyph(action: StringName) -> String:
 		&"cancel": return "B" if gp else "Esc"
 		&"pause": return "B" if gp else "Esc"
 		&"journal": return "X" if gp else "J"
-		&"finder": return "Y" if gp else "F"
+		&"finder": return "Y" if gp else "G"
 		&"dock": return "Back" if gp else "R"
 		&"tabs": return "LB / RB" if gp else "Click"
 		&"tab_prev": return "LB" if gp else ""
@@ -222,7 +222,7 @@ func intro_go_text(returning: bool) -> String:
 func hud_prompts_text() -> String:
 	if using_gamepad():
 		return "[LS] Drive · [Y] Find · [X] Journal · [Back] Dock · [B] Pause"
-	return "[WASD] Drive · [R] Dock · [J] Journal · [Esc] Pause"
+	return "[WASD] Drive · [G] Find · [R] Dock · [J] Journal · [Esc] Pause"
 
 
 func shop_prompts_text() -> String:
