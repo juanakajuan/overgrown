@@ -5,6 +5,7 @@ signal changed(key: StringName, value: Variant)
 
 const TABS: Array[Dictionary] = [
 	{id = &"video", label = "Video"},
+	{id = &"graphics", label = "Graphics"},
 	{id = &"audio", label = "Audio"},
 	{id = &"camera", label = "Camera"},
 	{id = &"controls", label = "Controls"},
@@ -15,8 +16,14 @@ const SCHEMA: Array[Dictionary] = [
 	{key = &"vsync", tab = &"video", label = "VSync", desc = "Sync frame rate to display refresh rate", kind = &"toggle", default = false},
 	{key = &"fps_limit", tab = &"video", label = "FPS Limit", desc = "Cap maximum frame rate", kind = &"choice", options = ["Unlimited", "60", "120", "144", "240"], default = 0},
 	{key = &"msaa", tab = &"video", label = "Anti-Aliasing (MSAA)", desc = "Smooth jagged 3D edges", kind = &"choice", options = ["Off", "2x", "4x"], default = 0},
-	{key = &"shadows", tab = &"video", label = "Shadows", desc = "Sunlight shadows across the garden", kind = &"toggle", default = true},
-	{key = &"dof", tab = &"video", label = "Depth of Field", desc = "Soft background blur in close-up views", kind = &"toggle", default = true},
+	{key = &"shadows", tab = &"graphics", label = "Shadows", desc = "Sunlight shadows across the garden", kind = &"toggle", default = true},
+	{key = &"shadow_quality", tab = &"graphics", label = "Shadow Detail", desc = "Ultra adds moving shadows from nearby grass", kind = &"choice", options = ["Low", "Medium", "High", "Ultra"], default = 2},
+	{key = &"ambient_occlusion", tab = &"graphics", label = "Ground Shading", desc = "Soft contact shadows around tall grass and mowers", kind = &"toggle", default = true},
+	{key = &"grass_detail", tab = &"graphics", label = "Grass Detail", desc = "Ultra adds broad leaves, clover and wildflowers", kind = &"choice", options = ["Low", "Medium", "High", "Ultra"], default = 2},
+	{key = &"ground_detail", tab = &"graphics", label = "Ground Detail", desc = "Exposed soil, patchy turf and scattered clippings", kind = &"toggle", default = true},
+	{key = &"sunlight", tab = &"graphics", label = "Sunlight", desc = "Warm highlights and soft atmospheric light", kind = &"toggle", default = true},
+	{key = &"layered_wind", tab = &"graphics", label = "Layered Wind", desc = "Rolling gusts across the grass and flowers", kind = &"toggle", default = true},
+	{key = &"dof", tab = &"graphics", label = "Depth of Field", desc = "Soft background blur in close-up views", kind = &"toggle", default = true},
 	{key = &"show_fps", tab = &"video", label = "Show FPS", desc = "Display frame rate counter in the corner", kind = &"toggle", default = true},
 
 	{key = &"master_volume", tab = &"audio", label = "Master Volume", desc = "Overall game volume", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 50},
@@ -131,11 +138,16 @@ func apply_audio() -> void:
 		_apply_key(key)
 
 
+# Graphics controls used to share the Video tab. Preserve existing configs.
+func _section(entry: Dictionary) -> String:
+	return "video" if entry.tab == &"graphics" else String(entry.tab)
+
+
 func save_settings() -> void:
 	if not persist: return
 	var cfg := ConfigFile.new()
 	for entry in SCHEMA:
-		cfg.set_value(String(entry.tab), String(entry.key), _values[entry.key])
+		cfg.set_value(_section(entry), String(entry.key), _values[entry.key])
 	cfg.save(config_path)
 
 
@@ -145,7 +157,7 @@ func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(config_path) != OK: return
 	for entry in SCHEMA:
-		var sec := String(entry.tab)
+		var sec := _section(entry)
 		var k := String(entry.key)
 		if cfg.has_section_key(sec, k):
 			_values[entry.key] = _coerce(entry, cfg.get_value(sec, k, entry.default))
@@ -195,6 +207,11 @@ func _apply_key(key: StringName) -> void:
 		&"msaa":
 			var vp := get_viewport()
 			if vp != null: vp.msaa_3d = MSAA_MODES[int(val)]
+		&"shadow_quality":
+			if headless: return
+			RenderingServer.directional_shadow_atlas_set_size(1024 << mini(int(val), 2), false)
+			var filters := [RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM]
+			RenderingServer.directional_soft_shadow_filter_set_quality(filters[int(val)])
 		&"cursor", &"cursor_size":
 			if headless: return
 			_apply_cursor(int(_values[&"cursor"]))
