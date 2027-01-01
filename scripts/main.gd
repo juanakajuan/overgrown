@@ -155,6 +155,7 @@ func _build_lawn(percent := 0) -> void:
 	_won = lawn.progress() >= Game.GOAL
 	if Game.orchard: Game.unlock_orchard()
 	if Game.is_pond(): Game.unlock_pond()
+	if Game.is_greenhouse(): Game.unlock_greenhouse()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	lawn.cut_stroke.connect(func(c: Vector2, r: float, d: Vector2) -> void:
@@ -176,8 +177,12 @@ func _build_lawn(percent := 0) -> void:
 
 
 func _open_reward() -> void:
-	if Game.is_pond():
+	if Game.is_greenhouse():
+		garden.greenhouse.trophy()
+	elif Game.is_pond():
 		garden.pond.trophy()
+		Game.unlock_lawn("greenhouse")
+		if garden.gate: garden.gate.visible = false
 	elif Game.orchard:
 		garden.orchard.trophy()
 		Game.unlock_lawn("pond")
@@ -191,8 +196,9 @@ func _travel(target := "") -> void:
 	if target == "":
 		if Game.lawn_id == "front": target = "orchard"
 		elif Game.lawn_id == "orchard": target = "pond" if (_won and Game.is_lawn_unlocked("pond")) else "front"
-		else: target = "orchard"
-	var allowed := target != Game.lawn_id and (Game.is_lawn_unlocked(target) or (_won and ((Game.lawn_id == "front" and target == "orchard") or (Game.lawn_id == "orchard" and target == "pond"))))
+		elif Game.lawn_id == "pond": target = "greenhouse" if (_won and Game.is_lawn_unlocked("greenhouse")) else "orchard"
+		else: target = "pond"
+	var allowed := target != Game.lawn_id and (Game.is_lawn_unlocked(target) or (_won and ((Game.lawn_id == "front" and target == "orchard") or (Game.lawn_id == "orchard" and target == "pond") or (Game.lawn_id == "pond" and target == "greenhouse"))))
 	if state not in [State.MOWING, State.DOCKED] or not allowed: return
 	var prev := Game.lawn_id
 	var through_gate := state == State.MOWING
@@ -209,6 +215,8 @@ func _travel(target := "") -> void:
 		elif prev == "orchard" and target == "front": mower.place(Lawn.FRONT_GATE, PI)
 		elif prev == "orchard" and target == "pond": mower.place(Pond.SOUTH_GATE, 0.0)
 		elif prev == "pond" and target == "orchard": mower.place(Lawn.ORCHARD_NORTH_GATE, PI)
+		elif prev == "pond" and target == "greenhouse": mower.place(Greenhouse.SOUTH_GATE, 0.0)
+		elif prev == "greenhouse" and target == "pond": mower.place(Pond.NORTH_GATE, PI)
 		else: mower.place(lawn.dock, 0)
 	else:
 		mower.place(lawn.dock, 0)
@@ -263,8 +271,10 @@ func launch() -> void:
 	Music.set_docked(false)
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
-	if Game.is_pond():
-		hud.announce("The Pond", "Golden lotus earned." if _won else "Thick marsh reeds and deep bog take multiple passes. Tier III upgrades unlocked!", "")
+	if Game.is_greenhouse():
+		hud.announce("The Greenhouse", "Golden orchid earned." if _won else "Tangled ivy & sunlit solar pads await. Tier IV upgrades unlocked!", "")
+	elif Game.is_pond():
+		hud.announce("The Pond", "The Greenhouse is open to the north." if _won else "Thick marsh reeds and deep bog take multiple passes. Tier III upgrades unlocked!", "")
 	elif Game.orchard:
 		hud.announce("The Orchard", "The Pond is open to the north." if _won else "Thick weeds and brambles take multiple passes. Tier II upgrades unlocked!", "")
 	elif _won:
@@ -533,15 +543,34 @@ func _harvest() -> void:
 			Gamepad.rumble(&"reed")
 
 
+	elif Game.is_greenhouse() and garden.greenhouse:
+		var vines := garden.greenhouse.harvest(lawn)
+		if vines:
+			var bonus := vines * Game.ivy_reward()
+			Game.add_coins(bonus)
+			if state != State.MOWING: return
+			Game.contracts.record_hazard(vines)
+			trip.coins += bonus
+			_pending += bonus
+			flow = minf(flow + 0.14 * vines, Game.max_flow())
+			_grace = 0.8
+			Sfx.play_vine_snip(clampf(0.5 + 0.25 * vines, 0.0, 1.0))
+			Gamepad.rumble(&"reed")
+
+
 func _complete() -> void:
 	_won = true
 	_open_reward()
 	Game.prestige.mark_lawn_completed(Game.lawn_id)
 	Game.sync_journal(Game.lawn_id, lawn.progress())
-	if Game.is_pond():
+	if Game.is_greenhouse():
+		Game.add_coins(6000)
+		trip.coins += 6000
+		hud.announce("Estate restored", "A golden orchid blooms · Next Season unlocked at the dock!" if Game.prestige.can_prestige() else "A golden orchid blooms in the conservatory.", "+6000", true)
+	elif Game.is_pond():
 		Game.add_coins(3000)
 		trip.coins += 3000
-		hud.announce("Pond restored", "A golden lotus blooms · Next Season unlocked at the dock!" if Game.prestige.can_prestige() else "A golden lotus blooms at the dock.", "+3000", true)
+		hud.announce("Pond restored", "Golden lotus earned · The Greenhouse is open to the north.", "+3000", true)
 	elif Game.orchard:
 		Game.add_coins(1500)
 		trip.coins += 1500
@@ -712,14 +741,28 @@ func _process(dt: float) -> void:
 		elif not autopilot: mower.want = _read_input()
 		else: mower.steer_self(dt)
 		if mower.want != Vector2.ZERO: hud.hint_done()
-		var hint_msg := garden.pond.hint(mower) if (Game.is_pond() and garden.pond) else lawn.routes.hint(mower)
+		var hint_msg := ""
+		if Game.is_greenhouse() and garden.greenhouse:
+			hint_msg = garden.greenhouse.hint(mower)
+		elif Game.is_pond() and garden.pond:
+			hint_msg = garden.pond.hint(mower)
+		else:
+			hint_msg = lawn.routes.hint(mower)
 		if hint_msg == "" and Game.orchard and mower.fresh() > 0.05:
 			var req := lawn.required_passes_at(mower.ground())
 			if req > Game.cut_power():
 				hint_msg = "Dense brambles · %d passes (upgrade Bramble Mulcher)" % req if req >= 3 else "Thick weeds · %d passes" % req
 		hud.route_hint(hint_msg, dt)
+		var solar_pad := Greenhouse.on_solar_pad(mower.ground()) if (Game.is_greenhouse() and garden.greenhouse) else -1
+		if Game.is_greenhouse() and garden.greenhouse:
+			garden.greenhouse.set_solar_active(solar_pad, dt)
 		if not (preview and preview.unlimited):
-			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
+			if solar_pad >= 0:
+				if _battery < 0.999:
+					Sfx.play_solar_charge()
+				_battery = minf(1.0, _battery + dt * Game.solar_recharge_rate())
+			else:
+				_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
 		var w_flow := weather.flow_multiplier() if weather else 1.0
@@ -773,10 +816,14 @@ func _process(dt: float) -> void:
 			if at.y < -gate_edge and mower.want.y < -0.5:
 				if Game.lawn_id == "front" and _won: _travel("orchard")
 				elif Game.lawn_id == "orchard" and _won: _travel("pond")
+				elif Game.lawn_id == "pond" and _won: _travel("greenhouse")
 			elif at.y > gate_edge and mower.want.y > 0.5:
 				if Game.lawn_id == "orchard": _travel("front")
 				elif Game.lawn_id == "pond": _travel("orchard")
+				elif Game.lawn_id == "greenhouse": _travel("pond")
 	else:
+		if Game.is_greenhouse() and garden.greenhouse:
+			garden.greenhouse.set_solar_active(-1, dt)
 		mower.want = Vector2.ZERO
 		flow = 0.0
 		Sfx.reset_flow()
@@ -885,7 +932,7 @@ func _shot(interpolated := true) -> Array:
 			return [m + Vector3(-0.30 + drift, 0.50, 1.95), m + Vector3(-0.62, 0.47, 0.0), 40.0, 2.1]
 		State.DOCKED:
 			var sway := sin(_time * 0.3) * 0.05 * shake
-			return [m + Vector3(-0.95 + sway, 0.62, -1.75), m + Vector3(-0.50, 0.10, 0.0), 48.0 if (Game.orchard or Game.is_pond()) else 38.0, 1.95]
+			return [m + Vector3(-0.95 + sway, 0.62, -1.75), m + Vector3(-0.50, 0.10, 0.0), 48.0 if (Game.orchard or Game.is_pond() or Game.is_greenhouse()) else 38.0, 1.95]
 		_:
 			var ahead := Vector3(mower.velocity.x, 0, mower.velocity.y) * 0.35 * shake
 			var dist := 3.9 * _zoom

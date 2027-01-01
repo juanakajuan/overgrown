@@ -402,6 +402,7 @@ func _lawn_tag_text(lawn_id: String) -> String:
 		"front": return "Front Lawn"
 		"orchard": return "Orchard"
 		"pond": return "The Pond"
+		"greenhouse": return "The Greenhouse"
 		_: return "Season"
 
 
@@ -411,6 +412,7 @@ func _lawn_tag_color(lawn_id: String, disc: bool) -> Color:
 		"front": return Color("e2f0cb")
 		"orchard": return Color("ffe8b8")
 		"pond": return Color("ccf2ed")
+		"greenhouse": return Color("d4f2dc")
 		_: return Color("f4d9ce")
 
 

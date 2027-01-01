@@ -83,6 +83,7 @@ func _ready() -> void:
 	lawn_choice.add_item("Front lawn")
 	lawn_choice.add_item("Orchard")
 	lawn_choice.add_item("The Pond")
+	lawn_choice.add_item("The Greenhouse")
 	lawn_choice.item_selected.connect(_on_lawn_selected)
 	left.add_child(lawn_choice)
 	_slider(left, "Restoration", progress, 100)
@@ -193,7 +194,7 @@ func _ready() -> void:
 	golden_slider.value_changed.connect(_on_golden_changed)
 	right.add_child(HSeparator.new())
 	right.add_child(Ui.label("Adaptive Music", Ui.strong, Ui.LEAD, Ui.INK))
-	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond"]:
+	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond", "The Greenhouse"]:
 		music_choice.add_item(item)
 	music_choice.item_selected.connect(_on_music_selected)
 	right.add_child(music_choice)
@@ -290,6 +291,7 @@ func _capture_snapshot() -> void:
 		unlocked = Game.unlocked.duplicate(),
 		orchard_unlocked = Game.orchard_unlocked,
 		pond_unlocked = Game.pond_unlocked,
+		greenhouse_unlocked = Game.greenhouse_unlocked,
 		masks = saved_masks,
 		coins = Game.coins,
 		levels = Game.levels.duplicate(),
@@ -346,7 +348,9 @@ func _on_lawn_selected(idx: int) -> void:
 	_mark_dirty()
 	Game.masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
 	Game.lawn_id = next_lawn
-	if next_lawn == "pond":
+	if next_lawn == "greenhouse":
+		Game.unlock_greenhouse()
+	elif next_lawn == "pond":
 		Game.unlock_pond()
 	else:
 		Game.unlock_lawn(next_lawn)
@@ -381,7 +385,10 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	var u := Game.UPGRADES[id]
 	var tier := int(u.get("tier", 1))
 	var t2_cap := int(u.get("t2_cap", u.cap))
-	if (tier >= 3 and level > 0) or (u.has("t3_cap") and level > t2_cap):
+	var t3_cap := int(u.get("t3_cap", t2_cap))
+	if (tier >= 4 and level > 0) or (u.has("t4_cap") and level > t3_cap):
+		Game.unlock_greenhouse()
+	elif (tier >= 3 and level > 0) or (u.has("t3_cap") and level > t2_cap):
 		Game.unlock_pond()
 	elif (tier >= 2 and level > 0) or (u.has("t2_cap") and level > int(u.cap)):
 		Game.unlock_orchard()
@@ -560,7 +567,7 @@ func _on_golden_changed(val: float) -> void:
 func _on_music_selected(idx: int) -> void:
 	if _syncing: return
 	_mark_dirty()
-	var ids: Array[StringName] = [&"", &"front", &"orchard", &"pond"]
+	var ids: Array[StringName] = [&"", &"front", &"orchard", &"pond", &"greenhouse"]
 	Music.set_track_override(ids[clampi(idx, 0, ids.size() - 1)], 0.6)
 	if music_status:
 		music_status.text = Music.status_summary()
@@ -961,14 +968,18 @@ func _apply_configured() -> void:
 	Game.reset()
 	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
 	Game.unlock_lawn(Game.lawn_id)
-	if Game.is_pond(): Game.unlock_pond()
+	if Game.is_greenhouse(): Game.unlock_greenhouse()
+	elif Game.is_pond(): Game.unlock_pond()
 	for id in upgrades:
 		var lvl := int(upgrades[id].value)
 		Game.levels[id] = lvl
 		var u := Game.UPGRADES[id]
 		var tier := int(u.get("tier", 1))
 		var t2_cap := int(u.get("t2_cap", u.cap))
-		if (tier >= 3 and lvl > 0) or (u.has("t3_cap") and lvl > t2_cap):
+		var t3_cap := int(u.get("t3_cap", t2_cap))
+		if (tier >= 4 and lvl > 0) or (u.has("t4_cap") and lvl > t3_cap):
+			Game.unlock_greenhouse()
+		elif (tier >= 3 and lvl > 0) or (u.has("t3_cap") and lvl > t2_cap):
 			Game.unlock_pond()
 		elif (tier >= 2 and lvl > 0) or (u.has("t2_cap") and lvl > int(u.cap)):
 			Game.unlock_orchard()
@@ -1067,7 +1078,7 @@ func _toggle(open: bool) -> void:
 	if main.weather:
 		weather_choice.selected = main.weather.override_state + 1
 		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
-	var m_ids: Array[StringName] = [&"", &"front", &"orchard", &"pond"]
+	var m_ids: Array[StringName] = [&"", &"front", &"orchard", &"pond", &"greenhouse"]
 	music_choice.selected = maxi(0, m_ids.find(Music.track_override))
 	if music_status:
 		music_status.text = Music.status_summary()
@@ -1089,6 +1100,7 @@ func _restore_run() -> void:
 	Game.unlocked.assign(_snapshot.unlocked)
 	Game.orchard_unlocked = _snapshot.orchard_unlocked
 	Game.pond_unlocked = _snapshot.pond_unlocked
+	Game.greenhouse_unlocked = _snapshot.greenhouse_unlocked
 	for id: String in Game.masks:
 		Game.masks[id] = (_snapshot.masks[id] as PackedByteArray).duplicate()
 	Game.coins = _snapshot.coins

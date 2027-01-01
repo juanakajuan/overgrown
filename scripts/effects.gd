@@ -338,6 +338,75 @@ static func reed_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 	return p
 
 
+## One-shot emerald ivy leaves flung from a sheared vine clump. Frees itself.
+static func ivy_debris(parent: Node, at: Vector3) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 46
+	p.lifetime = 1.1
+	p.one_shot = true
+	p.explosiveness = 0.90
+	p.position = at
+	p.local_coords = false
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.24
+	m.direction = Vector3.UP
+	m.spread = 62.0
+	m.initial_velocity_min = 1.5
+	m.initial_velocity_max = 3.6
+	m.gravity = Vector3(0, -4.4, 0)
+	m.damping_min = 1.0
+	m.damping_max = 2.4
+	m.angular_velocity_min = -420
+	m.angular_velocity_max = 420
+	m.particle_flag_rotate_y = true
+	m.scale_min = 0.65
+	m.scale_max = 1.35
+	m.scale_curve = _curve([Vector2(0, 0.8), Vector2(0.15, 1.0), Vector2(0.8, 0.85), Vector2(1, 0)])
+	m.color_initial_ramp = _ramp({0.0: Color("1a5e3a"), 0.45: Color("328c54"), 0.8: Color("66b868"), 1.0: Color("d9f2b8")})
+	p.process_material = m
+	var q := QuadMesh.new()
+	q.size = Vector2(0.036, 0.068)
+	var s := StandardMaterial3D.new()
+	s.vertex_color_use_as_albedo = true
+	s.cull_mode = BaseMaterial3D.CULL_DISABLED
+	s.roughness = 0.62
+	s.backlight_enabled = true
+	s.backlight = Color(0.28, 0.62, 0.34)
+	q.material = s
+	p.draw_pass_1 = q
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.emitting = true
+	return p
+
+
+## Looping warm golden solar motes rising from an active solar recharge pad.
+static func solar_motes() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 28
+	p.lifetime = 1.25
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	m.emission_ring_axis = Vector3.UP
+	m.emission_ring_radius = 1.15
+	m.emission_ring_inner_radius = 0.15
+	m.emission_ring_height = 0.06
+	m.direction = Vector3.UP
+	m.spread = 14.0
+	m.initial_velocity_min = 0.65
+	m.initial_velocity_max = 1.35
+	m.gravity = Vector3(0, 0.2, 0)
+	m.scale_min = 0.5
+	m.scale_max = 1.1
+	m.scale_curve = _curve([Vector2(0, 0.0), Vector2(0.2, 1.0), Vector2(0.85, 0.8), Vector2(1, 0.0)])
+	m.color_initial_ramp = _ramp({0.0: Color(1.0, 0.86, 0.36, 0.9), 0.6: Color(1.0, 0.95, 0.62, 0.95), 1.0: Color(0.7, 1.0, 0.86, 0.85)})
+	p.process_material = m
+	p.draw_pass_1 = _droplet_mesh(0.085)
+	return p
+
+
 ## One-shot water droplet ring from the mower splashing in the shallows. Frees itself.
 static func water_splash(parent: Node, at: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()

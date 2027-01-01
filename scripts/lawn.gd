@@ -53,6 +53,7 @@ var first := FIRST
 var dock := DOCK
 var obstacles: Array[Vector3] = OBSTACLES
 var pond: Pond
+var greenhouse: Greenhouse
 
 const FLOWERS: Array[Dictionary] = [
 	{path = "res://assets/models/dandelion_01/dandelion_01.gltf", height = 0.36, count = 90, color = Color(1.0, 0.78, 0.1), clumps = 7},
@@ -97,10 +98,12 @@ var _ground_material: ShaderMaterial
 
 
 static func at_gate(x: float) -> bool:
-	return absf(x) < 1.8 if (Game.orchard or Game.is_pond()) else absf(x - FRONT_GATE.x) < 0.9
+	return absf(x) < 1.8 if (Game.orchard or Game.is_pond() or Game.is_greenhouse()) else absf(x - FRONT_GATE.x) < 0.9
 
 
 static func path_x(z: float) -> float:
+	if Game.is_greenhouse():
+		return 0.0
 	if Game.is_pond():
 		return Pond.path_x(z)
 	if Game.orchard:
@@ -112,16 +115,26 @@ static func path_x(z: float) -> float:
 
 
 static func path_scale(z: float) -> float:
+	if Game.is_greenhouse():
+		return 1.0
 	var slope := (path_x(z + 0.1) - path_x(z - 0.1)) / 0.2 if (Game.orchard or Game.is_pond()) else 4.5 * 0.22 * cos((9.6 - z) * 0.22)
 	return sqrt(1.0 + slope * slope)
 
 
 static func path_distance(p: Vector2) -> float:
+	if Game.is_greenhouse():
+		return maxf(0.0, Greenhouse.walkway_sdf(p) + 0.65)
 	return absf(p.x - path_x(p.y)) / path_scale(p.y)
 
 
 func setup(saved_mask: PackedByteArray, percent := 0) -> void:
-	if Game.is_pond():
+	if Game.is_greenhouse():
+		half = Greenhouse.HALF
+		map_size = Greenhouse.SIZE
+		dock = Greenhouse.DOCK
+		obstacles = Greenhouse.OBSTACLES.duplicate()
+		_noise.seed = 103
+	elif Game.is_pond():
 		half = Pond.HALF
 		map_size = Pond.SIZE
 		dock = Pond.DOCK
@@ -234,9 +247,18 @@ func _grow_field() -> PackedByteArray:
 				var grown_pond := Pond.field_growth(p, n, tough, height)
 				tough = grown_pond.x
 				height = grown_pond.y
+			elif Game.is_greenhouse():
+				var grown_gh := Greenhouse.field_growth(p, n, tough, height)
+				tough = grown_gh.x
+				height = grown_gh.y
 			var density := smoothstep(0.52, 0.80, absf(p.x - center) / width + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
 			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
-			if Game.is_pond():
+			if Game.is_greenhouse():
+				if Greenhouse.is_on_walkway(p) or Greenhouse.is_planter(p):
+					density = 0.0
+				else:
+					density = smoothstep(0.05, 0.35, Greenhouse.walkway_sdf(p)) * smoothstep(0.08, 0.36, Greenhouse.planter_sdf(p)) * smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
+			elif Game.is_pond():
 				if Pond.is_water(p) or Pond.on_crossing(p):
 					density = 0.0
 				else:
@@ -287,6 +309,8 @@ func _required_passes(i: int) -> int:
 		return 1
 	if Game.is_pond():
 		return Pond.required_passes(field_data[i + 1])
+	if Game.is_greenhouse():
+		return Greenhouse.required_passes(field_data[i + 1])
 	return 1
 
 
@@ -381,6 +405,7 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 	var x_hi := mini(floori(cx + r), hi)
 	var is_orchard := Game.orchard
 	var is_pond := Game.is_pond()
+	var is_greenhouse := Game.is_greenhouse()
 	var inv_step := GUIDE_BINS / (half * 2.0)
 	var half_map := map_size * 0.5
 	var max_edge := RES - first
@@ -406,6 +431,8 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 				elif t >= WEEDS_TOUGH: req = 2
 			elif is_pond:
 				req = Pond.required_passes(field_data[i + 1])
+			elif is_greenhouse:
+				req = Greenhouse.required_passes(field_data[i + 1])
 			if req <= power:
 				after = maxi(before, int(minf(amount, 1.0) * 255))
 			elif before < 200 and amount >= 0.5:
@@ -533,6 +560,7 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 	m.set_shader_parameter(&"max_height", MAX_HEIGHT)
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
+	m.set_shader_parameter(&"greenhouse", Game.is_greenhouse())
 	for k: StringName in params:
 		m.set_shader_parameter(k, params[k])
 	_materials.append(m)
@@ -713,6 +741,7 @@ func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	m.set_shader_parameter(&"ambient_occlusion", Settings.get_value(&"ambient_occlusion"))
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
+	m.set_shader_parameter(&"greenhouse", Game.is_greenhouse())
 	m.set_shader_parameter(&"dock", dock)
 	m.set_shader_parameter(&"map_size", map_size)
 	m.set_shader_parameter(&"lawn_half", half)
@@ -741,7 +770,7 @@ func _build_flowers() -> void:
 		var parts := Props.meshes(kind.path)
 		var lists: Array[Array] = []
 		for p in parts: lists.append([])
-		for c in kind.clumps * (3 if (Game.orchard or Game.is_pond()) else 1):
+		for c in kind.clumps * (3 if (Game.orchard or Game.is_pond() or Game.is_greenhouse()) else 1):
 			var center := Vector2(rng.randf_range(-half + 1.0, half - 1.0), rng.randf_range(-half + 1.0, half - 2.0))
 			for i in kind.count / kind.clumps:
 				var at := center + Vector2.from_angle(rng.randf() * TAU) * absf(rng.randfn(0, 0.95))

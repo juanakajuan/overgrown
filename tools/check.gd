@@ -220,6 +220,7 @@ func _run() -> void:
 	_check_weather()
 	await _orchard()
 	await _pond()
+	await _greenhouse()
 	await _prestige()
 	await _cosmetics()
 	await _journal()
@@ -636,18 +637,131 @@ func _pond() -> void:
 	# Pond completion.
 	main.lawn.cut(Vector2.ZERO, 36.0, Vector2.UP, 12)
 	await wait(0.2)
-	expect("Pond completion earns golden lotus and 3000 coins", main._won and main.hud._banner_title.text == "Pond restored" and Game.coins >= pond_coins + 3000)
-	# Far north fence in Pond stops mower; south gate returns to Orchard.
-	main.mower.place(Vector2(0, -(Pond.HALF - 0.6)), 0)
-	key(KEY_W, true)
-	await wait(0.6)
-	key(KEY_W, false)
-	expect("Pond far north fence stops the mower", Game.is_pond() and main.state == main.State.MOWING and main.mower.ground().y < -(Pond.HALF - 0.6))
+	expect("Pond completion earns golden lotus, 3000 coins, and unlocks Greenhouse", main._won and Game.is_lawn_unlocked("greenhouse") and not main.garden.gate.visible and main.hud._banner_title.text == "Pond restored" and Game.coins >= pond_coins + 3000)
+	# South gate returns to Orchard.
 	main.mower.place(Vector2(0, Pond.HALF - 1.8), PI)
 	key(KEY_S, true)
 	await wait(1.5)
 	key(KEY_S, false)
 	expect("driving south from Pond returns to Orchard north gate", Game.orchard and main.mower.ground().distance_to(Lawn.ORCHARD_NORTH_GATE) < 2.5)
+
+
+func _greenhouse() -> void:
+	# 1. Backwards-compatible 3-lawn save migration: Pond >= 97% without greenhouse keys unlocks Greenhouse.
+	var pond_mask := PackedByteArray()
+	pond_mask.resize(Lawn.RES * Lawn.RES * 4)
+	for i in range(0, pond_mask.size(), 4):
+		pond_mask[i] = 255
+	var f := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({
+		coins = 9876,
+		levels = {blades = 11, battery = 11, motor = 10, sharp = 8, mulch = 10, buddy = 0, bramble = 4, overdrive = 5, reed_cutter = 3, hydro_turbine = 3},
+		found = ["pond_duck"],
+		runs = 18,
+		lawn = "pond",
+		unlocked = ["front", "orchard", "pond"],
+		orchard = false,
+		orchard_unlocked = true,
+		pond_unlocked = true,
+		lawn_progress = {front = 0.99, orchard = 0.98, pond = 0.98},
+		lawns = {pond = {mask = Marshalls.raw_to_base64(pond_mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = pond_mask.size()}},
+	}))
+	f.close()
+	Game.load_game()
+	main._build_lawn()
+	main.state = main.State.DOCKED
+	main.launch()
+	expect("3-lawn save migrates cleanly into Pond with Greenhouse unlocked and north gate open",
+		Game.is_pond() and main._won and Game.is_lawn_unlocked("greenhouse") and not main.garden.gate.visible and is_equal_approx(Game.coins, 9876))
+	# 2. Drive north through Pond's open gate into a fresh Greenhouse.
+	main.mower.place(Vector2(0, -(Pond.HALF - 1.8)), 0)
+	key(KEY_W, true)
+	await wait(1.6)
+	key(KEY_W, false)
+	expect("driving north from completed Pond enters a fresh Greenhouse", Game.is_greenhouse() and main.lawn.progress() == 0 and main.lawn.half == Greenhouse.HALF)
+	if not Game.is_greenhouse(): return
+	expect("entering Greenhouse unlocks Tier 4 upgrades and raised caps",
+		Game.greenhouse_unlocked and Game.is_unlocked(&"vine_shears") and Game.is_unlocked(&"solar_canopy") and Game.active_cap(&"blades") == 15 and Game.active_cap(&"bramble") == 6)
+	# 3. Planter bed collision slides smoothly outside the raised bed.
+	var bed_center := Greenhouse.PLANTER_BEDS[0].get_center()
+	var pushed: Vector2 = main.garden.greenhouse.collide(main.mower, bed_center, 1.0 / 60)
+	expect("raised planter bed collision pushes mower outward", pushed.distance_to(bed_center) > 0.05)
+	# 4. Tangled ivy vines resist without Vine Shears, clear by pushing, and shear cleanly with Vine Shears.
+	var vine_keys: Array = main.garden.greenhouse.vines.keys()
+	expect("Greenhouse spawns tangled ivy vine clumps", vine_keys.size() >= 20)
+	var push_vine: Vector2 = vine_keys[0]
+	var shear_vine: Vector2 = vine_keys[1]
+	main.mower.place(push_vine + Vector2.DOWN * 0.56, 0.0)
+	main.mower.want = Vector2.UP
+	main.mower._physics_process(1.0 / 60)
+	expect("tangled ivy resists without Vine Shears", main.garden.greenhouse.vines.has(push_vine))
+	for i in 55: main.mower._physics_process(1.0 / 60)
+	expect("pushing through tangled ivy clears it without teleporting", not main.garden.greenhouse.vines.has(push_vine) and main.mower.ground().distance_to(push_vine) < 1.8)
+	# Buy Tier 4 upgrades (Vine Shears & Solar Canopy) and verify harvest + SFX.
+	Game.coins = 100000.0
+	var snip_before: int = Sfx.sfx_counts.get(&"vine_snip", 0)
+	main._buy(&"vine_shears")
+	main._buy(&"solar_canopy")
+	expect("Tier 4 Vine Shears and Solar Canopy can be purchased", Game.levels[&"vine_shears"] == 1 and Game.levels[&"solar_canopy"] == 1)
+	var wallet := Game.coins
+	main.flow = 0.0
+	main.lawn.cut(shear_vine, 0.4, Vector2.UP, 24)
+	await wait(0.1)
+	expect("shearing tangled ivy pays bonus coins, boosts flow, and triggers vine SFX",
+		not main.garden.greenhouse.vines.has(shear_vine) and Game.coins >= wallet + Game.ivy_reward() and main.flow >= 0.13 and Sfx.sfx_counts.get(&"vine_snip", 0) > snip_before)
+	# 5. Mid-lawn solar recharge pad recharges battery and triggers warm glow + SFX.
+	var pad_pos := Greenhouse.SOLAR_PADS[0]
+	main._battery = 0.42
+	main.mower.charge = 0.42
+	var solar_sfx_before: int = Sfx.sfx_counts.get(&"solar_charge", 0)
+	main.mower.place(pad_pos, 0.0)
+	await wait(0.6)
+	expect("mid-lawn solar pad recharges battery, glows, and plays solar SFX",
+		main._battery > 0.55 and main.garden.greenhouse.active_pad == 0 and Sfx.sfx_counts.get(&"solar_charge", 0) > solar_sfx_before)
+	# 6. Hidden Greenhouse treasure, heirloom blooms, and conservatory wildlife return as you mow.
+	var find_spot: Vector2 = Greenhouse.FINDS[0].spot
+	main.lawn.cut(find_spot, 1.2, Vector2.UP, 20)
+	main.lawn.cut(Vector2(-8.0, 8.0), 10.0, Vector2.UP, 20)
+	main.lawn.cut(Vector2(8.0, 8.0), 10.0, Vector2.UP, 20)
+	await wait(0.25)
+	expect("Greenhouse treasure is discovered on cut", &"gh_watering_can" in Game.found)
+	expect("heirloom blooms, hummingbirds, and luna moths appear as Greenhouse restores",
+		main.garden.greenhouse._heirlooms.visible_instance_count > 5 and main.garden.greenhouse._hummingbirds.visible_instance_count > 0 and main.garden.greenhouse._luna_moths.visible_instance_count > 0)
+	# 7. Save/load roundtrip preserves Greenhouse state.
+	var gh_cells: int = main.lawn.cut_cells
+	var gh_coins := Game.coins
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	Game.greenhouse_unlocked = false
+	Game.levels[&"vine_shears"] = 0
+	Game.levels[&"solar_canopy"] = 0
+	Game.load_game()
+	main._build_lawn()
+	expect("Greenhouse save/load restores lawn, cuts, Tier 4 upgrades, finds and vines",
+		Game.is_greenhouse() and main.lawn.cut_cells == gh_cells and Game.levels[&"vine_shears"] == 1 and Game.levels[&"solar_canopy"] == 1 and Game.greenhouse_unlocked and &"gh_watering_can" in Game.found and shear_vine not in main.garden.greenhouse.vines)
+	# 8. Seamless 4-lawn dock travel.
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("Greenhouse dock shows 3 travel buttons to Pond, Orchard, and Front lawn",
+		main.hud._travel.visible and main.hud._travel_alt.visible and main.hud._travel_third.visible)
+	await main._travel("front")
+	expect("dock travels from Greenhouse to Front lawn", Game.lawn_id == "front")
+	await main._travel("greenhouse")
+	expect("returning to Greenhouse preserves cuts without repaying", Game.is_greenhouse() and main.lawn.cut_cells == gh_cells and is_equal_approx(Game.coins, gh_coins))
+	# 9. Greenhouse completion earns golden orchid + 6000 coins.
+	main.lawn.cut(Vector2.ZERO, 30.0, Vector2.UP, 24)
+	await wait(0.25)
+	expect("Greenhouse completion earns golden orchid and 6000 coins",
+		main._won and main.hud._banner_title.text == "Estate restored" and Game.coins >= gh_coins + 6000)
+	# 10. Far north wall stops mower; south gate returns to Pond north gate.
+	main.mower.place(Vector2(0, -(Greenhouse.HALF - 0.6)), 0)
+	key(KEY_W, true)
+	await wait(0.6)
+	key(KEY_W, false)
+	expect("Greenhouse far north wall stops the mower", Game.is_greenhouse() and main.state == main.State.MOWING and main.mower.ground().y < -(Greenhouse.HALF - 0.6))
+	main.mower.place(Vector2(0, Greenhouse.HALF - 1.8), PI)
+	key(KEY_S, true)
+	await wait(1.5)
+	key(KEY_S, false)
+	expect("driving south from Greenhouse returns to Pond north gate", Game.is_pond() and main.mower.ground().distance_to(Pond.NORTH_GATE) < 2.5)
 
 
 func _prestige() -> void:
@@ -659,14 +773,15 @@ func _prestige() -> void:
 	main._build_lawn()
 	expect("legacy save without prestige loads as Season 1",
 		Game.prestige.season == 1 and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk() and not Game.prestige.can_prestige())
-	# 2. All three lawns are required, and the dock button appears once they are done.
+	# 2. All four lawns are required, and the dock button appears once they are done.
 	Game.prestige.mark_lawn_completed("front")
 	Game.prestige.mark_lawn_completed("orchard")
-	main.hud.show_shop(main.trip, main.lawn.progress())
-	expect("front and orchard alone cannot prestige", not Game.prestige.can_prestige() and not main.hud._prestige_btn.visible)
 	Game.prestige.mark_lawn_completed("pond")
 	main.hud.show_shop(main.trip, main.lawn.progress())
-	expect("restoring all three lawns unlocks Next Season at the dock", Game.prestige.can_prestige() and main.hud._prestige_btn.visible)
+	expect("front, orchard, and pond alone cannot prestige", not Game.prestige.can_prestige() and not main.hud._prestige_btn.visible)
+	Game.prestige.mark_lawn_completed("greenhouse")
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("restoring all four lawns unlocks Next Season at the dock", Game.prestige.can_prestige() and main.hud._prestige_btn.visible)
 	expect("Season Perks tab appears once prestige is available", main.hud._shop_tabs.visible and Game.prestige.is_perks_tab_visible())
 	# 3. Prompt opens and closes.
 	main.hud.open_prestige_prompt()
@@ -689,7 +804,7 @@ func _prestige() -> void:
 	await main._start_next_season()
 	expect("Next Season advances to Season 2 and awards 3 Season Seeds", Game.prestige.season == 2 and Game.prestige.tokens == 3 and Game.prestige.total_tokens_earned == 3)
 	expect("Next Season resets lawn, wallet, upgrades, finds and buddies",
-		Game.lawn_id == "front" and Game.unlocked == ["front"] and is_zero_approx(Game.coins) and Game.runs == 0 and Game.found.is_empty() and Game.levels[&"blades"] == 0 and Game.levels[&"reed_cutter"] == 0 and main.buddies.is_empty() and main.lawn.progress() == 0 and not main.hud._prestige_btn.visible)
+		Game.lawn_id == "front" and Game.unlocked == ["front"] and is_zero_approx(Game.coins) and Game.runs == 0 and Game.found.is_empty() and Game.levels[&"blades"] == 0 and Game.levels[&"reed_cutter"] == 0 and Game.levels[&"vine_shears"] == 0 and Game.levels[&"solar_canopy"] == 0 and main.buddies.is_empty() and main.lawn.progress() == 0 and not main.hud._prestige_btn.visible)
 	expect("Season 2 raises grass toughness and coin multiplier", Game.prestige.toughness_bonus() > 0 and Game.prestige.season_coin_multiplier() > 1.0)
 	expect("Next Season opens on the Season Perks tab", main.hud.get_shop_tab() == "perks" and main.hud._perks_box.visible)
 	# 5. Buy all four permanent perks and observe their live effects.
@@ -854,12 +969,12 @@ func _save_slots_and_title() -> void:
 
 func _journal() -> void:
 	# 1. Catalog counts across all 4 categories.
-	expect("journal catalog tracks 14 treasures, 8 wildlife, 7 botanicals, 7 milestones",
-		Game.journal.category_progress(&"treasures").y == 14
-		and Game.journal.category_progress(&"wildlife").y == 8
-		and Game.journal.category_progress(&"botanicals").y == 7
-		and Game.journal.category_progress(&"milestones").y == 7
-		and Game.journal.total_progress().y == 36)
+	expect("journal catalog tracks 18 treasures, 11 wildlife, 10 botanicals, 8 milestones",
+		Game.journal.category_progress(&"treasures").y == 18
+		and Game.journal.category_progress(&"wildlife").y == 11
+		and Game.journal.category_progress(&"botanicals").y == 10
+		and Game.journal.category_progress(&"milestones").y == 8
+		and Game.journal.total_progress().y == 47)
 
 	# 2. Legacy save without journal block auto-backfills found treasures & restored lawns.
 	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
@@ -914,8 +1029,9 @@ func _journal() -> void:
 	Game.sync_journal("front", 0.5)
 	Game.sync_journal("orchard", 0.5)
 	Game.sync_journal("pond", 0.5)
-	expect("restoring all 3 lawns to 50% discovers all 8 wildlife and 7 botanicals",
-		Game.journal.category_progress(&"wildlife").x == 8 and Game.journal.category_progress(&"botanicals").x == 7)
+	Game.sync_journal("greenhouse", 0.5)
+	expect("restoring all 4 lawns to 50% discovers all 11 wildlife and 10 botanicals",
+		Game.journal.category_progress(&"wildlife").x == 11 and Game.journal.category_progress(&"botanicals").x == 10)
 	main.hud._journal_panel.select_tab(&"wildlife")
 	await wait(0.05)
 	var seeds_before := Game.prestige.tokens
@@ -924,8 +1040,8 @@ func _journal() -> void:
 	if wild_btn:
 		wild_btn.pressed.emit()
 		await wait(0.05)
-	expect("Wildlife Sanctuary reward awards +900 coins and +1 Season Seed",
-		is_equal_approx(Game.coins - coins_before, 900.0)
+	expect("Wildlife Sanctuary reward awards +1200 coins and +1 Season Seed",
+		is_equal_approx(Game.coins - coins_before, 1200.0)
 		and Game.prestige.tokens == seeds_before + 1
 		and Game.journal.is_claimed(&"reward_all_wildlife"))
 
