@@ -33,7 +33,7 @@ varying vec3 v_extra;  // toughness, stripe, gust
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
-	vec2 facing = normalize(MODEL_MATRIX[0].xz);
+	vec2 facing = MODEL_MATRIX[0].xz; // rigid, yaw-only instance transforms
 	vec4 r = INSTANCE_CUSTOM;
 	vec2 uv = root.xz / map_size + 0.5;
 	vec4 field = textureLod(field_tex, uv, 0.0);
@@ -42,54 +42,58 @@ void vertex() {
 	golden = smoothstep(0.1, 0.48, cut.a);
 	float c = (orchard || pond) ? cut.r : smoothstep(0.25, 0.75, cut.r);
 	float presence = seed_heads ? max(golden, step(0.45, field.g)) * step(0.7, field.a) * (1.0 - step(0.25, cut.r)) : field.a;
-	float to_cam = distance(root, CAMERA_POSITION_WORLD);
+	// Skip wind, mower interaction and bending for empty ground and missing seeds.
+	if (presence < r.x * 0.96 + 0.02) {
+		VERTEX = root - vec3(0.0, 0.05, 0.0);
+	} else {
+		float to_cam = distance(root, CAMERA_POSITION_WORLD);
 
-	float h = field.r * max_height * (0.62 + 0.62 * r.y * r.y);
-	if (seed_heads) h *= 1.28;
-	h = mix(h, min(h, 0.026 + 0.012 * r.y), c);
+		float h = field.r * max_height * (0.62 + 0.62 * r.y * r.y);
+		if (seed_heads) h *= 1.28;
+		h = mix(h, min(h, 0.026 + 0.012 * r.y), c);
 
-	// resting lean, then wind, then whatever is driving past
-	vec2 lean = facing * (0.18 + 0.55 * r.z);
-	float gust = textureLod(noise_tex, root.xz * 0.035 - wind_dir * TIME * 0.055, 0.0).r;
-	gust = smoothstep(0.35, 0.8, gust);
-	float flutter = sin(TIME * (3.0 + 2.5 * r.w) + r.x * 6.283 + root.x * 2.0) * 0.06;
-	lean += wind_dir * wind_strength * (0.10 + 0.62 * gust + flutter);
-	vec2 mow_dir = cut.gb * 2.0 - 1.0;
-	lean = mix(lean, mow_dir * 0.85 + facing * 0.28, c);
-	float squash = 1.0;
-	for (int i = 0; i < 3; i++) {
-		vec2 away = root.xz - pushers[i].xz;
-		float d = length(away);
-		float f = smoothstep(pushers[i].w, pushers[i].w * 0.45, d) * (1.0 - c);
-		lean = mix(lean, away / max(d, 0.001) * 1.25, f);
-		squash *= 1.0 - 0.45 * f;
+		// resting lean, then wind, then whatever is driving past
+		vec2 lean = facing * (0.18 + 0.55 * r.z);
+		float gust = textureLod(noise_tex, root.xz * 0.035 - wind_dir * TIME * 0.055, 0.0).r;
+		gust = smoothstep(0.35, 0.8, gust);
+		float flutter = sin(TIME * (3.0 + 2.5 * r.w) + r.x * 6.283 + root.x * 2.0) * 0.06;
+		lean += wind_dir * wind_strength * (0.10 + 0.62 * gust + flutter);
+		vec2 mow_dir = cut.gb * 2.0 - 1.0;
+		lean = mix(lean, mow_dir * 0.85 + facing * 0.28, c);
+		float squash = 1.0;
+		for (int i = 0; i < 3; i++) {
+			vec2 away = root.xz - pushers[i].xz;
+			float d = length(away);
+			float f = smoothstep(pushers[i].w, pushers[i].w * 0.45, d) * (1.0 - c);
+			lean = mix(lean, away / max(d, 0.001) * 1.25, f);
+			squash *= 1.0 - 0.45 * f;
+		}
+		h *= squash;
+		float bend = min(length(lean), 1.3);
+		vec2 dir = lean / max(length(lean), 0.001);
+		float a = bend * t * 0.95;
+		vec3 pos = root;
+		pos.xz += dir * h * t * sin(a);
+		pos.y += h * t * cos(a * 0.9);
+		vec3 tangent = normalize(vec3(dir.x * sin(a), cos(a), dir.y * sin(a)));
+
+		vec3 side = vec3(-facing.y, 0.0, facing.x);
+		vec3 cam_side = normalize(cross(vec3(0.0, 1.0, 0.0), CAMERA_POSITION_WORLD - root));
+		side = normalize(mix(side, cam_side * sign(dot(side, cam_side) + 0.0001), 0.45));
+		float w = mix(0.0030, 0.0052, r.x) * width_scale * (1.0 + to_cam * 0.085);
+		float shape = seed_heads
+			? mix(0.32, 1.55 * sin(clamp((t - 0.72) / 0.28, 0.0, 1.0) * 3.14159), step(0.72, t))
+			: mix(1.0 - t * t, 1.05, c * 0.75);
+		pos += side * UV.x * w * shape;
+
+		vec3 n = normalize(cross(side, tangent));
+		n *= sign(dot(n, CAMERA_POSITION_WORLD - root) + 0.0001);
+		v_normal = normalize(n * 0.55 + side * UV.x * 0.45 + vec3(0.0, mix(0.75, 1.3, c), 0.0));
+		VERTEX = pos;
+		NORMAL = v_normal;
+		v_data = vec4(t, c, field.b, r.w);
+		v_extra = vec3(field.g, dot(mow_dir, normalize((root - CAMERA_POSITION_WORLD).xz)), gust);
 	}
-	h *= squash;
-	float bend = min(length(lean), 1.3);
-	vec2 dir = lean / max(length(lean), 0.001);
-	float a = bend * t * 0.95;
-	vec3 pos = root;
-	pos.xz += dir * h * t * sin(a);
-	pos.y += h * t * cos(a * 0.9);
-	vec3 tangent = normalize(vec3(dir.x * sin(a), cos(a), dir.y * sin(a)));
-
-	vec3 side = normalize(vec3(-facing.y, 0.0, facing.x));
-	vec3 cam_side = normalize(cross(vec3(0.0, 1.0, 0.0), CAMERA_POSITION_WORLD - root));
-	side = normalize(mix(side, cam_side * sign(dot(side, cam_side) + 0.0001), 0.45));
-	float w = mix(0.0030, 0.0052, r.x) * width_scale * (1.0 + to_cam * 0.085);
-	float shape = seed_heads
-		? mix(0.32, 1.55 * sin(clamp((t - 0.72) / 0.28, 0.0, 1.0) * 3.14159), step(0.72, t))
-		: mix(1.0 - t * t, 1.05, c * 0.75);
-	pos += side * UV.x * w * shape * step(r.x * 0.96 + 0.02, presence);
-	if (presence < r.x * 0.96 + 0.02) pos = root - vec3(0.0, 0.05, 0.0);
-
-	vec3 n = normalize(cross(side, tangent));
-	n *= sign(dot(n, CAMERA_POSITION_WORLD - root) + 0.0001);
-	v_normal = normalize(n * 0.55 + side * UV.x * 0.45 + vec3(0.0, mix(0.75, 1.3, c), 0.0));
-	VERTEX = pos;
-	NORMAL = v_normal;
-	v_data = vec4(t, c, field.b, r.w);
-	v_extra = vec3(field.g, dot(mow_dir, normalize((root - CAMERA_POSITION_WORLD).xz)), gust);
 }
 
 void fragment() {

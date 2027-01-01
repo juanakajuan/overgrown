@@ -10,6 +10,8 @@ uniform sampler2D soil_r : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_d : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stone_r : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec4 pushers[3];
+uniform bool ambient_occlusion;
 uniform bool orchard;
 uniform bool pond = false;
 uniform vec2 dock;
@@ -53,6 +55,26 @@ void vertex() {
 	BINORMAL = vec3(0.0, 0.0, 1.0);
 }
 
+// Sample nearby standing grass in world space so the contact band follows
+// the mower even when the blades themselves are outside the camera frustum.
+float canopy(vec2 uv) {
+	vec4 field = textureLod(field_tex, uv, 0.0);
+	return field.r * field.a * (1.0 - textureLod(cut_tex, uv, 0.0).r);
+}
+
+float ground_occlusion(vec2 uv) {
+	vec2 offset = vec2(0.15 / map_size, 0.0);
+	float shade = canopy(uv + offset) + canopy(uv - offset)
+		+ canopy(uv + offset.yx) + canopy(uv - offset.yx);
+	float occlusion = 0.19 * shade;
+	for (int i = 0; i < 3; i++) {
+		vec3 delta = wp - pushers[i].xyz;
+		float radius = i == 0 ? 0.52 : 0.34;
+		occlusion += 0.68 * (1.0 - smoothstep(0.0, radius * radius, dot(delta, delta)));
+	}
+	return 1.0 - min(occlusion, 0.78);
+}
+
 void fragment() {
 	vec2 uv = wp.xz / map_size + 0.5;
 	vec4 field = texture(field_tex, uv);
@@ -81,7 +103,11 @@ void fragment() {
 	ALBEDO = col;
 	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
 	NORMAL_MAP_DEPTH = 1.1;
-	ROUGHNESS = mix(0.95, texture(stone_r, pu).g * 0.9, k);
+	ROUGHNESS = mix(0.95, stone_arm.g * 0.9, k);
 	SPECULAR = mix(0.15, 0.4, k);
 	AO = mix(mix(0.6, 1.0, cut), stone_arm.r, k);
+	if (ambient_occlusion) {
+		AO *= ground_occlusion(uv);
+		AO_LIGHT_AFFECT = 0.4;
+	}
 }

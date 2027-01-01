@@ -15,7 +15,7 @@ const ORCHARD_HALF := 20.0   ## expanded 40x40 m Orchard fence line
 const ORCHARD_SIZE := 46.0   ## metres covered by Orchard maps (3 m margin per side)
 const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
-const BLADES_PER_ROW := 54        ## per chunk edge; coverage is a jittered square grid
+const BLADES_PER_ROW := [40, 54, 64]        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
 const FRONT_GATE := Vector2(-5.0, -11.0)
 const ORCHARD_GATE := Vector2(0.0, 19.0)
@@ -81,9 +81,13 @@ var _cut_tick := 0
 
 static var _fields: Dictionary[String, PackedByteArray] = {}   ## field_data by Game.lawn_id; fixed seeds, never written
 static var _field_meta: Dictionary[String, Dictionary] = {}   ## cached mowable_cells & initial _uncut_bins per lawn_id
-static var _blade_near_sets: Array[MultiMesh] = []
+static var _blade_near_sets: Dictionary[int, Array] = {}
 static var _blade_far_sets: Array[MultiMesh] = []
 static var _blade_seed_set: MultiMesh
+
+var _near_chunks: Dictionary[MultiMeshInstance3D, int] = {}
+var _near_material: ShaderMaterial
+var _ground_material: ShaderMaterial
 
 
 static func at_gate(x: float) -> bool:
@@ -520,18 +524,41 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 	return m
 
 
+func _apply_grass_detail(detail: int) -> void:
+	# All chunks share four jittered grids. Swap only their geometry, keeping
+	# the cut map, wind and gameplay state intact during live changes.
+	if not _blade_near_sets.has(detail):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 5
+		var mesh := _blade_mesh(2 + detail)
+		var grids: Array[MultiMesh] = []
+		for i in 4:
+			grids.append(_blade_multimesh(mesh, BLADES_PER_ROW[detail], rng))
+		_blade_near_sets[detail] = grids
+	_near_material.set_shader_parameter(&"width_scale", [2.25, 1.42, 1.15][detail])
+	for chunk in _near_chunks:
+		chunk.multimesh = _blade_near_sets[detail][_near_chunks[chunk]]
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == &"grass_detail": _apply_grass_detail(int(value))
+	if key == &"ambient_occlusion": _ground_material.set_shader_parameter(key, value)
+
+
 func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var near := _blade_material(field_tex, noise_tex, {&"width_scale": 1.42})
+	_near_material = _blade_material(field_tex, noise_tex, {})
+	var detail := int(Settings.get_value(&"grass_detail"))
+	_apply_grass_detail(detail)
+	Settings.changed.connect(_on_setting_changed)
 	var far := _blade_material(field_tex, noise_tex, {&"width_scale": 4.5})
 	var seeds := _blade_material(field_tex, noise_tex, {&"seed_heads": true, &"width_scale": 1.2})
-	if _blade_near_sets.is_empty():
-		var mesh := _blade_mesh(3)
+	if _blade_far_sets.is_empty():
 		for i in 4:
-			_blade_near_sets.append(_blade_multimesh(mesh, BLADES_PER_ROW, rng))
 			_blade_far_sets.append(_blade_multimesh(_blade_mesh(2), 18, rng))
 		_blade_seed_set = _blade_multimesh(_blade_mesh(4), 16, rng)
+	rng.seed = 42
 	var limit := half + 12.0
 	var n := int(ceil(limit / CHUNK))
 	for gz in range(-n, n):
@@ -539,7 +566,10 @@ func _build_blades(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 			var at := Vector3((gx + 0.5) * CHUNK, 0, (gz + 0.5) * CHUNK)
 			var inside := absf(at.x) < half + 1.6 and absf(at.z) < half + 1.6
 			if at.z > limit or absf(at.x) > limit: continue
-			var blades := _chunk(_blade_near_sets[rng.randi() % 4] if inside else _blade_far_sets[rng.randi() % 4], near if inside else far, at, rng)
+			var grid := rng.randi() % 4
+			var mm: MultiMesh = _blade_near_sets[detail][grid] if inside else _blade_far_sets[grid]
+			var blades := _chunk(mm, _near_material if inside else far, at, rng)
+			if inside: _near_chunks[blades] = grid
 			blades.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if not inside: continue
 			var seed_chunk := _chunk(_blade_seed_set, seeds, at, rng)
@@ -560,6 +590,9 @@ func _chunk(mm: MultiMesh, mat: Material, at: Vector3, rng: RandomNumberGenerato
 func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://shaders/ground.gdshader")
+	_ground_material = m
+	_materials.append(m)
+	m.set_shader_parameter(&"ambient_occlusion", Settings.get_value(&"ambient_occlusion"))
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
 	m.set_shader_parameter(&"dock", dock)
