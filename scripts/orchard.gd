@@ -95,7 +95,7 @@ func harvest(lawn: Lawn) -> int:
 		var t := create_tween()
 		t.tween_property(apple, "position:y", 0.72, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		t.parallel().tween_property(apple, "rotation:z", 4.0, 0.24)
-		t.tween_callback(Effects.burst.bind(self, apple.position + Vector3.UP * 0.58, Color("ff4332"), true))
+		t.tween_callback(Effects.apple_squish.bind(self, apple.position + Vector3.UP * 0.35))
 		t.tween_property(apple, "scale", Vector3.ZERO, 0.12)
 		t.tween_callback(apple.queue_free)
 	return count

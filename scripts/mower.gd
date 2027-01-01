@@ -34,6 +34,7 @@ var _spin := 0.0
 var _reach := 0.95
 var _blink := 2.0
 var _joy := 0.0
+var _bounce := 0.0
 var _wobble := Vector2.ZERO
 var _wobble_vel := Vector2.ZERO
 var _last_vel := Vector2.ZERO
@@ -113,6 +114,7 @@ func place(at: Vector2, heading: float) -> void:
 func forward() -> Vector2: return Vector2(-sin(_heading), -cos(_heading))
 func ground() -> Vector2: return Vector2(position.x, position.z)
 func cheer() -> void: _joy = 1.0
+func celebrate_upgrade() -> void: _joy = 1.0; _bounce = 1.0
 
 
 func _physics_process(dt: float) -> void:
@@ -256,7 +258,17 @@ func _process(dt: float) -> void:
 	_model.rotation.x = lerpf(_model.rotation.x, clampf(accel.dot(forward()) * 0.012, -0.08, 0.08), dt * 8)
 	_model.rotation.z = lerpf(_model.rotation.z, clampf(accel.dot(side) * 0.010, -0.09, 0.09), dt * 8)
 	_joy = maxf(0, _joy - dt * 1.4)
-	_model.position.y = absf(sin(_joy * PI * 2.5)) * _joy * 0.12
+	_bounce = maxf(0.0, _bounce - dt * 2.2)
+	var hop := absf(sin(_joy * PI * 2.5)) * _joy * 0.12
+	if _bounce > 0.0:
+		var wave := sin(_bounce * PI * 2.0)
+		hop = maxf(hop, absf(wave) * _bounce * 0.16)
+		var stretch := 1.0 + wave * _bounce * 0.10
+		var squash := 1.0 / sqrt(maxf(stretch, 0.5))
+		_model.scale = Vector3(squash, stretch, squash)
+	elif _model.scale != Vector3.ONE:
+		_model.scale = _model.scale.lerp(Vector3.ONE, 1.0 - exp(-dt * 16.0))
+	_model.position.y = hop
 
 	_wobble_vel += (-_wobble * 190.0 - _wobble_vel * 5.0 - Vector2(accel.dot(side), accel.dot(forward())) * 1.6) * dt
 	_wobble += _wobble_vel * dt

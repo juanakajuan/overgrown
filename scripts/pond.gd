@@ -484,7 +484,7 @@ func _clear_reed(p: Vector2) -> void:
 	var t := create_tween()
 	t.tween_property(clump, "position:y", 0.55, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(clump, "scale", Vector3.ZERO, 0.22)
-	t.tween_callback(Effects.burst.bind(self, clump.position + Vector3.UP * 0.45, Color("b9c97a"), false))
+	t.tween_callback(Effects.reed_debris.bind(self, clump.position + Vector3.UP * 0.45))
 	t.tween_callback(clump.queue_free)
 
 

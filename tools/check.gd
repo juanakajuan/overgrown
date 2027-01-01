@@ -174,11 +174,53 @@ func _run() -> void:
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
+	_check_audio_and_feel()
 	await _orchard()
 	await _pond()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
+	Sfx.shutdown()
+	expect("shutdown stops motor and ambient loops", not Sfx._motor.playing and not Sfx._breeze_player.playing and not Sfx._water_amb_player.playing)
 	get_tree().quit(mini(failed, 1))
+
+
+func _check_audio_and_feel() -> void:
+	expect("upgrade purchase played the fanfare", Sfx.sfx_counts.get(&"upgrade_fanfare", 0) > 0)
+	main.mower.celebrate_upgrade()
+	expect("celebrate_upgrade starts the bounce", main.mower._bounce > 0.0)
+	Sfx.play_bramble_crunch(0.9)
+	Sfx.play_reed_slice(0.9)
+	Sfx.play_water_splash(0.8)
+	Sfx.play_apple_squish(0.5)
+	expect("bramble crunch sfx records a play", Sfx.sfx_counts.get(&"bramble_crunch", 0) >= 1)
+	expect("reed slice sfx records a play", Sfx.sfx_counts.get(&"reed_slice", 0) >= 1)
+	expect("water splash sfx records a play", Sfx.sfx_counts.get(&"water_splash", 0) >= 1)
+	expect("apple squish sfx records a play", Sfx.sfx_counts.get(&"apple_squish", 0) >= 1)
+	for fx in [Effects.bramble_debris(main, Vector3.ZERO), Effects.reed_debris(main, Vector3.ZERO), Effects.water_splash(main, Vector3.ZERO), Effects.apple_squish(main, Vector3.ZERO)]:
+		expect("debris effect emits particles", fx is GPUParticles3D and (fx as GPUParticles3D).emitting)
+		fx.queue_free()
+	var celebration: Node3D = Effects.upgrade_celebration(main, Vector3.ZERO)
+	var emitting_children := 0
+	for c in celebration.get_children():
+		if c is GPUParticles3D and (c as GPUParticles3D).emitting:
+			emitting_children += 1
+	expect("upgrade celebration has 2 emitting particle children", emitting_children == 2)
+	celebration.queue_free()
+	Sfx.set_ambient_state("front", 0.0)
+	var front_lo := Sfx.ambient_bird_gain
+	expect("front lawn starts with no frogs and quiet water", Sfx.ambient_frog_gain == 0.0 and Sfx.ambient_water_db <= -55.0)
+	Sfx.set_ambient_state("front", 0.9)
+	expect("restored front lawn raises bird gain", Sfx.ambient_bird_gain > front_lo + 0.5)
+	Sfx.set_ambient_state("pond", 0.0)
+	var pond_lo := Sfx.ambient_frog_gain
+	var water_lo := Sfx.ambient_water_db
+	Sfx.set_ambient_state("pond", 0.9)
+	expect("restored pond raises frog gain and water level", Sfx.ambient_frog_gain > pond_lo + 0.4 and Sfx.ambient_water_db > water_lo)
+	Settings.set_value(&"ambience_volume", 0)
+	var amb_bus := AudioServer.get_bus_index("Ambience")
+	expect("ambience volume 0 mutes the Ambience bus", AudioServer.is_bus_mute(amb_bus))
+	Settings.set_value(&"ambience_volume", 100)
+	expect("ambience volume 100 unmutes the Ambience bus", not AudioServer.is_bus_mute(amb_bus))
 
 
 func _orchard() -> void:
@@ -240,9 +282,11 @@ func _orchard() -> void:
 	Game.coins = wallet
 	expect("buying Bramble Mulcher raises cut power to 2", bought_t2)
 	var apple: Vector2 = main.garden.orchard._fallen.keys()[0]
+	var before_squish: int = Sfx.sfx_counts.get(&"apple_squish", 0)
 	main.lawn.cut(apple, 0.25, Vector2.UP, 3)
 	await wait(0.1)
 	expect("apple pays and boosts flow", Game.coins >= wallet + 35 and main.flow >= 0.17)
+	expect("harvesting an apple plays the squish sfx", Sfx.sfx_counts.get(&"apple_squish", 0) > before_squish)
 	main.lawn.cut(Orchard.FINDS[0].spot, 0.5, Vector2.UP, 3)
 	await wait(0.1)
 	await main._power_down()
@@ -357,9 +401,28 @@ func _pond() -> void:
 	main._buy(&"hydro_turbine")
 	expect("Hydro Turbine raises cut power and flow gain", Game.levels[&"hydro_turbine"] == 1 and Game.cut_power() == power_before + 1 and Game.flow_gain_scale() > 1.0)
 	wallet = Game.coins
+	var before_slice: int = Sfx.sfx_counts.get(&"reed_slice", 0)
 	main.lawn.cut(reed_pos, 0.35, Vector2.UP, 12)
 	await wait(0.1)
 	expect("harvesting a reed pays bonus coins and boosts flow", not main.garden.pond.reeds.has(reed_pos) and Game.coins >= wallet + Game.reed_reward() and main.flow >= 0.13)
+	expect("harvesting a reed plays the slice sfx", Sfx.sfx_counts.get(&"reed_slice", 0) > before_slice)
+	var splash_spot := Vector2.INF
+	for z in range(-16, 16):
+		for x in range(-16, 16):
+			var q := Vector2(x, z) * 0.5
+			if Pond.is_shallow(q) and not Pond.is_blocked_water(q):
+				splash_spot = q
+				break
+		if splash_spot != Vector2.INF: break
+	expect("Pond has a shallow water edge to splash at", splash_spot != Vector2.INF)
+	if splash_spot != Vector2.INF:
+		var before_splash: int = Sfx.sfx_counts.get(&"water_splash", 0)
+		main.mower.place(splash_spot, 0)
+		main.mower.velocity = Vector2(1.5, 0)
+		main._splash_fx_cd = 0.0
+		Sfx._last_splash = -1.0
+		main._process(0.016)
+		expect("driving through the shallow edge plays the water splash sfx", Sfx.sfx_counts.get(&"water_splash", 0) > before_splash)
 	# Pond treasure and restoration.
 	main.lawn.cut(Pond.FINDS[0].spot, 0.45, Vector2.UP, 12)
 	await wait(0.1)

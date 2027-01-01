@@ -233,6 +233,253 @@ static func burst(parent: Node, at: Vector3, color: Color, sparks: bool) -> void
 	p.emitting = true
 
 
+static func _droplet_mesh(size: float) -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var s := StandardMaterial3D.new()
+	s.albedo_texture = _soft_dot()
+	s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	s.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	s.vertex_color_use_as_albedo = true
+	s.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	s.cull_mode = BaseMaterial3D.CULL_DISABLED
+	q.material = s
+	return q
+
+
+## One-shot woody splinters from a smashed bramble. Frees itself.
+static func bramble_debris(parent: Node, at: Vector3) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 42
+	p.lifetime = 0.95
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.position = at
+	p.local_coords = false
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.24
+	m.direction = Vector3.UP
+	m.spread = 68.0
+	m.initial_velocity_min = 1.4
+	m.initial_velocity_max = 3.6
+	m.gravity = Vector3(0, -6.4, 0)
+	m.damping_min = 0.8
+	m.damping_max = 1.8
+	m.angular_velocity_min = -540
+	m.angular_velocity_max = 540
+	m.particle_flag_rotate_y = true
+	m.scale_min = 0.65
+	m.scale_max = 1.45
+	m.scale_curve = _curve([Vector2(0, 0.8), Vector2(0.15, 1.0), Vector2(0.78, 0.9), Vector2(1, 0)])
+	m.color_initial_ramp = _ramp({0.0: Color("3b2414"), 0.4: Color("6e4425"), 0.75: Color("4a5d22"), 1.0: Color("9e7844")})
+	p.process_material = m
+	var q := QuadMesh.new()
+	q.size = Vector2(0.018, 0.085)
+	var s := StandardMaterial3D.new()
+	s.vertex_color_use_as_albedo = true
+	s.cull_mode = BaseMaterial3D.CULL_DISABLED
+	s.roughness = 0.85
+	s.backlight_enabled = true
+	s.backlight = Color(0.32, 0.20, 0.09)
+	q.material = s
+	p.draw_pass_1 = q
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.emitting = true
+	return p
+
+
+## One-shot reed shreds flung from a sliced clump. Frees itself.
+static func reed_debris(parent: Node, at: Vector3) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 48
+	p.lifetime = 1.15
+	p.one_shot = true
+	p.explosiveness = 0.90
+	p.position = at
+	p.local_coords = false
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.22
+	m.direction = Vector3.UP
+	m.spread = 58.0
+	m.initial_velocity_min = 1.6
+	m.initial_velocity_max = 3.8
+	m.gravity = Vector3(0, -4.6, 0)
+	m.damping_min = 1.0
+	m.damping_max = 2.4
+	m.turbulence_enabled = true
+	m.turbulence_noise_strength = 0.55
+	m.turbulence_noise_scale = 2.2
+	m.turbulence_influence_min = 0.04
+	m.turbulence_influence_max = 0.12
+	m.angular_velocity_min = -420
+	m.angular_velocity_max = 420
+	m.particle_flag_rotate_y = true
+	m.scale_min = 0.6
+	m.scale_max = 1.35
+	m.scale_curve = _curve([Vector2(0, 0.8), Vector2(0.15, 1.0), Vector2(0.8, 0.85), Vector2(1, 0)])
+	m.color_initial_ramp = _ramp({0.0: Color("3b752c"), 0.4: Color("6da642"), 0.75: Color("6b3f22"), 1.0: Color("e4d9b0")})
+	p.process_material = m
+	var q := QuadMesh.new()
+	q.size = Vector2(0.016, 0.11)
+	var s := StandardMaterial3D.new()
+	s.vertex_color_use_as_albedo = true
+	s.cull_mode = BaseMaterial3D.CULL_DISABLED
+	s.roughness = 0.68
+	s.backlight_enabled = true
+	s.backlight = Color(0.45, 0.58, 0.22)
+	q.material = s
+	p.draw_pass_1 = q
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.emitting = true
+	return p
+
+
+## One-shot water droplet ring from the mower splashing in the shallows. Frees itself.
+static func water_splash(parent: Node, at: Vector3) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 44
+	p.lifetime = 0.72
+	p.one_shot = true
+	p.explosiveness = 0.90
+	p.position = at
+	p.local_coords = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	m.emission_ring_axis = Vector3.UP
+	m.emission_ring_radius = 0.34
+	m.emission_ring_inner_radius = 0.14
+	m.emission_ring_height = 0.06
+	m.direction = Vector3.UP
+	m.spread = 54.0
+	m.initial_velocity_min = 1.4
+	m.initial_velocity_max = 3.2
+	m.gravity = Vector3(0, -7.8, 0)
+	m.damping_min = 0.4
+	m.damping_max = 1.0
+	m.scale_min = 0.55
+	m.scale_max = 1.45
+	m.scale_curve = _curve([Vector2(0, 0.5), Vector2(0.15, 1.1), Vector2(0.75, 0.8), Vector2(1, 0)])
+	m.color_initial_ramp = _ramp({0.0: Color(0.52, 0.86, 0.98, 0.92), 0.55: Color(0.78, 0.95, 1.0, 0.95), 1.0: Color(0.98, 1.0, 1.0, 0.96)})
+	m.color_ramp = _ramp({0.0: Color(1, 1, 1, 0.95), 0.7: Color(1, 1, 1, 0.85), 1.0: Color(1, 1, 1, 0.0)})
+	p.process_material = m
+	p.draw_pass_1 = _droplet_mesh(0.072)
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.emitting = true
+	return p
+
+
+## One-shot juicy flesh and drop burst from a squashed apple. Frees itself.
+static func apple_squish(parent: Node, at: Vector3) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 36
+	p.lifetime = 0.75
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.position = at
+	p.local_coords = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	m.emission_sphere_radius = 0.16
+	m.direction = Vector3.UP
+	m.spread = 72.0
+	m.initial_velocity_min = 1.2
+	m.initial_velocity_max = 3.0
+	m.gravity = Vector3(0, -6.2, 0)
+	m.scale_min = 0.5
+	m.scale_max = 1.35
+	m.scale_curve = _curve([Vector2(0, 0.6), Vector2(0.15, 1.0), Vector2(0.8, 0.7), Vector2(1, 0)])
+	m.color_initial_ramp = _ramp({0.0: Color("d91e18"), 0.45: Color("ff442b"), 0.8: Color("ffe5a0"), 1.0: Color("86bd31")})
+	m.color_ramp = _ramp({0.0: Color(1, 1, 1, 0.95), 0.75: Color(1, 1, 1, 0.85), 1.0: Color(1, 1, 1, 0.0)})
+	p.process_material = m
+	p.draw_pass_1 = _droplet_mesh(0.058)
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.emitting = true
+	return p
+
+
+## One-shot upgrade celebration: warm sparks and confetti. Frees itself.
+static func upgrade_celebration(parent: Node, at: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.position = at
+	var sparks := GPUParticles3D.new()
+	sparks.amount = 72
+	sparks.lifetime = 1.35
+	sparks.one_shot = true
+	sparks.explosiveness = 0.94
+	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sm := ParticleProcessMaterial.new()
+	sm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	sm.emission_ring_axis = Vector3.UP
+	sm.emission_ring_radius = 0.35
+	sm.emission_ring_inner_radius = 0.08
+	sm.emission_ring_height = 0.05
+	sm.direction = Vector3.UP
+	sm.spread = 65.0
+	sm.initial_velocity_min = 1.8
+	sm.initial_velocity_max = 4.2
+	sm.gravity = Vector3(0, -3.2, 0)
+	sm.damping_min = 1.2
+	sm.damping_max = 2.4
+	sm.scale_min = 0.6
+	sm.scale_max = 1.5
+	sm.scale_curve = _curve([Vector2(0, 1), Vector2(0.65, 1), Vector2(1, 0)])
+	sm.color_initial_ramp = _ramp({0.0: Color(1.0, 0.92, 0.45), 0.5: Color(1.0, 0.72, 0.22), 1.0: Color(0.55, 0.95, 0.65)})
+	sparks.process_material = sm
+	sparks.draw_pass_1 = _sprite(0.048, true, 1.4)
+	var confetti := GPUParticles3D.new()
+	confetti.amount = 44
+	confetti.lifetime = 1.55
+	confetti.one_shot = true
+	confetti.explosiveness = 0.92
+	var cm := ParticleProcessMaterial.new()
+	cm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	cm.emission_sphere_radius = 0.25
+	cm.direction = Vector3.UP
+	cm.spread = 70.0
+	cm.initial_velocity_min = 1.5
+	cm.initial_velocity_max = 3.6
+	cm.gravity = Vector3(0, -2.4, 0)
+	cm.damping_min = 1.4
+	cm.damping_max = 2.6
+	cm.turbulence_enabled = true
+	cm.turbulence_noise_strength = 0.6
+	cm.turbulence_noise_scale = 2.0
+	cm.turbulence_influence_min = 0.04
+	cm.turbulence_influence_max = 0.12
+	cm.angular_velocity_min = -480
+	cm.angular_velocity_max = 480
+	cm.particle_flag_rotate_y = true
+	cm.scale_min = 0.6
+	cm.scale_max = 1.3
+	cm.scale_curve = _curve([Vector2(0, 1), Vector2(0.75, 1), Vector2(1, 0)])
+	cm.color_initial_ramp = _ramp({0.0: Color("ffd642"), 0.35: Color("ff7849"), 0.7: Color("66e0a3"), 1.0: Color("7cc8ff")})
+	confetti.process_material = cm
+	var cq := QuadMesh.new()
+	cq.size = Vector2(0.028, 0.048)
+	var cs := StandardMaterial3D.new()
+	cs.vertex_color_use_as_albedo = true
+	cs.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cs.backlight_enabled = true
+	cs.backlight = Color(0.6, 0.6, 0.6)
+	cq.material = cs
+	confetti.draw_pass_1 = cq
+	root.add_child(sparks)
+	root.add_child(confetti)
+	parent.add_child(root)
+	confetti.finished.connect(root.queue_free)
+	sparks.emitting = true
+	confetti.emitting = true
+	return root
+
+
 ## Slow glints above something hidden in the grass.
 static func glint() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
