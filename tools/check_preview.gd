@@ -68,8 +68,9 @@ func _run_standalone() -> void:
 	menu.lawn_choice.selected = 2
 	menu.progress.value = 100
 	menu.upgrades[&"reed_cutter"].value = 3
+	menu.upgrades[&"hydro_turbine"].value = 3
 	menu._apply()
-	assert(Game.is_pond() and main._won and main.lawn.progress() == 1 and Game.levels[&"reed_cutter"] == 3 and main.garden.pond._lotus.visible_instance_count > 0)
+	assert(Game.is_pond() and main._won and main.lawn.progress() == 1 and Game.levels[&"reed_cutter"] == 3 and Game.levels[&"hydro_turbine"] == 3 and Game.pond_unlocked and main.garden.pond._lotus.visible_instance_count > 0)
 	await get_tree().create_timer(0.2).timeout
 	await _snap("pond")
 	await main._power_down()

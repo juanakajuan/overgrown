@@ -44,7 +44,7 @@ func _ready() -> void:
 	panel.position = Vector2(42, 40)
 	panel.add_theme_stylebox_override("panel", hud._box(Hud.PAPER, 26, Vector2(30, 23), 16))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 11)
+	box.add_theme_constant_override("separation", 7)
 	panel.add_child(box)
 	box.add_child(hud._label("Developer preview" if standalone else "Developer menu", hud._display, 38, Hud.INK))
 	_status = hud._label("", hud._strong, 19, Hud.LEAF)
@@ -54,7 +54,7 @@ func _ready() -> void:
 	box.add_child(body)
 	var left := VBoxContainer.new()
 	left.custom_minimum_size.x = 420
-	left.add_theme_constant_override("separation", 11)
+	left.add_theme_constant_override("separation", 8)
 	body.add_child(left)
 	var right := VBoxContainer.new()
 	right.custom_minimum_size.x = 400
@@ -157,6 +157,7 @@ func _capture_snapshot() -> void:
 		lawn_id = Game.lawn_id,
 		unlocked = Game.unlocked.duplicate(),
 		orchard_unlocked = Game.orchard_unlocked,
+		pond_unlocked = Game.pond_unlocked,
 		masks = saved_masks,
 		coins = Game.coins,
 		levels = Game.levels.duplicate(),
@@ -205,7 +206,10 @@ func _on_lawn_selected(idx: int) -> void:
 	_mark_dirty()
 	Game.masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
 	Game.lawn_id = next_lawn
-	Game.unlock_lawn(next_lawn)
+	if next_lawn == "pond":
+		Game.unlock_pond()
+	else:
+		Game.unlock_lawn(next_lawn)
 	main._build_lawn()
 	main.mower.place(main.lawn.dock, 0)
 	main._snap_camera()
@@ -234,7 +238,12 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	if Game.levels[id] == level: return
 	_mark_dirty()
 	Game.levels[id] = level
-	if level > int(Game.UPGRADES[id].cap) or (int(Game.UPGRADES[id].get("tier", 1)) >= 2 and level > 0):
+	var u := Game.UPGRADES[id]
+	var tier := int(u.get("tier", 1))
+	var t2_cap := int(u.get("t2_cap", u.cap))
+	if (tier >= 3 and level > 0) or (u.has("t3_cap") and level > t2_cap):
+		Game.unlock_pond()
+	elif (tier >= 2 and level > 0) or (u.has("t2_cap") and level > int(u.cap)):
 		Game.unlock_orchard()
 	if id == &"buddy":
 		_sync_buddies()
@@ -311,6 +320,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var configured := false
 	var screenshot := ""
 	var open_menu := false
+	var open_shop := false
 	var wait_sec := 0.0
 	var cam_override: Array[float] = []
 	var unlock_prestige := false
@@ -346,6 +356,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				battery.button_pressed = true
 			"--menu" when arg == option:
 				open_menu = true
+			"--shop" when arg == option:
+				open_shop = true
 			"--season" when value.is_valid_int() and int(value) >= 1 and int(value) <= 10:
 				season_slider.value = int(value)
 			"--tokens" when value.is_valid_int() and int(value) >= 0 and int(value) <= 30:
@@ -399,9 +411,19 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		if open_prompt: main.hud.open_prestige_prompt()
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
-	main.hud._fade.modulate.a = 0.0
+	main.hud._fade.visible = false
 	if open_menu:
 		_toggle(true)
+	elif open_shop:
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
+		Game.coins = 50000.0
+		main.mower.active = false
+		main.mower.place(main.lawn.dock, 0)
+		main.state = main.State.DOCKED
+		main._snap_camera()
+		main._move_camera(0.0)
+		main.hud.show_shop(main.trip, main.lawn.progress())
 	print("PREVIEW lawn=", Game.lawn_id, " progress=", roundi(main.lawn.progress() * 100),
 		" free_camera=", flying, " unlimited_battery=", unlimited, " levels=", Game.levels)
 	return {ok = true, configured = true, screenshot = screenshot, open_menu = open_menu, wait_sec = wait_sec}
@@ -463,10 +485,16 @@ func _apply_configured() -> void:
 	Game.reset()
 	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
 	Game.unlock_lawn(Game.lawn_id)
+	if Game.is_pond(): Game.unlock_pond()
 	for id in upgrades:
 		var lvl := int(upgrades[id].value)
 		Game.levels[id] = lvl
-		if lvl > int(Game.UPGRADES[id].cap) or (int(Game.UPGRADES[id].get("tier", 1)) >= 2 and lvl > 0):
+		var u := Game.UPGRADES[id]
+		var tier := int(u.get("tier", 1))
+		var t2_cap := int(u.get("t2_cap", u.cap))
+		if (tier >= 3 and lvl > 0) or (u.has("t3_cap") and lvl > t2_cap):
+			Game.unlock_pond()
+		elif (tier >= 2 and lvl > 0) or (u.has("t2_cap") and lvl > int(u.cap)):
 			Game.unlock_orchard()
 	unlimited = battery.button_pressed
 	flying = fly.button_pressed
@@ -559,6 +587,7 @@ func _restore_run() -> void:
 	Game.lawn_id = _snapshot.lawn_id
 	Game.unlocked.assign(_snapshot.unlocked)
 	Game.orchard_unlocked = _snapshot.orchard_unlocked
+	Game.pond_unlocked = _snapshot.pond_unlocked
 	for id: String in Game.masks:
 		Game.masks[id] = (_snapshot.masks[id] as PackedByteArray).duplicate()
 	Game.coins = _snapshot.coins

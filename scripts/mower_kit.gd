@@ -8,6 +8,7 @@ const STEEL := Color("aab8b9")
 const GOLD := Color("ffb838")
 const MARSH := Color("1f8a7a")
 const BRASS := Color("d9a441")
+const AQUA := Color("4ae3c4")
 
 var _eco_lamps: Array[StandardMaterial3D] = []
 
@@ -34,8 +35,8 @@ func _fit(id := &"") -> void:
 		if Game.levels[&"blades"]:
 			_guard(side, Game.levels[&"blades"])
 		if power:
-			var length := 0.10 + 0.014 * mini(power, 11)
-			var cell_color := GOLD if power > 8 else CORAL
+			var length := 0.10 + 0.013 * mini(power, 13)
+			var cell_color := AQUA if power > 11 else (GOLD if power > 8 else CORAL)
 			_rod(Vector3(side * 0.186, 0.157, -0.088), length, 0.041, DARK)
 			_rod(Vector3(side * 0.186, 0.157, -0.088), length - 0.034, 0.043, cell_color)
 			if power >= Game.ECO_LEVEL:
@@ -82,6 +83,17 @@ func _fit(id := &"") -> void:
 		for side in [-1.0, 1.0]:
 			_rod(Vector3(side * (bar_w * 0.48), 0.058, -0.20), 0.34, 0.028, MARSH)
 			_rod(Vector3(side * (bar_w * 0.48), 0.072, -0.34), 0.04, 0.020, BRASS)
+	var hydro := Game.levels[&"hydro_turbine"]
+	if hydro:
+		for side in [-1.0, 1.0]:
+			var pod := Vector3(side * 0.225, 0.145, 0.21)
+			_rod(pod, 0.15 + 0.025 * hydro, 0.044, MARSH)
+			_rod(pod + Vector3(0, 0, -0.05), 0.045, 0.048, BRASS if hydro >= 2 else DARK)
+			var core := _rod(pod + Vector3(0, 0, 0.065), 0.04, 0.032, AQUA)
+			var hmat := core.material_override as StandardMaterial3D
+			hmat.emission_enabled = true
+			hmat.emission = AQUA
+			hmat.emission_energy_multiplier = 1.8 + 0.6 * hydro
 
 
 func _guard(side: float, level: int) -> void:
@@ -90,11 +102,11 @@ func _guard(side: float, level: int) -> void:
 	var hub := Vector3(side * (0.204 + vis_level * 0.0085), 0.084, -0.116)
 	_rod(Vector3(side * 0.2, 0.087, hub.z), 0.14, 0.014, STEEL, true)
 	_disc(hub, radius, 0.032, DARK)
-	_disc(hub + Vector3.UP * 0.018, radius - 0.006, 0.024, GOLD if level > 8 else CORAL)
+	_disc(hub + Vector3.UP * 0.018, radius - 0.006, 0.024, AQUA if level > 11 else (GOLD if level > 8 else CORAL))
 	if level >= 4:
 		_disc(hub + Vector3.UP * 0.032, radius * 0.73, 0.016, GOLD if level >= 7 else STEEL)
 		_disc(hub + Vector3.UP * 0.042, radius * 0.50, 0.016, DARK)
-	_disc(hub + Vector3.UP * (0.052 if level >= 4 else 0.032), 0.026, 0.014, GOLD if level > 8 else STEEL)
+	_disc(hub + Vector3.UP * (0.052 if level >= 4 else 0.032), 0.026, 0.014, AQUA if level > 11 else (GOLD if level > 8 else STEEL))
 
 
 func _disc(at: Vector3, radius: float, height: float, color: Color) -> void:

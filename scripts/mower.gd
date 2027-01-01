@@ -34,6 +34,7 @@ var _spin := 0.0
 var _reach := 0.95
 var _blink := 2.0
 var _joy := 0.0
+var _bounce := 0.0
 var _wobble := Vector2.ZERO
 var _wobble_vel := Vector2.ZERO
 var _last_vel := Vector2.ZERO
@@ -113,6 +114,7 @@ func place(at: Vector2, heading: float) -> void:
 func forward() -> Vector2: return Vector2(-sin(_heading), -cos(_heading))
 func ground() -> Vector2: return Vector2(position.x, position.z)
 func cheer() -> void: _joy = 1.0
+func celebrate_upgrade() -> void: _joy = 1.0; _bounce = 1.0
 
 
 func _physics_process(dt: float) -> void:
@@ -145,7 +147,7 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
-	var power := maxi(1, Game.cut_power() - 1) if is_buddy else Game.cut_power()
+	var power := maxi(1, Game.cut_power() - (2 if lawn.pond else 1)) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
 		gold_area = got.z
@@ -167,7 +169,8 @@ func eco_active() -> bool:
 
 func battery_drain() -> float:
 	if velocity.length() <= 0.15: return 0.15
-	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale()
+	var wet := Pond.battery_load(ground()) if lawn.pond else 1.0
+	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale() * wet
 
 
 func fresh() -> float: return _fresh
@@ -213,15 +216,18 @@ func steer_self(dt: float) -> void:
 			_target = _edge_target(at)
 			_retarget = 5.0
 			if _target == Vector2.INF: _edge_retry = 10.0
-	if _target == Vector2.INF or at.distance_to(_target) < 0.15 or _retarget < 0 or not lawn.is_uncut(_target):
+	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if lawn.pond else 0.15
+	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not lawn.is_uncut(_target):
 		_retarget = 5.0
 		_target = Vector2.INF
 		# prefer something nearby and ahead, widen the search when the area is done
 		for ring in [0.8, 1.6, 3.0, 6.0, 12.0, 20.0, 32.0]:
+			if lawn.pond and ring < reach * 1.7: continue
 			var best := -INF
 			for i in 14:
 				var d := Vector2.from_angle(randf() * TAU)
 				var p: Vector2 = at + d * ring * randf_range(0.6, 1.0)
+				if lawn.pond and ring <= 12.0 and Pond.is_blocked_water(at.lerp(p, 0.5)): continue
 				if lawn.is_uncut(p) and d.dot(forward()) > best:
 					best = d.dot(forward())
 					_target = p
@@ -252,7 +258,17 @@ func _process(dt: float) -> void:
 	_model.rotation.x = lerpf(_model.rotation.x, clampf(accel.dot(forward()) * 0.012, -0.08, 0.08), dt * 8)
 	_model.rotation.z = lerpf(_model.rotation.z, clampf(accel.dot(side) * 0.010, -0.09, 0.09), dt * 8)
 	_joy = maxf(0, _joy - dt * 1.4)
-	_model.position.y = absf(sin(_joy * PI * 2.5)) * _joy * 0.12
+	_bounce = maxf(0.0, _bounce - dt * 2.2)
+	var hop := absf(sin(_joy * PI * 2.5)) * _joy * 0.12
+	if _bounce > 0.0:
+		var wave := sin(_bounce * PI * 2.0)
+		hop = maxf(hop, absf(wave) * _bounce * 0.16)
+		var stretch := 1.0 + wave * _bounce * 0.10
+		var squash := 1.0 / sqrt(maxf(stretch, 0.5))
+		_model.scale = Vector3(squash, stretch, squash)
+	elif _model.scale != Vector3.ONE:
+		_model.scale = _model.scale.lerp(Vector3.ONE, 1.0 - exp(-dt * 16.0))
+	_model.position.y = hop
 
 	_wobble_vel += (-_wobble * 190.0 - _wobble_vel * 5.0 - Vector2(accel.dot(side), accel.dot(forward())) * 1.6) * dt
 	_wobble += _wobble_vel * dt

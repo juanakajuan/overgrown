@@ -37,6 +37,8 @@ var _beacons: Array[Node3D] = []
 var _guide_timer := 0.0
 var _guide_patches: Array[Vector2] = []
 var _guide_announced := false
+var _bramble_fx_cd := 0.0
+var _splash_fx_cd := 0.0
 
 
 func _ready() -> void:
@@ -111,6 +113,7 @@ func _build_lawn(percent := 0) -> void:
 	_milestone = int(lawn.progress() * 4)
 	_won = lawn.progress() >= Game.GOAL
 	if Game.orchard: Game.unlock_orchard()
+	if Game.is_pond(): Game.unlock_pond()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	_guide_patches.clear()
@@ -205,7 +208,7 @@ func launch() -> void:
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
 	if Game.is_pond():
-		hud.announce("The Pond", "Golden lotus earned." if _won else "Cross the bridges, slice tall reeds, and restore the pond.", "")
+		hud.announce("The Pond", "Golden lotus earned." if _won else "Thick marsh reeds and deep bog take multiple passes. Tier III upgrades unlocked!", "")
 	elif Game.orchard:
 		hud.announce("The Orchard", "The Pond is open to the north." if _won else "Thick weeds and brambles take multiple passes. Tier II upgrades unlocked!", "")
 	elif _won:
@@ -240,9 +243,9 @@ func _buy(id: StringName) -> void:
 	if not Game.buy(id):
 		Sfx.play("click", -6, 0.7)
 		return
-	Sfx.play("upgrade", -7, randf_range(0.96, 1.06))
-	mower.cheer()
-	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
+	Sfx.play_upgrade_fanfare()
+	mower.celebrate_upgrade()
+	Effects.upgrade_celebration(self, mower.position + Vector3.UP * 0.25)
 	if id == &"buddy": _add_buddy()
 	if id in Game.BUDDY_PARTS:
 		for b in buddies: b.configure_buddy()
@@ -298,6 +301,7 @@ func _reset() -> void:
 func _quit() -> void:
 	get_tree().paused = false
 	if state != State.MOWING: Game.save_game(lawn.cut_data)
+	Sfx.shutdown()
 	get_tree().quit()
 
 
@@ -343,7 +347,7 @@ func _harvest() -> void:
 			_pending += bonus
 			flow = minf(flow + 0.18 * apples, Game.max_flow())
 			_grace = 0.8
-			Sfx.play("cut_4", -5, 0.75 + flow * 0.5)
+			Sfx.play_apple_squish(flow)
 	elif Game.is_pond() and garden.pond:
 		var reeds := garden.pond.harvest(lawn)
 		if reeds:
@@ -354,7 +358,7 @@ func _harvest() -> void:
 			_pending += bonus
 			flow = minf(flow + 0.14 * reeds, Game.max_flow())
 			_grace = 0.8
-			Sfx.play("cut_4", -5, 0.72 + flow * 0.45)
+			Sfx.play_reed_slice(clampf(0.5 + 0.25 * reeds, 0.0, 1.0))
 
 
 func _complete() -> void:
@@ -449,6 +453,8 @@ func _read_input() -> Vector2:
 
 
 func _process(dt: float) -> void:
+	_bramble_fx_cd = maxf(0.0, _bramble_fx_cd - dt)
+	_splash_fx_cd = maxf(0.0, _splash_fx_cd - dt)
 	_time += dt
 	_harvest()
 	if state != State.MOWING and not _won and lawn.progress() >= Game.GOAL:
@@ -468,7 +474,7 @@ func _process(dt: float) -> void:
 			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
-		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
+		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
@@ -476,7 +482,21 @@ func _process(dt: float) -> void:
 			_pending = 0
 			_pop_timer = 0.24
 			Sfx.coin(flow)
-		if mower.fresh() > 0.15: Sfx.snip(mower.fresh())
+		if mower.fresh() > 0.15:
+			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
+				Sfx.play_bramble_crunch(mower.fresh())
+				if _bramble_fx_cd <= 0.0:
+					_bramble_fx_cd = 0.22
+					Effects.bramble_debris(self, mower.position + Vector3.UP * 0.14)
+			else:
+				Sfx.snip(mower.fresh())
+		if Game.is_pond() and lawn.pond and mower.velocity.length() > 0.35 and _splash_fx_cd <= 0.0:
+			var p := mower.ground()
+			if Pond.is_shallow(p) or (Pond.water_sdf(p) < 0.48 and not Pond.on_crossing(p)):
+				var intensity := clampf(mower.velocity.length() / 3.0, 0.25, 1.0)
+				_splash_fx_cd = lerpf(0.32, 0.16, intensity)
+				Sfx.play_water_splash(intensity)
+				Effects.water_splash(self, mower.position + Vector3.UP * 0.06)
 		_track_progress()
 		var at := mower.ground()
 		var gate_edge := lawn.half - 0.5
@@ -493,6 +513,7 @@ func _process(dt: float) -> void:
 		mower.want = Vector2.ZERO
 		flow = 0.0
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
+	Sfx.set_ambient_state(Game.lawn_id, lawn.progress())
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
 	if preview and preview.flying and state == State.MOWING: preview.move_camera(dt)
 	else: _move_camera(dt)

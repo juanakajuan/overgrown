@@ -3,46 +3,57 @@ extends Node3D
 ## Lawn 3: The Pond. Water SDF, wooden bridges, stepping stones, tall reeds,
 ## pond treasures, and wetland restoration (lily pads, lotus blooms, frogs, dragonflies).
 
-const HALF := 16.0
-const SIZE := 38.0
-const DOCK := Vector2(-1.2, 13.6)
-const SOUTH_GATE := Vector2(0.0, 15.0)
-const SHALLOW_BAND := 1.35
+const HALF := 24.0
+const SIZE := 54.0
+const DOCK := Vector2(-1.2, 21.6)
+const SOUTH_GATE := Vector2(0.0, 23.0)
+const SHALLOW_BAND := 2.6
 const WATER_MARGIN := 0.28
 const BRIDGE_RAIL_INSET := 0.06
 const BRIDGE_RAIL_RADIUS := 0.32
 const REED_CONTACT := 0.54
 const REED_CLEAR_SECONDS := 0.55
+const SEDGE_TOUGH := 155
+const MARSH_TOUGH := 188
+const BOG_TOUGH := 218
 
 const FINDS: Array[Dictionary] = [
-	{id = &"pond_duck", model = "rubber_duck_toy", name = "Admiral Quack", line = "Claimed the whole pond while nobody was looking.", reward = 500, spot = Vector2(-10.5, 5.5), shelf = Vector3(-2.6, 0.0, 14.5), yaw = 35.0, size = 1.15},
-	{id = &"pond_lantern", model = "wooden_lantern_01", name = "The Pier Lantern", line = "Kept the frogs up past their bedtime.", reward = 800, spot = Vector2(10.8, 5.2), shelf = Vector3(1.8, 0.0, 14.5), yaw = 190.0, size = 1.05},
-	{id = &"pond_bucket", model = "wooden_bucket_02", name = "Tackle Bucket", line = "Still smells faintly of minnows.", reward = 1100, spot = Vector2(10.2, -9.8), shelf = Vector3(-3.45, 0.0, 14.5), yaw = 25.0, size = 0.9},
-	{id = &"pond_chest", model = "treasure_chest", name = "Sunken Coffer", line = "Fished up from the reeds. Still dry inside.", reward = 1600, spot = Vector2(-10.4, -10.5), shelf = Vector3(2.8, 0.0, 14.5), yaw = 175.0, size = 0.78},
+	{id = &"pond_duck", model = "rubber_duck_toy", name = "Admiral Quack", line = "Claimed the whole pond while nobody was looking.", reward = 1200, spot = Vector2(-15.5, 9.5), shelf = Vector3(-2.6, 0.0, 22.5), yaw = 35.0, size = 1.15},
+	{id = &"pond_lantern", model = "wooden_lantern_01", name = "The Pier Lantern", line = "Kept the frogs up past their bedtime.", reward = 1800, spot = Vector2(16.0, 9.0), shelf = Vector3(1.8, 0.0, 22.5), yaw = 190.0, size = 1.05},
+	{id = &"pond_bucket", model = "wooden_bucket_02", name = "Tackle Bucket", line = "Still smells faintly of minnows.", reward = 2600, spot = Vector2(15.5, -14.5), shelf = Vector3(-3.45, 0.0, 22.5), yaw = 25.0, size = 0.9},
+	{id = &"pond_chest", model = "treasure_chest", name = "Sunken Coffer", line = "Fished up from the reeds. Still dry inside.", reward = 3800, spot = Vector2(-15.8, -15.5), shelf = Vector3(2.8, 0.0, 22.5), yaw = 175.0, size = 0.78},
+]
+
+const TREES: Array[Vector2] = [
+	Vector2(-9.5, -17.0), Vector2(10.0, -16.5),
+	Vector2(-11.0, 14.5), Vector2(10.8, 15.2),
+	Vector2(-19.0, 5.2), Vector2(19.2, -4.5),
 ]
 
 const OBSTACLES: Array[Vector3] = [
-	Vector3(-12.2, 10.2, 0.85),   # mossy boulder SW
-	Vector3(12.4, 9.8, 0.78),     # tree stump SE
-	Vector3(-12.8, -6.5, 0.85),   # mossy boulder NW
-	Vector3(12.6, -5.8, 0.82),    # mossy boulder NE
-	Vector3(-6.4, -11.4, 0.65),   # weeping tree NW
-	Vector3(6.8, -11.0, 0.65),    # weeping tree NE
-	Vector3(-7.6, 9.6, 0.65),     # weeping tree SW
-	Vector3(7.4, 10.2, 0.65),     # weeping tree SE
-	Vector3(-2.6, 14.5, 0.40),    # shelf: duck
-	Vector3(1.8, 14.5, 0.45),     # shelf: lantern
-	Vector3(-3.45, 14.5, 0.45),   # shelf: bucket
-	Vector3(2.8, 14.5, 0.50),     # shelf: chest
-	Vector3(0.95, 14.5, 0.35),    # trophy pedestal
+	Vector3(-18.2, 14.5, 0.90),   # mossy boulder SW
+	Vector3(18.4, 14.0, 0.82),    # tree stump SE
+	Vector3(-18.8, -10.5, 0.90),  # mossy boulder NW
+	Vector3(18.6, -9.8, 0.86),    # mossy boulder NE
+	Vector3(-9.5, -17.0, 0.65),   # weeping tree NW
+	Vector3(10.0, -16.5, 0.65),   # weeping tree NE
+	Vector3(-11.0, 14.5, 0.65),   # weeping tree SW
+	Vector3(10.8, 15.2, 0.65),    # weeping tree SE
+	Vector3(-19.0, 5.2, 0.65),    # weeping tree W
+	Vector3(19.2, -4.5, 0.65),    # weeping tree E
+	Vector3(-2.6, 22.5, 0.40),    # shelf: duck
+	Vector3(1.8, 22.5, 0.45),     # shelf: lantern
+	Vector3(-3.45, 22.5, 0.45),   # shelf: bucket
+	Vector3(2.8, 22.5, 0.50),     # shelf: chest
+	Vector3(0.95, 22.5, 0.35),    # trophy pedestal
 ]
 
 ## Crossing rectangles (x0, z0, width, height) where the mower drives dry over water.
 const BRIDGES: Array[Rect2] = [
-	Rect2(-1.25, -5.6, 2.5, 9.2),   # central main bridge
-	Rect2(9.35, -1.2, 2.3, 4.4),    # east footbridge
+	Rect2(-1.35, -7.4, 2.7, 12.4),  # central main bridge
+	Rect2(13.5, -1.5, 2.5, 5.2),    # east footbridge
 ]
-const STEPPING_STONES := Rect2(-11.6, -3.4, 2.2, 4.2)  # west stepping stones
+const STEPPING_STONES := Rect2(-16.2, -4.0, 2.4, 5.0)  # west stepping stones
 
 var reeds: Dictionary[Vector2, Node3D] = {}
 var _reed_work: Dictionary[Vector2, float] = {}
@@ -77,11 +88,11 @@ static func _smin(a: float, b: float, k: float) -> float:
 
 ## Signed distance to water (< 0 = water, 0 = shoreline, 0..SHALLOW_BAND = damp marsh).
 static func water_sdf(p: Vector2) -> float:
-	var main_pond := _sd_ellipse(p, Vector2(0.0, -1.0), Vector2(5.8, 3.9))
-	var west_ch := _sd_capsule(p, Vector2(-17.5, -1.4), Vector2(-5.2, -1.0), 1.15)
-	var east_ch := _sd_capsule(p, Vector2(5.2, 0.6), Vector2(17.5, 1.4), 1.15)
-	var d := _smin(main_pond, west_ch, 1.2)
-	d = _smin(d, east_ch, 1.2)
+	var main_pond := _sd_ellipse(p, Vector2(0.0, -1.0), Vector2(7.8, 5.2))
+	var west_ch := _sd_capsule(p, Vector2(-25.5, -1.6), Vector2(-7.0, -1.0), 1.45)
+	var east_ch := _sd_capsule(p, Vector2(7.0, 0.8), Vector2(25.5, 1.8), 1.45)
+	var d := _smin(main_pond, west_ch, 1.4)
+	d = _smin(d, east_ch, 1.4)
 	return d + 0.22 * sin(p.x * 0.55) * cos(p.y * 0.55)
 
 
@@ -90,11 +101,11 @@ static func _stone_discs() -> Array[Vector3]:
 	var out: Array[Vector3] = []
 	var r := STEPPING_STONES
 	var cx := r.position.x + r.size.x * 0.5
-	for i in 6:
-		var t := (i + 0.5) / 6.0
+	for i in 7:
+		var t := (i + 0.5) / 7.0
 		var z := lerpf(r.position.y + 0.25, r.position.y + r.size.y - 0.25, t)
 		var x := cx + sin(i * 1.9) * 0.22
-		var rad := 0.58 + 0.08 * sin(i * 2.7)
+		var rad := 0.62 + 0.08 * sin(i * 2.7)
 		out.append(Vector3(x, z, rad))
 	return out
 
@@ -174,34 +185,67 @@ static func is_shallow(p: Vector2) -> bool:
 ## Steers buddies and autopilot over bridges/stepping stones when water lies between from and to.
 static func waypoint(from: Vector2, to: Vector2) -> Vector2:
 	var blocked := false
-	for i in range(1, 6):
-		if is_blocked_water(from.lerp(to, i / 6.0)):
+	for i in range(1, 10):
+		if is_blocked_water(from.lerp(to, i / 10.0)):
 			blocked = true
 			break
 	if not blocked: return to
+	var water_y_from := clampf(from.x * 0.08, -1.4, 1.4)
+	var water_y_to := clampf(to.x * 0.08, -1.4, 1.4)
+	if (from.y > water_y_from) == (to.y > water_y_to) and not on_crossing(from):
+		return Vector2((from.x + to.x) * 0.5, 6.2 if from.y > water_y_from else -8.2)
 	var best_rect := BRIDGES[0]
 	var best_d := INF
-	var mid := (from + to) * 0.5
 	for r: Rect2 in [BRIDGES[0], BRIDGES[1], STEPPING_STONES]:
-		var d: float = r.get_center().distance_squared_to(mid)
+		var d: float = r.get_center().distance_squared_to(from)
 		if d < best_d:
 			best_d = d
 			best_rect = r
 	var cx := best_rect.position.x + best_rect.size.x * 0.5
-	var south := Vector2(cx, best_rect.position.y + best_rect.size.y + 0.45)
-	var north := Vector2(cx, best_rect.position.y - 0.45)
+	var south := Vector2(cx, best_rect.position.y + best_rect.size.y + 0.75)
+	var north := Vector2(cx, best_rect.position.y - 0.75)
 	if best_rect.has_point(from):
 		return north if to.y < from.y else south
 	var near := south if from.distance_squared_to(south) < from.distance_squared_to(north) else north
 	var far := north if near == south else south
-	return far if from.distance_to(near) < 0.85 else near
+	if from.distance_to(near) < 1.0:
+		return far
+	# If approaching the central bridge from the flank, clear the pond curve first.
+	if best_rect == BRIDGES[0]:
+		for i in range(1, 6):
+			if is_blocked_water(from.lerp(near, i / 6.0)):
+				return Vector2(from.x * 0.5, near.y + (1.2 if near == south else -1.2))
+	return near
 
 
 static func path_x(z: float) -> float:
-	if z > 3.5:
-		var t := clampf((z - 3.5) / 11.5, 0.0, 1.0)
-		return sin(t * PI) * 0.6
+	if z > 4.9:
+		var t := clampf((z - 4.9) / (HALF - 4.9), 0.0, 1.0)
+		return sin(t * PI) * 0.8
 	return 0.0
+
+
+static func battery_load(at: Vector2) -> float:
+	var wet := 1.88 if is_shallow(at) else 1.65
+	return maxf(1.32, wet - 0.08 * Game.levels[&"reed_cutter"])
+
+
+static func required_passes(tough_byte: int) -> int:
+	if tough_byte >= BOG_TOUGH: return 12
+	if tough_byte >= MARSH_TOUGH: return 9
+	if tough_byte >= SEDGE_TOUGH: return 6
+	return 1
+
+
+static func field_growth(p: Vector2, n: float, tough: float, height: float) -> Vector2:
+	var marsh := smoothstep(-0.08, 0.55, n * 0.9 + 0.38 * absf(cos(p.y * 0.42 + p.x * 0.15)))
+	var bog := smoothstep(0.18, 0.70, n * 0.85 + 0.35 * sin(p.x * 0.35) * cos(p.y * 0.35))
+	tough = maxf(tough, clampf(0.54 + marsh * 0.34 + bog * 0.18, 0.0, 1.0))
+	height += 0.20 * marsh + 0.16 * bog
+	if is_shallow(p):
+		tough = maxf(tough, 0.84)
+		height += 0.18
+	return Vector2(tough, height)
 
 
 func setup(lawn: Lawn) -> void:
@@ -316,10 +360,10 @@ func _build_stepping_stones() -> void:
 
 
 func _build_shore_props() -> void:
-	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(-12.2, -0.22, 10.2), 25, 0.72)
-	Props.spawn("tree_stump_01", self, Vector3(12.4, -0.03, 9.8), 65, 0.9)
-	Props.spawn_part("rock_moss_set_01", 2, self, Vector3(-12.8, -0.20, -6.5), 115, 0.70)
-	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(12.6, -0.22, -5.8), 210, 0.68)
+	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(-18.2, -0.22, 14.5), 25, 0.78)
+	Props.spawn("tree_stump_01", self, Vector3(18.4, -0.03, 14.0), 65, 0.95)
+	Props.spawn_part("rock_moss_set_01", 2, self, Vector3(-18.8, -0.20, -10.5), 115, 0.76)
+	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(18.6, -0.22, -9.8), 210, 0.74)
 
 
 func _reed_clump() -> Node3D:
@@ -363,11 +407,11 @@ func _build_reeds(lawn: Lawn) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 91
 	var spots: Array[Vector2] = []
-	for attempt in 320:
-		if spots.size() >= 28: break
+	for attempt in 640:
+		if spots.size() >= 54: break
 		var p := Vector2(rng.randf_range(-HALF + 1.4, HALF - 1.4), rng.randf_range(-HALF + 1.4, HALF - 2.0))
 		var d := water_sdf(p)
-		if d < 0.22 or d > 1.25 or on_crossing(p): continue
+		if d < 0.22 or d > SHALLOW_BAND - 0.15 or on_crossing(p): continue
 		if p.distance_to(DOCK) < 2.8: continue
 		var near_crossing := false
 		for r: Rect2 in [BRIDGES[0], BRIDGES[1], STEPPING_STONES]:
@@ -377,7 +421,7 @@ func _build_reeds(lawn: Lawn) -> void:
 		if near_crossing: continue
 		var ok := true
 		for s in spots:
-			if s.distance_to(p) < 1.9:
+			if s.distance_to(p) < 2.0:
 				ok = false
 				break
 		for o in OBSTACLES:
@@ -440,7 +484,7 @@ func _clear_reed(p: Vector2) -> void:
 	var t := create_tween()
 	t.tween_property(clump, "position:y", 0.55, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	t.parallel().tween_property(clump, "scale", Vector3.ZERO, 0.22)
-	t.tween_callback(Effects.burst.bind(self, clump.position + Vector3.UP * 0.45, Color("b9c97a"), false))
+	t.tween_callback(Effects.reed_debris.bind(self, clump.position + Vector3.UP * 0.45))
 	t.tween_callback(clump.queue_free)
 
 
@@ -451,6 +495,12 @@ func hint(mower: Mower) -> String:
 			return "Reed Cutter slicing reeds" if Game.levels[&"reed_cutter"] > 0 else "Tall reeds · buy Reed Cutter at dock"
 	if is_shallow(at) and Game.levels[&"reed_cutter"] == 0:
 		return "Marshy shallows · Reed Cutter speeds you up"
+	if _lawn and mower.fresh() > 0.05:
+		var req := _lawn.required_passes_at(at)
+		if req > Game.cut_power():
+			if req >= 8:
+				return "Deep bog · upgrade Hydro Turbine & Bramble Mulcher"
+			return "Thick marsh sedge · multi-pass overgrowth"
 	return ""
 
 
@@ -465,7 +515,7 @@ func harvest(lawn: Lawn) -> int:
 
 
 func trophy() -> void:
-	var base := Vector3(0.95, 0.045, 14.5)
+	var base := Vector3(0.95, 0.045, 22.5)
 	_part_node(CylinderMesh.new(), Color("5a442d"), base, Vector3(0.55, 0.045, 0.55))
 	_part_node(CylinderMesh.new(), Color("ffd24c"), base + Vector3.UP * 0.05, Vector3(0.48, 0.01, 0.48))
 	var lotus := MeshInstance3D.new()
@@ -504,9 +554,9 @@ func _build_restoration() -> void:
 	sphere.radial_segments = 10
 	sphere.rings = 4
 	_faces = sphere.get_faces()
-	for attempt in 300:
-		if _pad_spots.size() >= 36: break
-		var p := Vector2(rng.randf_range(-14.5, 14.5), rng.randf_range(-6.0, 4.0))
+	for attempt in 500:
+		if _pad_spots.size() >= 54: break
+		var p := Vector2(rng.randf_range(-22.0, 22.0), rng.randf_range(-7.5, 5.5))
 		if water_sdf(p) > -0.55 or on_crossing(p): continue
 		var ok := true
 		for t in _pad_spots:
@@ -519,12 +569,13 @@ func _build_restoration() -> void:
 		_pad_spots.append(xf)
 		if _pad_spots.size() % 2 == 0:
 			_lotus_spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), Vector3(p.x, 0.075, p.y)))
-		if _frog_spots.size() < 10 and _pad_spots.size() % 3 == 0:
+		if _frog_spots.size() < 14 and _pad_spots.size() % 3 == 0:
 			_frog_spots.append(Vector3(p.x, 0.075, p.y))
 	_df_haunts.assign([
 		Vector2(-2.5, -1.2), Vector2(2.6, -1.0), Vector2(-4.2, 0.6), Vector2(3.8, 0.8),
 		Vector2(-8.2, -1.2), Vector2(8.0, 0.9), Vector2(-13.2, -1.3), Vector2(13.2, 1.2),
-		Vector2(0.0, -3.5), Vector2(0.0, 1.6), Vector2(-2.8, -3.0), Vector2(2.9, -2.8),
+		Vector2(0.0, -5.2), Vector2(0.0, 3.0), Vector2(-2.8, -3.0), Vector2(2.9, -2.8),
+		Vector2(-20.0, -1.6), Vector2(20.0, 1.8), Vector2(-16.5, -4.2), Vector2(16.5, 2.6),
 	])
 	_pads = _batch(_lily_pad_mesh(), _pad_spots.size())
 	_lotus = _batch(_lotus_mesh(Color("ff9ac2"), false), _lotus_spots.size())
