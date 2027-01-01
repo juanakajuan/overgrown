@@ -7,27 +7,26 @@ const FINDS: Array[Dictionary] = [
 	{id = &"cider", model = "wine_barrel_01", name = "Vintage Cider", line = "So that’s where the rest went.", reward = 1200, spot = Vector2(-13.5, -14.0), shelf = Vector3(-2.85, 0, 18.6), yaw = 15, size = 0.85},
 ]
 
+const APPLE_MODEL := "res://assets/models/food_apple_01/food_apple_01.gltf"
+
 var _fallen: Dictionary[Vector2, Node3D] = {}
 var _trees: Dictionary[Node3D, Array] = {}
-var _skin := _apple_mesh()
+static var _apple_part: Dictionary = {}
+static var _gold_mat: BaseMaterial3D
 
 
-## Broader shoulders and a hollow for the stem.
-func _apple_mesh() -> ArrayMesh:
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 24
-	sphere.rings = 19
-	var faces := sphere.get_faces()
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for v in faces:
-		var width := 1.0 + v.y * 0.18
-		var r := Vector2(v.x, v.z).length()
-		v.y *= 1.0 - 0.36 * exp(-r * r * 42.0)
-		surface.add_vertex(Vector3(v.x * width, v.y, v.z * width))
-	surface.generate_normals()
-	surface.index()
-	return surface.commit()
+static func _load_apple() -> Dictionary:
+	if _apple_part.is_empty():
+		_apple_part = Props.meshes(APPLE_MODEL)[0]
+		var mesh: Mesh = _apple_part.mesh
+		var src := mesh.surface_get_material(0) as BaseMaterial3D if mesh.get_surface_count() > 0 else null
+		var mat := (src.duplicate() as BaseMaterial3D) if src else StandardMaterial3D.new()
+		mat.albedo_texture = null
+		mat.albedo_color = Color("ffc436")
+		mat.metallic = 0.78
+		mat.roughness = 0.22
+		_gold_mat = mat
+	return _apple_part
 
 
 func _part(parent: Node3D, mesh: Mesh, color: Color, at: Vector3, size: Vector3) -> MeshInstance3D:
@@ -47,14 +46,15 @@ func _apple(at: Vector3, gold := false) -> Node3D:
 	var apple := Node3D.new()
 	add_child(apple)
 	apple.position = at
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 12
-	sphere.rings = 7
-	var skin := Color("ffb319") if gold else Color("df2419")
-	var body := _part(apple, _skin, skin, Vector3.ZERO, Vector3(0.29, 0.26, 0.29))
-	if gold: (body.material_override as StandardMaterial3D).metallic = 0.55
-	_part(apple, CylinderMesh.new(), Color("694225"), Vector3(0.01, 0.135, 0), Vector3(0.022, 0.063, 0.022)).rotation.z = -0.28
-	_part(apple, sphere, Color("86bd31"), Vector3(0.09, 0.18, 0), Vector3(0.18, 0.025, 0.095)).rotation = Vector3(0.55, 0, 0.33)
+	if DisplayServer.get_name() == "headless":
+		return apple
+	var p := _load_apple()
+	var body := MeshInstance3D.new()
+	body.mesh = p.mesh
+	body.transform = Transform3D((p.basis as Basis).scaled(Vector3.ONE * 2.5), Vector3.ZERO)
+	if gold:
+		body.material_override = _gold_mat
+	apple.add_child(body)
 	return apple
 
 
@@ -68,8 +68,8 @@ func plant(tree: Node3D, lawn: Lawn) -> void:
 		if i % 2: continue
 		var p := center + dir * (1.65 + 0.45 * cos(i * 4.0))
 		if lawn.is_uncut(p):
-			var apple := _apple(Vector3(p.x, 0.14, p.y))
-			apple.rotation.z = sin(i + center.y)
+			var apple := _apple(Vector3(p.x, 0.01, p.y))
+			apple.rotation = Vector3(0.22 * cos(i), i * 1.3, 0.32 * sin(i + center.y))
 			_fallen[p] = apple
 	_trees[tree] = tree.find_children("*", "MeshInstance3D", true, false)
 
@@ -78,10 +78,10 @@ func trophy() -> void:
 	var base := Vector3(1.1, 0.045, Lawn.ORCHARD_HALF - 1.4)
 	_part(self, CylinderMesh.new(), Color("643720"), base, Vector3(0.53, 0.045, 0.53))
 	_part(self, CylinderMesh.new(), Color("ffbd38"), base + Vector3.UP * 0.045, Vector3(0.48, 0.008, 0.48))
-	var apple := _apple(base + Vector3.UP * 0.26, true)
-	apple.scale = Vector3.ONE * 2
+	var apple := _apple(base + Vector3.UP * 0.05, true)
+	apple.scale = Vector3.ONE * 2.0
 	var glow := Effects.glint()
-	glow.position = apple.position + Vector3.UP * 0.35
+	glow.position = apple.position + Vector3.UP * 0.45
 	add_child(glow)
 
 

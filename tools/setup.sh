@@ -30,7 +30,7 @@ classes_stale() {
 	return 1
 }
 
-if [ "$force" -eq 1 ] || [ ! -d .godot/imported ] || [ ! -f assets/models/tree/tree.glb ]; then
+if [ "$force" -eq 1 ] || [ ! -d .godot/imported ] || [ ! -f assets/models/tree/tree.glb ] || [ ! -f assets/models/food_apple_01/food_apple_01.gltf ] || [ ! -f assets/models/american_bullfrog/american_bullfrog.glb ]; then
 	python3 tools/fetch_assets.py
 	[ -f assets/models/tree/tree.glb ] || { mkdir -p assets/models/tree; blender -b --factory-startup -P tools/build_tree.py; }
 	godot --headless --path . --import

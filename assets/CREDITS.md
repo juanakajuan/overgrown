@@ -1,6 +1,7 @@
 # Asset Credits
 
-All assets are from [Poly Haven](https://polyhaven.com) and released under CC0.
+Environment models, textures, and sky are from [Poly Haven](https://polyhaven.com) under CC0.
+Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-models) and [Polyfork](https://polyfork.dev) under CC BY 4.0.
 
 | Asset ID | Authors | Source | License |
 | --- | --- | --- | --- |
@@ -25,7 +26,21 @@ All assets are from [Poly Haven](https://polyhaven.com) and released under CC0.
 | planter_box_01 | James Ray Cock | https://polyhaven.com/a/planter_box_01 | CC0 |
 | wine_barrel_01 | James Ray Cock | https://polyhaven.com/a/wine_barrel_01 | CC0 |
 | wooden_lantern_01 | James Ray Cock | https://polyhaven.com/a/wooden_lantern_01 | CC0 |
+| food_apple_01 | Oliver Harries | https://polyhaven.com/a/food_apple_01 | CC0 |
+| dry_branches_medium_01 | Rico Cilliers | https://polyhaven.com/a/dry_branches_medium_01 | CC0 |
+| rock_moss_set_02 | Kless Gyzen | https://polyhaven.com/a/rock_moss_set_02 | CC0 |
+| fern_02 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/fern_02 | CC0 |
+| grass_medium_02 | Rico Cilliers | https://polyhaven.com/a/grass_medium_02 | CC0 |
+| flower_gazania | James Ray Cock, Jenelle van Heerden | https://polyhaven.com/a/flower_gazania | CC0 |
+| celandine_01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/celandine_01 | CC0 |
 | leafy_grass | Charlotte Baglioni | https://polyhaven.com/a/leafy_grass | CC0 |
 | weathered_planks | Dario Barresi, Dimitrios Savva | https://polyhaven.com/a/weathered_planks | CC0 |
 | cobblestone_floor_08 | Rob Tuytel | https://polyhaven.com/a/cobblestone_floor_08 | CC0 |
 | belfast_sunset_puresky | Greg Zaal, Dimitrios Savva, Jarod Guest | https://polyhaven.com/a/belfast_sunset_puresky | CC0 |
+| american_bullfrog | Vinish.dev | https://vinish.dev/free-3d-models/frogs-and-toads | CC BY 4.0 |
+| songbird | Polyfork | https://polyfork.dev/asset/songbird-base | CC BY 4.0 |
+| lily_pad | Polyfork | https://polyfork.dev/asset/lily-pad-86edbb | CC BY 4.0 |
+| lotus_cluster | Polyfork | https://polyfork.dev/asset/lotus-flower-cluster-bc129a | CC BY 4.0 |
+| cattail_reed | Polyfork | https://polyfork.dev/asset/cattail-reed-6abbb3 | CC BY 4.0 |
+| butterfly | Polyfork | https://polyfork.dev/asset/butterfly-base | CC BY 4.0 |
+| dragonfly | Polyfork | https://polyfork.dev/asset/meganeura-giant-dragonfly-bd3c5d | CC BY 4.0 |

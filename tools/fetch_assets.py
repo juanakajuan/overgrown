@@ -35,12 +35,32 @@ MODELS_1K = [
     "concrete_cat_statue", "wooden_picnic_table",
     "watering_can_metal_01", "dirty_football", "wooden_bucket_02",
     "street_lamp_01", "planter_box_01", "wine_barrel_01", "wooden_lantern_01",
+    "food_apple_01", "dry_branches_medium_01", "rock_moss_set_02",
+    "fern_02", "grass_medium_02", "flower_gazania", "celandine_01",
 ]
 TEXTURES_2K = [
     "leafy_grass", "weathered_planks",
     "cobblestone_floor_08",
 ]
 HDRIS_2K = [ "belfast_sunset_puresky",
+]
+
+# Free CC BY 4.0 .glb models for wildlife and pond plants not in Poly Haven.
+EXTRA_MODELS = [
+    ("american_bullfrog", "https://vinish-models.pages.dev/frogs-and-toads/american-bullfrog.glb",
+     "Vinish.dev", "https://vinish.dev/free-3d-models/frogs-and-toads", "CC BY 4.0"),
+    ("songbird", "https://polyfork.dev/cdn/songbird-base.glb",
+     "Polyfork", "https://polyfork.dev/asset/songbird-base", "CC BY 4.0"),
+    ("lily_pad", "https://polyfork.dev/cdn/lily-pad-86edbb.glb",
+     "Polyfork", "https://polyfork.dev/asset/lily-pad-86edbb", "CC BY 4.0"),
+    ("lotus_cluster", "https://polyfork.dev/cdn/lotus-flower-cluster-bc129a.glb",
+     "Polyfork", "https://polyfork.dev/asset/lotus-flower-cluster-bc129a", "CC BY 4.0"),
+    ("cattail_reed", "https://polyfork.dev/cdn/cattail-reed-6abbb3.glb",
+     "Polyfork", "https://polyfork.dev/asset/cattail-reed-6abbb3", "CC BY 4.0"),
+    ("butterfly", "https://polyfork.dev/cdn/butterfly-base.glb",
+     "Polyfork", "https://polyfork.dev/asset/butterfly-base", "CC BY 4.0"),
+    ("dragonfly", "https://polyfork.dev/cdn/meganeura-giant-dragonfly-bd3c5d.glb",
+     "Polyfork", "https://polyfork.dev/asset/meganeura-giant-dragonfly-bd3c5d", "CC BY 4.0"),
 ]
 
 lock = threading.Lock()
@@ -93,7 +113,7 @@ def download(task: tuple[str, Path, str]) -> None:
     global files_skipped
     url, dest, expected_md5 = task
     rel = str(dest.relative_to(ROOT))
-    if dest.is_file() and expected_md5 and md5_file(dest) == expected_md5:
+    if dest.is_file() and (not expected_md5 or md5_file(dest) == expected_md5):
         with lock:
             files_skipped += 1
         return
@@ -280,7 +300,8 @@ def write_credits(credits: list[str]) -> None:
     lines = [
         "# Asset Credits",
         "",
-        "All assets are from [Poly Haven](https://polyhaven.com) and released under CC0.",
+        "Environment models, textures, and sky are from [Poly Haven](https://polyhaven.com) under CC0.",
+        "Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-models) and [Polyfork](https://polyfork.dev) under CC BY 4.0.",
         "",
         "| Asset ID | Authors | Source | License |",
         "| --- | --- | --- | --- |",
@@ -289,10 +310,12 @@ def write_credits(credits: list[str]) -> None:
         lines.append(
             f"| {asset_id} | {authors[asset_id]} | https://polyhaven.com/a/{asset_id} | CC0 |"
         )
+    for asset_id, _url, author, source, lic in EXTRA_MODELS:
+        lines.append(f"| {asset_id} | {author} | {source} | {lic} |")
     lines.append("")
     ASSETS.mkdir(parents=True, exist_ok=True)
     (ASSETS / "CREDITS.md").write_text("\n".join(lines), encoding="utf-8")
-    print(f"WROTE assets/CREDITS.md ({len(ids)} assets)", flush=True)
+    print(f"WROTE assets/CREDITS.md ({len(ids) + len(EXTRA_MODELS)} assets)", flush=True)
 
 
 def dir_size(path: Path) -> int:
@@ -315,6 +338,8 @@ def main() -> int:
         plan_texture(asset_id, "2k", tasks, credits)
     for asset_id in HDRIS_2K:
         plan_hdri(asset_id, "2k", tasks, credits)
+    for asset_id, url, _author, _source, _lic in EXTRA_MODELS:
+        tasks.append((url, ASSETS / "models" / asset_id / f"{asset_id}.glb", ""))
 
     # Deduplicate by destination path, keeping the first task.
     seen: set[Path] = set()
