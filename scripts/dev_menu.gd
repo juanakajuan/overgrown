@@ -14,6 +14,10 @@ var season_slider := HSlider.new()
 var tokens_slider := HSlider.new()
 var perks: Dictionary[StringName, HSlider] = {}
 var unlock_prestige_btn := Button.new()
+var journal_status: Label
+var journal_open_btn := Button.new()
+var journal_fill_btn := Button.new()
+var journal_reset_btn := Button.new()
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var badge: Label
@@ -100,6 +104,29 @@ func _ready() -> void:
 	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
 	right.add_child(unlock_prestige_btn)
 	right.add_child(HSeparator.new())
+	right.add_child(hud._label("Garden Journal", hud._strong, 21, Hud.INK))
+	journal_status = hud._label("", hud._body, 17, Hud.INK_SOFT)
+	right.add_child(journal_status)
+	var j_row := HBoxContainer.new()
+	j_row.add_theme_constant_override("separation", 8)
+	right.add_child(j_row)
+	for spec: Array in [[journal_open_btn, "Open", Hud.LEAF], [journal_fill_btn, "Discover All", Hud.GOLD.darkened(0.18)], [journal_reset_btn, "Reset", Hud.INK_SOFT]]:
+		var btn: Button = spec[0]
+		var col: Color = spec[2]
+		btn.text = spec[1]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", hud._strong)
+		btn.add_theme_font_size_override("font_size", 17)
+		for st: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(st, Hud.PAPER)
+		for style: String in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, hud._box(col if style == "normal" else col.lightened(0.12), 14, Vector2(10, 8)))
+		j_row.add_child(btn)
+	journal_open_btn.pressed.connect(_on_journal_open)
+	journal_fill_btn.pressed.connect(_on_journal_fill)
+	journal_reset_btn.pressed.connect(_on_journal_reset)
+	right.add_child(HSeparator.new())
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
 		toggle.add_theme_font_override("font", hud._strong)
@@ -165,6 +192,7 @@ func _capture_snapshot() -> void:
 		runs = Game.runs,
 		buddy_modes = Game.buddy_modes.duplicate(),
 		prestige = Game.prestige.to_dict(),
+		journal = Game.journal.to_dict(),
 		game_persist = Game.persist,
 		settings_persist = Settings.persist,
 		state = main.state,
@@ -298,6 +326,31 @@ func _on_unlock_prestige() -> void:
 		main.hud.refresh_shop()
 
 
+func _refresh_journal_status() -> void:
+	if journal_status == null: return
+	var p := Game.journal.total_progress()
+	journal_status.text = "Discovered %d / %d  ·  %d reward%s ready" % [p.x, p.y, Game.journal.claimable_count(), "" if Game.journal.claimable_count() == 1 else "s"]
+
+
+func _on_journal_open() -> void:
+	_toggle(false)
+	main.hud.open_journal()
+
+
+func _on_journal_fill() -> void:
+	_mark_dirty()
+	Game.journal.discover_all(false)
+	Game.journal_changed.emit()
+	_refresh_journal_status()
+
+
+func _on_journal_reset() -> void:
+	_mark_dirty()
+	Game.journal.reset()
+	Game.journal_changed.emit()
+	_refresh_journal_status()
+
+
 func _on_battery_toggled(on: bool) -> void:
 	if _syncing: return
 	_mark_dirty()
@@ -327,6 +380,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_dock := false
 	var shop_tab := "upgrades"
 	var open_prompt := false
+	var open_journal := false
+	var journal_tab := &""
+	var journal_discover := ""
+	var journal_claim := &""
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -371,6 +428,14 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 			"--prestige-prompt" when arg == option:
 				open_prompt = true
 				open_dock = true
+			"--journal" when arg == option:
+				open_journal = true
+			"--journal-tab" when value in ["treasures", "wildlife", "botanicals", "milestones"]:
+				journal_tab = StringName(value)
+			"--journal-discover" when value in ["all", "partial"]:
+				journal_discover = value
+			"--journal-claim" when not value.is_empty():
+				journal_claim = StringName(value)
 			"--wait" when value.is_valid_float() and float(value) >= 0.0:
 				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
@@ -399,6 +464,12 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	for id in perks:
 		Game.prestige.perks[id] = int(perks[id].value)
 	if unlock_prestige: Game.prestige.unlock_all_for_prestige()
+	if journal_discover == "all":
+		Game.journal.discover_all(true)
+	elif journal_discover == "partial":
+		for id: StringName in [&"gnome", &"duck", &"boombox", &"can", &"ball", &"cat", &"chest", &"pail", &"wildlife_front_butterfly", &"wildlife_front_songbird", &"wildlife_orchard_butterfly", &"wildlife_pond_dragonfly", &"botanical_front_daisy", &"botanical_jacaranda", &"botanical_pond_lily_pad", &"milestone_first_cut", &"milestone_front_restored"]:
+			Game.journal.discover(id, true)
+	Game.journal_changed.emit()
 	Game.prestige_changed.emit()
 	if open_dock:
 		main.mower.place(main.lawn.dock, 0)
@@ -414,6 +485,12 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	main.hud._fade.visible = false
 	if open_menu:
 		_toggle(true)
+	elif open_journal:
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
+		main.hud.open_journal(journal_tab)
+		if journal_claim != &"":
+			main._claim_journal_reward(journal_claim)
 	elif open_shop:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
 		main.hud._banner.modulate.a = 0.0
@@ -559,6 +636,7 @@ func _toggle(open: bool) -> void:
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
 	_syncing = false
+	_refresh_journal_status()
 	_update_status()
 
 
@@ -596,6 +674,8 @@ func _restore_run() -> void:
 	Game.runs = _snapshot.runs
 	Game.buddy_modes.assign(_snapshot.buddy_modes)
 	Game.prestige.from_dict(_snapshot.prestige)
+	Game.journal.from_dict(_snapshot.get("journal", null))
+	Game.journal_changed.emit()
 	Game.prestige_changed.emit()
 	Game.persist = _snapshot.game_persist
 	Settings.persist = _snapshot.settings_persist
@@ -640,7 +720,7 @@ func _restore_run() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if main.hud.is_settings_open() or main.state in [main.State.DYING, main.State.TRAVEL]: return
+	if main.hud.is_settings_open() or main.hud.is_journal_open() or main.state in [main.State.DYING, main.State.TRAVEL]: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var open: bool = panel.get_parent().visible
 		if event.physical_keycode == KEY_F3 or (open and event.physical_keycode == KEY_ESCAPE):

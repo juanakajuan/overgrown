@@ -178,6 +178,7 @@ func _run() -> void:
 	await _orchard()
 	await _pond()
 	await _prestige()
+	await _journal()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -554,3 +555,105 @@ func _prestige() -> void:
 	expect("Season 2 to 3 awards 5 seeds and keeps permanent perks",
 		Game.prestige.season == 3 and Game.prestige.tokens == tokens_after + 5 and Game.prestige.perk_level(&"head_start_battery") == 1 and Game.prestige.perk_level(&"golden_grass_rate") == 1 and Game.prestige.perk_level(&"buddy_turbo") == 1 and Game.prestige.perk_level(&"harvest_multiplier") == 1)
 	expect("Season 3 resets standard upgrades and coins", Game.levels[&"blades"] == 0 and is_zero_approx(Game.coins) and Game.lawn_id == "front" and main.lawn.progress() == 0)
+
+
+func _journal() -> void:
+	# 1. Catalog counts across all 4 categories.
+	expect("journal catalog tracks 14 treasures, 8 wildlife, 7 botanicals, 7 milestones",
+		Game.journal.category_progress(&"treasures").y == 14
+		and Game.journal.category_progress(&"wildlife").y == 8
+		and Game.journal.category_progress(&"botanicals").y == 7
+		and Game.journal.category_progress(&"milestones").y == 7
+		and Game.journal.total_progress().y == 36)
+
+	# 2. Legacy save without journal block auto-backfills found treasures & restored lawns.
+	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({
+		coins = 250, levels = Game.levels, runs = 4,
+		found = ["gnome", "duck", "pail", "pond_duck"],
+		orchard_unlocked = true, pond_unlocked = true,
+		unlocked = ["front", "orchard", "pond"],
+	}))
+	legacy.close()
+	Game.journal.reset()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy save backfills found treasures into journal",
+		Game.journal.is_discovered(&"gnome") and Game.journal.is_discovered(&"duck")
+		and Game.journal.is_discovered(&"pail") and Game.journal.is_discovered(&"pond_duck"))
+	expect("legacy save backfills restored lawn wildlife, botanicals and milestones",
+		Game.journal.is_discovered(&"wildlife_front_butterfly") and Game.journal.is_discovered(&"wildlife_front_songbird")
+		and Game.journal.is_discovered(&"botanical_front_daisy") and Game.journal.is_discovered(&"botanical_orchard_apple")
+		and Game.journal.is_discovered(&"milestone_front_restored") and Game.journal.is_discovered(&"milestone_orchard_restored"))
+
+	# 3. Live discovery updates unread badge and unlocks rewards.
+	Game.reset()
+	main._build_lawn()
+	main.state = main.State.MOWING
+	expect("fresh reset starts with empty journal", Game.journal.total_progress().x == 0 and Game.journal.claimable_count() == 0)
+	for def in Garden.TREASURES:
+		Game.find_treasure(def.id, def.reward)
+	expect("finding all 7 Front Lawn treasures makes Front Lawn Finds claimable",
+		Game.journal.can_claim(&"reward_front_treasures") and Game.journal.claimable_count() >= 1 and main.hud._journal_badge.visible)
+
+	# 4. Open Journal via J key, verify modal pauses tree, switch tabs, and click Claim button.
+	key(KEY_J, true); key(KEY_J, false)
+	await wait(0.1)
+	expect("J opens Garden Journal modal and pauses the tree", main.hud.is_journal_open() and get_tree().paused and Game.journal.unread_count() == 0)
+	var claim_btn: Button = main.hud._journal_panel.get_claim_button(&"reward_front_treasures")
+	expect("claimable reward renders a Claim button in the modal", claim_btn != null)
+	var coins_before := Game.coins
+	if claim_btn:
+		claim_btn.pressed.emit()
+		await wait(0.05)
+	expect("claiming Front Lawn Finds awards +350 coins and marks it claimed",
+		is_equal_approx(Game.coins - coins_before, 350.0)
+		and Game.journal.is_claimed(&"reward_front_treasures")
+		and not Game.journal.can_claim(&"reward_front_treasures")
+		and main.hud._banner_title.text == "Front Lawn Finds")
+	# Duplicate claim is rejected.
+	var dup := Game.claim_journal_reward(&"reward_front_treasures")
+	expect("already-claimed reward cannot be claimed twice", not dup.get("ok", false) and is_equal_approx(Game.coins - coins_before, 350.0))
+
+	# 5. Wildlife completion reward awards both coins and Season Seeds.
+	Game.sync_journal("front", 0.5)
+	Game.sync_journal("orchard", 0.5)
+	Game.sync_journal("pond", 0.5)
+	expect("restoring all 3 lawns to 50% discovers all 8 wildlife and 7 botanicals",
+		Game.journal.category_progress(&"wildlife").x == 8 and Game.journal.category_progress(&"botanicals").x == 7)
+	main.hud._journal_panel.select_tab(&"wildlife")
+	await wait(0.05)
+	var seeds_before := Game.prestige.tokens
+	coins_before = Game.coins
+	var wild_btn: Button = main.hud._journal_panel.get_claim_button(&"reward_all_wildlife")
+	if wild_btn:
+		wild_btn.pressed.emit()
+		await wait(0.05)
+	expect("Wildlife Sanctuary reward awards +900 coins and +1 Season Seed",
+		is_equal_approx(Game.coins - coins_before, 900.0)
+		and Game.prestige.tokens == seeds_before + 1
+		and Game.journal.is_claimed(&"reward_all_wildlife"))
+
+	# Close Journal via Esc.
+	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+	await wait(0.1)
+	expect("Esc closes Garden Journal and unpauses the tree", not main.hud.is_journal_open() and not get_tree().paused)
+
+	# 6. Save/load persistence of journal discoveries and claimed rewards.
+	var disc_before := Game.journal.total_progress().x
+	Game.save_game(main.lawn.cut_data)
+	Game.journal.reset()
+	expect("journal reset clears memory before reload test", Game.journal.total_progress().x == 0)
+	Game.load_game()
+	expect("save/load restores exact journal discoveries and claimed rewards",
+		Game.journal.total_progress().x == disc_before
+		and Game.journal.is_claimed(&"reward_front_treasures")
+		and Game.journal.is_claimed(&"reward_all_wildlife"))
+
+	# 7. Next Season preserves journal discoveries and unlocks Season 2 milestone.
+	Game.prestige.unlock_all_for_prestige()
+	await main._start_next_season()
+	expect("Next Season preserves journal progress and discovers Season 2 milestone",
+		Game.journal.is_discovered(&"gnome")
+		and Game.journal.is_claimed(&"reward_front_treasures")
+		and Game.journal.is_discovered(&"milestone_season_2"))
