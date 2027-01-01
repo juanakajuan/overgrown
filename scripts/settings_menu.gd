@@ -5,6 +5,7 @@ extends Control
 signal closed
 signal title_pressed
 signal quit_pressed
+signal photo_mode_pressed
 
 const CONTROLS_REF: Array[Array] = [
 	["WASD / Arrows", "Drive"],
@@ -12,6 +13,7 @@ const CONTROLS_REF: Array[Array] = [
 	["Scroll Wheel", "Zoom camera"],
 	["R", "Return to dock"],
 	["Space", "Leave dock"],
+	["P", "Photo Mode"],
 	["F11", "Toggle fullscreen"],
 	["Esc", "Settings / Pause"],
 ]
@@ -25,11 +27,14 @@ var _rows_box: VBoxContainer
 var _widgets: Dictionary[StringName, Dictionary] = {}
 var _syncing := false
 var _title_btn: Button
+var _photo_btn: Button
 
 
 func set_in_game(in_game: bool) -> void:
 	if _title_btn:
 		_title_btn.visible = in_game
+	if _photo_btn:
+		_photo_btn.visible = in_game
 
 
 func setup(display_font: Font, body_font: Font, strong_font: Font) -> void:
@@ -141,6 +146,13 @@ func _build() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
+
+	_photo_btn = _pill_button("Photo Mode", _strong, 17, Hud.LEAF, Hud.PAPER, Hud.LEAF.lightened(0.10), Hud.PAPER, 18)
+	_photo_btn.custom_minimum_size = Vector2(130, 46)
+	_photo_btn.pressed.connect(func() -> void:
+		Sfx.play("click", -14, 1.15)
+		photo_mode_pressed.emit())
+	footer.add_child(_photo_btn)
 
 	_title_btn = _pill_button("Title Screen", _strong, 17, Hud.PAPER_DIM, Hud.INK, Hud.LEAF, Hud.PAPER, 18)
 	_title_btn.custom_minimum_size = Vector2(138, 46)

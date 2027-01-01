@@ -4,6 +4,7 @@ extends Node3D
 ## mown, and in which direction), the blades, and the flowers standing among them.
 
 signal flower_cut(at: Vector3, color: Color)
+signal cut_stroke(center: Vector2, radius: float, direction: Vector2)
 
 const SIZE := 30.0        ## metres covered by the maps, centred on the origin (front lawn)
 const RES := 512
@@ -429,6 +430,7 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 				cut_data[i + 2] = dy
 	_dirty = true
 	cut_cells += cleared
+	if cleared > 0: cut_stroke.emit(center, radius, direction)
 	if not _flowers.is_empty(): _cut_flowers(center, radius)
 	return Vector3(work_frac * cell * cell, tough_sum / 255.0 / work_frac if work_frac > 0 else 0.0, gold_cells * cell * cell)
 
@@ -439,6 +441,13 @@ func push(slot: int, at: Vector3, radius: float) -> void:
 	if _pushers[slot] != next:
 		_pushers[slot] = next
 		_pushers_dirty = true
+
+
+func flush_cut_texture() -> void:
+	if _cut_tex == null or _cut_image == null: return
+	_dirty = false
+	_cut_image.set_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
+	_cut_tex.update(_cut_image)
 
 
 func _process(dt: float) -> void:

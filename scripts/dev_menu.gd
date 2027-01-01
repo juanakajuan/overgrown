@@ -27,6 +27,8 @@ var weather_choice := OptionButton.new()
 var golden_slider := HSlider.new()
 var battery := CheckBox.new()
 var fly := CheckBox.new()
+var photo_mode_btn := Button.new()
+var timelapse_btn := Button.new()
 var badge: Label
 
 var _status: Label
@@ -197,6 +199,23 @@ func _ready() -> void:
 	battery.toggled.connect(_on_battery_toggled)
 	fly.toggled.connect(_on_fly_toggled)
 	right.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
+	var showcase_row := HBoxContainer.new()
+	showcase_row.add_theme_constant_override("separation", 8)
+	right.add_child(showcase_row)
+	for spec: Array in [[photo_mode_btn, "Photo Mode", Hud.LEAF, _on_photo_mode], [timelapse_btn, "Timelapse", Hud.GOLD.darkened(0.20), _on_timelapse]]:
+		var btn: Button = spec[0]
+		var col: Color = spec[2]
+		btn.text = spec[1]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", hud._strong)
+		btn.add_theme_font_size_override("font_size", 18)
+		for st: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(st, Hud.PAPER)
+		for style: String in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, hud._box(col if style == "normal" else col.lightened(0.12), 14, Vector2(12, 8)))
+		btn.pressed.connect(spec[3])
+		showcase_row.add_child(btn)
 	var actions := HBoxContainer.new()
 	right.add_child(actions)
 	var secondary_title := "Exit preview" if standalone else "Restore run"
@@ -529,6 +548,16 @@ func _on_fly_toggled(on: bool) -> void:
 		main._move_camera(0.0)
 
 
+func _on_photo_mode() -> void:
+	_toggle(false)
+	if main.photo_mode: main.photo_mode.enter()
+
+
+func _on_timelapse() -> void:
+	_toggle(false)
+	if main.timelapse: main.timelapse.play()
+
+
 func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var configured := false
 	var screenshot := ""
@@ -549,6 +578,12 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var journal_claim := &""
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
+	var open_photo_mode := false
+	var photo_filter := &""
+	var photo_hide_ui := false
+	var open_timelapse := false
+	var timelapse_at := -1
+	var show_completion_banner := false
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -623,6 +658,19 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				journal_discover = value
 			"--journal-claim" when not value.is_empty():
 				journal_claim = StringName(value)
+			"--photo-mode" when arg == option:
+				open_photo_mode = true
+			"--photo-filter" when not value.is_empty():
+				photo_filter = StringName(value)
+			"--photo-hide-ui" when arg == option:
+				photo_hide_ui = true
+			"--timelapse" when arg == option:
+				open_timelapse = true
+			"--timelapse-at" when value.is_valid_int() and int(value) >= 0 and int(value) <= 100:
+				open_timelapse = true
+				timelapse_at = int(value)
+			"--completion-banner" when arg == option:
+				show_completion_banner = true
 			"--wait" when value.is_valid_float() and float(value) >= 0.0:
 				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
@@ -695,7 +743,27 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
-	if open_menu:
+	if open_photo_mode and main.photo_mode:
+		badge.visible = false
+		main.photo_mode.enter()
+		if photo_filter != &"": main.photo_mode.set_preset_by_id(photo_filter)
+		if photo_hide_ui: main.photo_mode.set_ui_hidden(true)
+		if cam_override.size() == 6:
+			main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
+	elif open_timelapse and main.timelapse:
+		badge.visible = false
+		main.timelapse.play()
+		if timelapse_at >= 0:
+			main.timelapse.seek_fraction(float(timelapse_at) / 100.0)
+	elif show_completion_banner:
+		badge.visible = false
+		main.hud._play.modulate.a = 1.0
+		main.hud._hint.visible = false
+		main.hud.announce("The Orchard is open", "97% restored · Follow the stone path or visit from the dock.", "", true)
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 1.0
+		main.hud._banner.scale = Vector2.ONE
+	elif open_menu:
 		if not contract_complete:
 			if main.hud._banner_tween: main.hud._banner_tween.kill()
 			main.hud._banner.modulate.a = 0.0
@@ -966,7 +1034,7 @@ func _restore_run() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if main.hud.is_settings_open() or main.hud.is_journal_open() or main.state in [main.State.DYING, main.State.TRAVEL]: return
+	if main.hud.is_settings_open() or main.hud.is_journal_open() or (main.photo_mode and main.photo_mode.active) or (main.timelapse and main.timelapse.active) or main.state in [main.State.DYING, main.State.TRAVEL]: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var open: bool = panel.get_parent().visible
 		if event.physical_keycode == KEY_F3 or (open and event.physical_keycode == KEY_ESCAPE):

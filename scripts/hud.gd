@@ -15,6 +15,8 @@ signal reset_pressed
 signal title_pressed
 signal play_slot_requested(slot: int, is_new: bool)
 signal quit_pressed
+signal photo_mode_pressed
+signal timelapse_pressed
 
 const PAPER := Color("f6ecd6")
 const PAPER_DIM := Color("e8dabd")
@@ -60,7 +62,9 @@ var _banner: PanelContainer
 var _banner_title: Label
 var _banner_line: Label
 var _banner_reward: Label
+var _banner_timelapse_btn: Button
 var _banner_tween: Tween
+var _dock_timelapse_btn := Button.new()
 var _hint: Control
 var _route_hint: Label
 var _hint_time := 0.0
@@ -255,6 +259,9 @@ func _ready() -> void:
 		close_settings()
 		title_pressed.emit())
 	_settings_menu.quit_pressed.connect(quit_pressed.emit)
+	_settings_menu.photo_mode_pressed.connect(func() -> void:
+		close_settings()
+		photo_mode_pressed.emit())
 	Settings.changed.connect(_on_setting_changed)
 	_banner.z_index = 10
 	_fade = ColorRect.new()
@@ -440,21 +447,41 @@ func _build_banner() -> void:
 	col.add_child(_banner_line)
 	_banner_reward = _label("", _display, 42, CORAL)
 	row.add_child(_banner_reward)
+	_banner_timelapse_btn = Button.new()
+	_banner_timelapse_btn.text = "Watch Timelapse"
+	_banner_timelapse_btn.focus_mode = Control.FOCUS_NONE
+	_banner_timelapse_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_banner_timelapse_btn.add_theme_font_override("font", _strong)
+	_banner_timelapse_btn.add_theme_font_size_override("font_size", 17)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_banner_timelapse_btn.add_theme_color_override(s, PAPER)
+	_banner_timelapse_btn.add_theme_stylebox_override("normal", _box(LEAF, 18, Vector2(18, 10)))
+	_banner_timelapse_btn.add_theme_stylebox_override("hover", _box(LEAF.lightened(0.12), 18, Vector2(18, 10)))
+	_banner_timelapse_btn.add_theme_stylebox_override("pressed", _box(LEAF.darkened(0.10), 18, Vector2(18, 10)))
+	_banner_timelapse_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_banner_timelapse_btn.visible = false
+	_banner_timelapse_btn.pressed.connect(timelapse_pressed.emit)
+	row.add_child(_banner_timelapse_btn)
 	_banner.modulate.a = 0
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func announce(title: String, line: String, reward: String) -> void:
+func announce(title: String, line: String, reward: String, show_timelapse := false) -> void:
 	_banner_title.text = title
 	_banner_line.text = line
 	_banner_reward.text = reward
+	_banner_timelapse_btn.visible = show_timelapse
+	_banner.mouse_filter = Control.MOUSE_FILTER_STOP if show_timelapse else Control.MOUSE_FILTER_IGNORE
 	_banner.scale = Vector2(0.85, 0.85)
 	if _banner_tween: _banner_tween.kill()
 	_banner_tween = create_tween()
 	_banner_tween.tween_property(_banner, "modulate:a", 1.0, 0.18)
 	_banner_tween.parallel().tween_property(_banner, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_banner_tween.tween_interval(3.4)
+	_banner_tween.tween_interval(6.0 if show_timelapse else 3.4)
 	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
+	_banner_tween.tween_callback(func() -> void:
+		_banner_timelapse_btn.visible = false
+		_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE)
 
 
 func pop_coins(amount: float, at: Vector2) -> void:
@@ -614,6 +641,19 @@ func _build_shop() -> void:
 	_prestige_btn.pressed.connect(open_prestige_prompt)
 	_pin(_prestige_btn, _shop, Vector2(0, 1), Vector2(48, -302), Vector2(320, 62))
 	_prestige_btn.visible = false
+	_dock_timelapse_btn.text = "Watch Timelapse"
+	_dock_timelapse_btn.focus_mode = Control.FOCUS_NONE
+	_dock_timelapse_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_dock_timelapse_btn.add_theme_font_override("font", _display)
+	_dock_timelapse_btn.add_theme_font_size_override("font_size", 24)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_dock_timelapse_btn.add_theme_color_override(s, PAPER)
+	_dock_timelapse_btn.add_theme_stylebox_override("normal", _box(INK, 24, Vector2(20, 10)))
+	_dock_timelapse_btn.add_theme_stylebox_override("hover", _box(INK.lightened(0.14), 24, Vector2(20, 10)))
+	_dock_timelapse_btn.add_theme_stylebox_override("pressed", _box(INK.darkened(0.10), 24, Vector2(20, 10)))
+	_dock_timelapse_btn.pressed.connect(timelapse_pressed.emit)
+	_pin(_dock_timelapse_btn, _shop, Vector2(0, 1), Vector2(48, -376), Vector2(320, 58))
+	_dock_timelapse_btn.visible = false
 	var again := Button.new()
 	again.text = "Start over"
 	again.flat = true
@@ -1110,6 +1150,7 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 		_travel_alt_target = dests[1]
 		_travel_alt.text = "Visit %s" % ("the front lawn" if dests[1] == "front" else ("the Orchard" if dests[1] == "orchard" else "The Pond"))
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
+	_dock_timelapse_btn.visible = progress >= Game.GOAL
 	_last_progress = progress
 	refresh_shop()
 

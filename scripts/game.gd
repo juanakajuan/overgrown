@@ -41,6 +41,7 @@ var orchard_unlocked := false
 var pond_unlocked := false
 var unlocked: Array[String] = ["front"]
 var masks := {"front": PackedByteArray(), "orchard": PackedByteArray(), "pond": PackedByteArray()}
+var timelapse_strokes := {"front": [], "orchard": [], "pond": []}
 var lawn_progress := {"front": 0.0, "orchard": 0.0, "pond": 0.0}
 var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
@@ -242,6 +243,7 @@ func start_next_season() -> int:
 	orchard_unlocked = false
 	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
+	for id: String in timelapse_strokes: timelapse_strokes[id] = []
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
@@ -300,7 +302,7 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
-		lawn_progress = lawn_progress, updated_at = int(Time.get_unix_time_from_system()),
+		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
 		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
 
 
@@ -317,6 +319,10 @@ func load_game() -> PackedByteArray:
 	var saved_progress: Variant = data.get("lawn_progress", {})
 	for id: String in lawn_progress:
 		lawn_progress[id] = clampf(float(saved_progress.get(id, 0.0)), 0.0, 1.0) if saved_progress is Dictionary else 0.0
+	var saved_strokes: Variant = data.get("timelapse_strokes", {})
+	for id: String in timelapse_strokes:
+		var s: Variant = saved_strokes.get(id, []) if saved_strokes is Dictionary else []
+		timelapse_strokes[id] = (s as Array).duplicate(true) if s is Array else []
 	contracts.from_dict(data.get("contracts", null))
 	contracts_changed.emit()
 	# Original saves stored the front lawn directly on the root object.
@@ -383,6 +389,7 @@ func clear_state() -> void:
 	orchard_unlocked = false
 	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
+	for id: String in timelapse_strokes: timelapse_strokes[id] = []
 	for id: String in lawn_progress: lawn_progress[id] = 0.0
 	found.clear()
 	for id in UPGRADES:

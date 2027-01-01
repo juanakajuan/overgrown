@@ -182,6 +182,8 @@ func _run() -> void:
 	await _cosmetics()
 	await _journal()
 	await _contracts()
+	await _photo_mode()
+	await _timelapse()
 	await _save_slots_and_title()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
@@ -1019,3 +1021,100 @@ func _contracts() -> void:
 	main.mower.velocity = Vector2(1.0, 0.0)
 	Game.contracts.tick_trip(0.1, main.mower, main.lawn, 0.0, 0.0)
 	expect("clean gold contract fails when bumping a wall", bool(Game.contracts.get_active().failed))
+
+
+func _photo_mode() -> void:
+	Game.lawn_id = "front"
+	main._build_lawn(60)
+	main.state = main.State.DOCKED
+	main.launch()
+	await wait(0.05)
+	var pm: PhotoMode = main.photo_mode
+	expect("photo mode starts inactive", pm != null and not pm.active)
+	# Enter via P key while mowing.
+	key(KEY_P, true); key(KEY_P, false)
+	await get_tree().process_frame
+	expect("P enters photo mode, pauses game, and hides gameplay HUD",
+		pm.active and get_tree().paused and not main.hud.visible and pm.visible)
+	# Camera orbit and WASD movement.
+	var cam_before: Vector3 = main.camera.position
+	pm.set_camera_orbit(Vector3(1.5, 0.4, -1.0), 0.7, 0.5, 6.0)
+	expect("photo mode orbital camera moves cleanly", cam_before.distance_to(main.camera.position) > 0.5)
+	# Switch across all 4 visual filter presets.
+	var ids: Array[StringName] = []
+	for k in [KEY_2, KEY_3, KEY_4, KEY_1]:
+		key(k, true); key(k, false)
+		await get_tree().process_frame
+		ids.append(pm.current_preset().id)
+	expect("photo mode cycles all 4 visual filter presets",
+		ids == [&"warm_film", &"golden_bloom", &"crisp_pastel", &"natural"] and PhotoMode.PRESETS.size() == 4)
+	# Hide UI toggle via H key.
+	key(KEY_H, true); key(KEY_H, false)
+	await get_tree().process_frame
+	var hid := pm.ui_hidden and not pm._chrome.visible
+	key(KEY_H, true); key(KEY_H, false)
+	await get_tree().process_frame
+	expect("H toggles photo mode UI visibility", hid and not pm.ui_hidden and pm._chrome.visible)
+	# Snapshot saves PNG to user://photos/.
+	pm.set_preset_by_id(&"golden_bloom")
+	var saved_path := await pm.take_snapshot()
+	var snap_ok := not saved_path.is_empty() and FileAccess.file_exists(saved_path) and FileAccess.get_file_as_bytes(saved_path).size() > 64 and "photos" in saved_path
+	expect("photo mode snapshot writes a PNG to user://photos/ with toast",
+		snap_ok and pm.last_saved_path == saved_path and "Saved" in pm._toast_label.text)
+	if FileAccess.file_exists(saved_path):
+		DirAccess.remove_absolute(saved_path)
+	# Exit via Escape restores gameplay HUD and unpauses.
+	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+	await get_tree().process_frame
+	expect("Escape exits photo mode cleanly", not pm.active and not get_tree().paused and main.hud.visible)
+	# Settings menu entry point to Photo Mode.
+	main.hud.open_settings()
+	await get_tree().process_frame
+	main.hud._settings_menu.photo_mode_pressed.emit()
+	await get_tree().process_frame
+	expect("Pause/Settings Photo Mode button enters photo mode", pm.active and not main.hud.is_settings_open())
+	pm.exit()
+	await get_tree().process_frame
+	expect("exiting photo mode after settings entry leaves tree unpaused", not pm.active and not get_tree().paused)
+
+
+func _timelapse() -> void:
+	var tl: Timelapse = main.timelapse
+	expect("timelapse controller starts inactive", tl != null and not tl.active)
+	Game.lawn_id = "front"
+	tl.clear_lawn("front")
+	main._build_lawn(0)
+	main.state = main.State.DOCKED
+	main.launch()
+	# Record mowing strokes and verify compact persistence.
+	for i in 20:
+		main.lawn.cut(Vector2(-4.0 + i * 0.45, 4.0 - (i % 3) * 0.6), 0.45, Vector2.RIGHT)
+	var recorded := tl.stroke_count("front")
+	expect("mowing records compact timelapse strokes", recorded >= 15)
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	Game.timelapse_strokes["front"] = []
+	Game.load_game()
+	expect("timelapse strokes persist through save/load", tl.stroke_count("front") == recorded)
+	# Completion banner and dock expose Watch Timelapse button at 97%+.
+	Game.masks["front"] = PackedByteArray()
+	main._build_lawn(97)
+	main._complete()
+	expect("97% completion banner shows Watch Timelapse button", main.hud._banner_timelapse_btn.visible)
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("dock shows Watch Timelapse button on restored lawn", main.hud._dock_timelapse_btn.visible)
+	# Playback progression and clean exit.
+	var cells_before: int = main.lawn.cut_cells
+	tl.play()
+	await get_tree().process_frame
+	expect("timelapse play pauses game, hides HUD, and pulls camera overhead",
+		tl.active and get_tree().paused and not main.hud.visible and main.camera.position.y > 10.0)
+	tl._process(2.0)
+	var mid_prog := tl.progress
+	expect("timelapse progresses smoothly through playback", mid_prog > 0.35 and mid_prog < 0.75 and not tl.completed)
+	tl.seek_fraction(1.0)
+	expect("timelapse completes at 100% playback with Done state", tl.completed and is_equal_approx(tl.progress, 1.0) and tl._skip_btn.text == "Done")
+	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+	await get_tree().process_frame
+	expect("timelapse exits cleanly and restores lawn state and HUD",
+		not tl.active and not get_tree().paused and main.hud.visible and main.lawn.cut_cells == cells_before)
