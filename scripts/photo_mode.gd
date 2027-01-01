@@ -148,18 +148,18 @@ void fragment() {
 	_root.add_child(_chrome)
 
 	var top_bar := PanelContainer.new()
-	top_bar.add_theme_stylebox_override("panel", hud._box(Hud.NIGHT, 18, Vector2(20, 10)))
+	top_bar.add_theme_stylebox_override("panel", Ui.box(Ui.NIGHT, Ui.R_CARD, Vector2(20, 10)))
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud._pin(top_bar, _chrome, Vector2(0, 0), Vector2(36, 26), Vector2(690, 46))
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 14)
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(top_row)
-	top_row.add_child(hud._label("Photo Mode", hud._display, 22, Hud.GOLD))
-	top_row.add_child(hud._label("Drag: Orbit  ·  WASD/QE: Move  ·  Scroll: Zoom  ·  H: Hide UI  ·  Space: Snap", hud._strong, 14, Hud.PAPER))
+	top_row.add_child(Ui.label("Photo Mode", Ui.display, Ui.ACTION, Ui.GOLD))
+	top_row.add_child(Ui.label("Drag: Orbit  ·  WASD/QE: Move  ·  Scroll: Zoom  ·  H: Hide UI  ·  Space: Snap", Ui.strong, Ui.CAPTION, Ui.PAPER))
 
 	var dock := PanelContainer.new()
-	dock.add_theme_stylebox_override("panel", hud._box(Hud.PAPER, 26, Vector2(22, 14), 24))
+	dock.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(22, 14), 24))
 	dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hud._pin(dock, _chrome, Vector2(0.5, 1), Vector2(-470, -104), Vector2(940, 74))
 
@@ -171,7 +171,7 @@ void fragment() {
 	_preset_buttons.clear()
 	for i in PRESETS.size():
 		var p := PRESETS[i]
-		var btn := _make_btn(str(p.label), hud._strong, 16, Hud.PAPER_DIM, Hud.INK)
+		var btn := Ui.button(str(p.label), Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK)
 		btn.custom_minimum_size = Vector2(120, 44)
 		var idx := i
 		btn.pressed.connect(func() -> void:
@@ -183,29 +183,29 @@ void fragment() {
 	var sep := VSeparator.new()
 	row.add_child(sep)
 
-	_hide_btn = _make_btn("Hide UI (H)", hud._strong, 15, Hud.PAPER_DIM, Hud.INK)
+	_hide_btn = Ui.button("Hide UI (H)", Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK)
 	_hide_btn.custom_minimum_size = Vector2(118, 44)
 	_hide_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.05)
 		set_ui_hidden(not ui_hidden))
 	row.add_child(_hide_btn)
 
-	_snap_btn = _make_btn("Snapshot", hud._display, 19, Hud.CORAL, Hud.PAPER)
+	_snap_btn = Ui.button("Snapshot", Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER)
 	_snap_btn.custom_minimum_size = Vector2(138, 44)
 	_snap_btn.pressed.connect(take_snapshot)
 	row.add_child(_snap_btn)
 
-	_exit_btn = _make_btn("Exit", hud._strong, 16, Hud.INK, Hud.PAPER)
+	_exit_btn = Ui.button("Exit", Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK)
 	_exit_btn.custom_minimum_size = Vector2(82, 44)
 	_exit_btn.pressed.connect(exit)
 	row.add_child(_exit_btn)
 
 	_toast_panel = PanelContainer.new()
-	_toast_panel.add_theme_stylebox_override("panel", hud._box(Hud.PAPER, 20, Vector2(22, 10), 18))
+	_toast_panel.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_CARD, Vector2(22, 10), 18))
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hud._pin(_toast_panel, _root, Vector2(0.5, 0), Vector2(-260, 28), Vector2(520, 44))
-	_toast_label = hud._label("", hud._strong, 16, Hud.INK)
+	_toast_label = Ui.label("", Ui.strong, Ui.SMALL, Ui.INK)
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_panel.add_child(_toast_label)
 	_toast_panel.modulate.a = 0.0
@@ -219,34 +219,11 @@ void fragment() {
 	_refresh_preset_buttons()
 
 
-func _make_btn(text: String, font: Font, size: int, bg: Color, fg: Color) -> Button:
-	var hud: Hud = main.hud
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", size)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(s, fg)
-	b.add_theme_stylebox_override("normal", hud._box(bg, 16, Vector2(14, 8)))
-	b.add_theme_stylebox_override("hover", hud._box(bg.lightened(0.09), 16, Vector2(14, 8)))
-	b.add_theme_stylebox_override("pressed", hud._box(bg.darkened(0.10), 16, Vector2(14, 8)))
-	return b
-
-
 func _refresh_preset_buttons() -> void:
-	var hud: Hud = main.hud
 	for i in _preset_buttons.size():
 		var b := _preset_buttons[i]
 		var selected := i == preset_index
-		var bg := Hud.LEAF if selected else Hud.PAPER_DIM
-		var fg := Hud.PAPER if selected else Hud.INK
-		b.add_theme_stylebox_override("normal", hud._box(bg, 16, Vector2(14, 8)))
-		b.add_theme_stylebox_override("hover", hud._box(bg.lightened(0.08), 16, Vector2(14, 8)))
-		b.add_theme_stylebox_override("pressed", hud._box(bg.darkened(0.10), 16, Vector2(14, 8)))
-		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(s, fg)
+		Ui.style_choice(b, selected)
 
 
 func enter() -> void:

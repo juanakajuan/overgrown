@@ -6,9 +6,6 @@ signal play_slot_requested(slot: int, is_new: bool)
 signal settings_requested
 signal quit_requested
 
-var _display: Font
-var _body: Font
-var _strong: Font
 
 var _main_view: Control
 var _play_btn: Button
@@ -34,24 +31,24 @@ class Emblem extends Control:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.46
 		draw_circle(c + Vector2(0, 4), r, Color(0.05, 0.06, 0.02, 0.34), true, -1, true)
-		draw_circle(c, r, Hud.PAPER, true, -1, true)
-		draw_arc(c, r - 3.0, 0.0, TAU, 48, Hud.LEAF, 4.0, true)
+		draw_circle(c, r, Ui.PAPER, true, -1, true)
+		draw_arc(c, r - 3.0, 0.0, TAU, 48, Ui.LEAF, 4.0, true)
 		# Grass blades at bottom
 		var base_y := c.y + r * 0.36
 		for i in range(-3, 4):
 			var bx := c.x + i * r * 0.17
 			var lean := i * 3.0
 			var h := r * (0.34 if i % 2 == 0 else 0.26)
-			draw_line(Vector2(bx, base_y), Vector2(bx + lean, base_y - h), Hud.LEAF, 4.0, true)
+			draw_line(Vector2(bx, base_y), Vector2(bx + lean, base_y - h), Ui.LEAF, 4.0, true)
 		# Little coral robot mower silhouette
 		var body_rect := Rect2(c + Vector2(-r * 0.40, -r * 0.22), Vector2(r * 0.80, r * 0.44))
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Hud.CORAL
+		sb.bg_color = Ui.CORAL
 		sb.set_corner_radius_all(int(r * 0.22))
 		draw_style_box(sb, body_rect)
 		# Mower headlight / eye
-		draw_circle(c + Vector2(r * 0.18, -r * 0.02), r * 0.09, Hud.GOLD, true, -1, true)
-		draw_circle(c + Vector2(r * 0.18, -r * 0.02), r * 0.045, Hud.PAPER, true, -1, true)
+		draw_circle(c + Vector2(r * 0.18, -r * 0.02), r * 0.09, Ui.GOLD, true, -1, true)
+		draw_circle(c + Vector2(r * 0.18, -r * 0.02), r * 0.045, Ui.PAPER, true, -1, true)
 
 
 ## Slow cinematic aerial flyover over the swaying 3D front lawn.
@@ -70,10 +67,7 @@ static func camera_shot(t: float) -> Array:
 	return [cam_pos, look_at, 42.0, 0.0]
 
 
-func setup(display_font: Font, body_font: Font, strong_font: Font) -> void:
-	_display = display_font
-	_body = body_font
-	_strong = strong_font
+func setup() -> void:
 	_build()
 
 
@@ -313,10 +307,10 @@ func _build() -> void:
 	_emblem.size = Vector2(96, 96)
 	emblem_wrap.add_child(_emblem)
 
-	var title := _label("Overgrown", _display, 114, Hud.PAPER, 22)
+	var title := Ui.label("Overgrown", Ui.display, 114, Ui.PAPER, 22)
 	brand_row.add_child(title)
 
-	var subtitle := _label("A small robot mower in a garden nobody has cut in years.", _body, 23, Hud.PAPER, 8)
+	var subtitle := Ui.label("A small robot mower in a garden nobody has cut in years.", Ui.body, Ui.ACTION, Ui.PAPER, 8)
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left_col.add_child(subtitle)
 
@@ -330,7 +324,7 @@ func _build() -> void:
 	btn_col.add_theme_constant_override("separation", 12)
 	left_col.add_child(btn_col)
 
-	_play_btn = _pill_button("Play", _display, 28, Hud.CORAL, Hud.PAPER, Hud.CORAL.lightened(0.10), Hud.PAPER, 24)
+	_play_btn = Ui.button("Play", Ui.display, Ui.SUBHEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
 	_play_btn.custom_minimum_size = Vector2(320, 64)
 	_play_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 1.1)
@@ -339,24 +333,24 @@ func _build() -> void:
 		play_slot_requested.emit(slot, is_new))
 	btn_col.add_child(_play_btn)
 
-	_play_meta = _label("", _strong, 15, Hud.GOLD, 5)
+	_play_meta = Ui.label("", Ui.strong, Ui.SMALL, Ui.GOLD, 5)
 	btn_col.add_child(_play_meta)
 
-	var slots_btn := _pill_button("Save Slots", _strong, 20, Hud.PAPER, Hud.INK, Color("fffaf0"), Hud.CORAL, 20)
+	var slots_btn := Ui.button("Save Slots", Ui.strong, Ui.LEAD, Ui.PAPER, Ui.INK, Ui.R_CARD)
 	slots_btn.custom_minimum_size = Vector2(320, 52)
 	slots_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.15)
 		show_slots_picker())
 	btn_col.add_child(slots_btn)
 
-	var settings_btn := _pill_button("Settings", _strong, 20, Hud.PAPER_DIM, Hud.INK, Hud.PAPER, Hud.INK, 20)
+	var settings_btn := Ui.button("Settings", Ui.strong, Ui.LEAD, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
 	settings_btn.custom_minimum_size = Vector2(320, 52)
 	settings_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		settings_requested.emit())
 	btn_col.add_child(settings_btn)
 
-	var quit_btn := _pill_button("Quit", _strong, 19, Color(0.10, 0.12, 0.07, 0.72), Hud.PAPER, Hud.CORAL, Hud.PAPER, 20)
+	var quit_btn := Ui.button("Quit", Ui.strong, Ui.TEXT, Color(0.10, 0.12, 0.07, 0.72), Ui.PAPER, Ui.R_CARD)
 	quit_btn.custom_minimum_size = Vector2(320, 48)
 	quit_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 0.85)
@@ -365,8 +359,8 @@ func _build() -> void:
 
 	_build_slots_overlay()
 	_build_confirm_modal()
-	_prompt_label = _label(Gamepad.title_prompts_text(), _strong, 15, Hud.PAPER)
-	_prompt_label.add_theme_stylebox_override("normal", _box(Hud.NIGHT, 16, Vector2(16, 7)))
+	_prompt_label = Ui.label(Gamepad.title_prompts_text(), Ui.strong, Ui.SMALL, Ui.PAPER)
+	_prompt_label.add_theme_stylebox_override("normal", Ui.box(Ui.NIGHT, Ui.R_CONTROL, Vector2(16, 7)))
 	_prompt_label.anchor_left = 0.0
 	_prompt_label.anchor_right = 0.0
 	_prompt_label.anchor_top = 1.0
@@ -386,13 +380,13 @@ func _build_slots_overlay() -> void:
 	add_child(_slots_overlay)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.06, 0.03, 0.64)
+	dim.color = Ui.SCRIM
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_slots_overlay.add_child(dim)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Hud.PAPER, 32, Vector2(36, 30), 36))
+	card.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(36, 30), 36))
 	_slots_overlay.add_child(card)
 	card.anchor_left = 0.5
 	card.anchor_right = 0.5
@@ -415,10 +409,10 @@ func _build_slots_overlay() -> void:
 	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_box.add_theme_constant_override("separation", 2)
 	header.add_child(title_box)
-	title_box.add_child(_label("Save Slots", _display, 44, Hud.INK))
-	title_box.add_child(_label("Each slot keeps its own lawns, upgrades, coins, and season.", _body, 17, Hud.INK_SOFT))
+	title_box.add_child(Ui.label("Save Slots", Ui.display, Ui.TITLE, Ui.INK))
+	title_box.add_child(Ui.label("Each slot keeps its own lawns, upgrades, coins, and season.", Ui.body, Ui.TEXT, Ui.INK_SOFT))
 
-	var back_btn := _pill_button("Back", _strong, 18, Hud.PAPER_DIM, Hud.INK, Hud.CORAL, Hud.PAPER, 18)
+	var back_btn := Ui.button("Back", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
 	back_btn.custom_minimum_size = Vector2(110, 44)
 	back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	back_btn.pressed.connect(func() -> void:
@@ -443,8 +437,8 @@ func _rebuild_slot_cards() -> void:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var bg := Color("fffaf0") if exists else Hud.PAPER_DIM
-		panel.add_theme_stylebox_override("panel", _box(bg, 22, Vector2(22, 20), 10 if exists else 0))
+		var bg := Ui.CARD if exists else Ui.PAPER_DIM
+		panel.add_theme_stylebox_override("panel", Ui.box(bg, Ui.R_CARD, Vector2(22, 20), 10 if exists else 0))
 		_slots_row.add_child(panel)
 
 		var col := VBoxContainer.new()
@@ -454,15 +448,15 @@ func _rebuild_slot_cards() -> void:
 		var top := HBoxContainer.new()
 		top.add_theme_constant_override("separation", 8)
 		col.add_child(top)
-		var slot_lbl := _label("Slot %d" % slot, _display, 30, Hud.INK)
+		var slot_lbl := Ui.label("Slot %d" % slot, Ui.display, Ui.HEADING, Ui.INK)
 		slot_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(slot_lbl)
 
 		var badge_text := "Season %d" % int(s.season) if exists else "Empty"
-		var badge_bg := Hud.GOLD if (exists and int(s.season) > 1) else (Hud.LEAF if exists else Hud.PAPER)
-		var badge_fg := Hud.INK if (not exists or int(s.season) > 1) else Hud.PAPER
-		var badge := _label(badge_text, _strong, 14, badge_fg)
-		badge.add_theme_stylebox_override("normal", _box(badge_bg, 10, Vector2(10, 4)))
+		var badge_bg := Ui.GOLD if (exists and int(s.season) > 1) else (Ui.LEAF if exists else Ui.PAPER)
+		var badge_fg := Ui.INK if (not exists or int(s.season) > 1) else Ui.PAPER
+		var badge := Ui.label(badge_text, Ui.strong, Ui.CAPTION, badge_fg)
+		badge.add_theme_stylebox_override("normal", Ui.box(badge_bg, Ui.R_TAG, Vector2(10, 4)))
 		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top.add_child(badge)
 
@@ -471,15 +465,15 @@ func _rebuild_slot_cards() -> void:
 			var pct_str := SaveSlots.format_progress(float(s.progress))
 			var lawn_row := HBoxContainer.new()
 			col.add_child(lawn_row)
-			var lawn_lbl := _label(str(s.lawn_title), _strong, 20, Hud.INK)
+			var lawn_lbl := Ui.label(str(s.lawn_title), Ui.strong, Ui.LEAD, Ui.INK)
 			lawn_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			lawn_row.add_child(lawn_lbl)
-			lawn_row.add_child(_label(pct_str, _strong, 20, Hud.LEAF))
+			lawn_row.add_child(Ui.label(pct_str, Ui.strong, Ui.LEAD, Ui.LEAF))
 
 			var bar := Hud.Bar.new()
 			bar.custom_minimum_size = Vector2(0, 14)
 			bar.color = Color("86b83e")
-			bar.track = Hud.PAPER_DIM
+			bar.track = Ui.PAPER_DIM
 			bar.value = float(s.progress)
 			bar._shown = float(s.progress)
 			col.add_child(bar)
@@ -495,7 +489,7 @@ func _rebuild_slot_cards() -> void:
 			gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			col.add_child(gap)
 
-			var play_btn := _pill_button("Play", _display, 23, Hud.CORAL, Hud.PAPER, Hud.CORAL.lightened(0.10), Hud.PAPER, 18)
+			var play_btn := Ui.button("Play", Ui.display, Ui.ACTION, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
 			play_btn.custom_minimum_size.y = 48
 			play_btn.pressed.connect(func() -> void:
 				Sfx.play("click", -14, 1.1)
@@ -506,7 +500,7 @@ func _rebuild_slot_cards() -> void:
 			sub_row.add_theme_constant_override("separation", 8)
 			col.add_child(sub_row)
 
-			var new_btn := _pill_button("New Game", _strong, 15, Hud.PAPER_DIM, Hud.INK, Hud.PAPER_DIM.darkened(0.08), Hud.INK, 14)
+			var new_btn := Ui.button("New Game", Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK, Ui.R_CONTROL)
 			new_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			new_btn.custom_minimum_size.y = 38
 			new_btn.pressed.connect(func() -> void:
@@ -514,7 +508,7 @@ func _rebuild_slot_cards() -> void:
 				open_overwrite_confirm(slot))
 			sub_row.add_child(new_btn)
 
-			var del_btn := _pill_button("Delete", _strong, 15, Hud.PAPER_DIM, Hud.CORAL, Hud.CORAL, Hud.PAPER, 14)
+			var del_btn := Ui.button("Delete", Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.CORAL_TEXT, Ui.R_CONTROL)
 			del_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			del_btn.custom_minimum_size.y = 38
 			del_btn.pressed.connect(func() -> void:
@@ -526,7 +520,7 @@ func _rebuild_slot_cards() -> void:
 			widgets.new_btn = new_btn
 			widgets.delete_btn = del_btn
 		else:
-			var empty_desc := _label("An untouched lawn waiting for its first pass.", _body, 17, Hud.INK_SOFT)
+			var empty_desc := Ui.label("An untouched lawn waiting for its first pass.", Ui.body, Ui.TEXT, Ui.INK_SOFT)
 			empty_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			col.add_child(empty_desc)
 
@@ -534,7 +528,7 @@ func _rebuild_slot_cards() -> void:
 			gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			col.add_child(gap)
 
-			var new_btn := _pill_button("New Game", _display, 23, Hud.LEAF, Hud.PAPER, Hud.LEAF.lightened(0.10), Hud.PAPER, 18)
+			var new_btn := Ui.button("New Game", Ui.display, Ui.ACTION, Ui.LEAF, Ui.PAPER, Ui.R_CARD)
 			new_btn.custom_minimum_size.y = 48
 			new_btn.pressed.connect(func() -> void:
 				Sfx.play("click", -14, 1.1)
@@ -547,10 +541,10 @@ func _rebuild_slot_cards() -> void:
 
 func _stat_row(k: String, v: String) -> HBoxContainer:
 	var r := HBoxContainer.new()
-	var kl := _label(k, _body, 16, Hud.INK_SOFT)
+	var kl := Ui.label(k, Ui.body, Ui.SMALL, Ui.INK_SOFT)
 	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r.add_child(kl)
-	r.add_child(_label(v, _strong, 16, Hud.INK))
+	r.add_child(Ui.label(v, Ui.strong, Ui.SMALL, Ui.INK))
 	return r
 
 
@@ -562,13 +556,13 @@ func _build_confirm_modal() -> void:
 	add_child(_confirm_modal)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.05, 0.02, 0.65)
+	dim.color = Ui.SCRIM
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_confirm_modal.add_child(dim)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Hud.PAPER, 28, Vector2(32, 26), 28))
+	card.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(32, 26), 28))
 	_confirm_modal.add_child(card)
 	card.anchor_left = 0.5
 	card.anchor_right = 0.5
@@ -583,10 +577,10 @@ func _build_confirm_modal() -> void:
 	col.add_theme_constant_override("separation", 14)
 	card.add_child(col)
 
-	_confirm_title = _label("", _display, 34, Hud.INK)
+	_confirm_title = Ui.label("", Ui.display, Ui.HEADING, Ui.INK)
 	col.add_child(_confirm_title)
 
-	_confirm_body = _label("", _body, 18, Hud.INK_SOFT)
+	_confirm_body = Ui.label("", Ui.body, Ui.TEXT, Ui.INK_SOFT)
 	_confirm_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_confirm_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(_confirm_body)
@@ -595,7 +589,7 @@ func _build_confirm_modal() -> void:
 	row.add_theme_constant_override("separation", 12)
 	col.add_child(row)
 
-	var cancel := _pill_button("Cancel", _strong, 18, Hud.PAPER_DIM, Hud.INK, Hud.PAPER_DIM.darkened(0.08), Hud.INK, 18)
+	var cancel := Ui.button("Cancel", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.custom_minimum_size.y = 48
 	cancel.pressed.connect(func() -> void:
@@ -603,7 +597,7 @@ func _build_confirm_modal() -> void:
 		close_confirm())
 	row.add_child(cancel)
 
-	_confirm_action_btn = _pill_button("Delete Slot", _display, 21, Hud.CORAL, Hud.PAPER, Hud.CORAL.lightened(0.10), Hud.PAPER, 18)
+	_confirm_action_btn = Ui.button("Delete Slot", Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
 	_confirm_action_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_confirm_action_btn.custom_minimum_size.y = 48
 	_confirm_action_btn.pressed.connect(_on_confirm_accepted)
@@ -644,53 +638,3 @@ func _on_confirm_accepted() -> void:
 	elif mode == "overwrite":
 		SaveSlots.delete_slot(slot)
 		play_slot_requested.emit(slot, true)
-
-
-func _label(text: String, font: Font, size: int, color: Color, outline := 0) -> Label:
-	var l := Label.new()
-	l.text = text
-	var s := LabelSettings.new()
-	s.font = font
-	s.font_size = size
-	s.font_color = color
-	if outline:
-		for i in 3:
-			s.add_stacked_shadow(i)
-			s.set_stacked_shadow_color(i, Color(0.07, 0.08, 0.03, [0.34, 0.14, 0.07][i]))
-			s.set_stacked_shadow_offset(i, Vector2(0, 2 + i))
-			s.set_stacked_shadow_outline_size(i, [2, outline, outline * 2][i])
-	l.label_settings = s
-	return l
-
-
-func _box(color: Color, radius: int, pad: Vector2, shadow := 0) -> StyleBoxFlat:
-	var b := StyleBoxFlat.new()
-	b.bg_color = color
-	b.set_corner_radius_all(radius)
-	b.corner_detail = 12
-	b.content_margin_left = pad.x
-	b.content_margin_right = pad.x
-	b.content_margin_top = pad.y
-	b.content_margin_bottom = pad.y
-	if shadow:
-		b.shadow_color = Color(0.05, 0.05, 0.02, 0.32)
-		b.shadow_size = shadow
-		b.shadow_offset = Vector2(0, shadow * 0.35)
-	return b
-
-
-func _pill_button(text: String, font: Font, size: int, bg: Color, fg: Color, hover_bg: Color, hover_fg: Color, radius: int) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", size)
-	b.add_theme_color_override("font_color", fg)
-	b.add_theme_color_override("font_focus_color", fg)
-	b.add_theme_color_override("font_hover_color", hover_fg)
-	b.add_theme_color_override("font_pressed_color", hover_fg)
-	b.add_theme_stylebox_override("normal", _box(bg, radius, Vector2(14, 6)))
-	b.add_theme_stylebox_override("hover", _box(hover_bg, radius, Vector2(14, 6)))
-	b.add_theme_stylebox_override("pressed", _box(hover_bg.darkened(0.10), radius, Vector2(14, 6)))
-	return b

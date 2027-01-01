@@ -19,20 +19,9 @@ signal quit_pressed
 signal photo_mode_pressed
 signal timelapse_pressed
 
-const PAPER := Color("f6ecd6")
-const PAPER_DIM := Color("e8dabd")
-const INK := Color("2b3022")
-const INK_SOFT := Color("6d6e56")
-const CORAL := Color("e2592e")
-const GOLD := Color("ffd069")
-const LEAF := Color("5f8a2c")
-const AQUA := Color("5be0c8")
 const SHADOW_ROOM := 9
-const NIGHT := Color(0.10, 0.12, 0.07, 0.62)
+const DESTINATIONS := {"front": "the front lawn", "orchard": "the Orchard", "pond": "the Pond"}
 
-var _display := FontVariation.new()
-var _body := FontVariation.new()
-var _strong := FontVariation.new()
 
 var _root: Control
 var _play: Control
@@ -123,6 +112,7 @@ var _next_price := INF
 var _shown_coins := 0.0
 var _time := 0.0
 var _compact := false
+var _card_height := 112.0
 
 
 ## A rounded meter that eases toward its value.
@@ -175,7 +165,6 @@ class PatchPointer extends Control:
 	const MARGIN := 64.0
 	const TOP_MARGIN := 108.0
 	const BOTTOM_MARGIN := 96.0
-	const FINDER_CYAN := Color("2ee0ff")
 	var font: Font
 	var finder_mode := false
 	var _screen_pos := Vector2.ZERO
@@ -189,10 +178,10 @@ class PatchPointer extends Control:
 		set_anchors_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		visible = false
-		_badge_box.bg_color = PAPER
+		_badge_box.bg_color = Ui.PAPER
 		_badge_box.set_corner_radius_all(17)
 		_badge_box.set_border_width_all(2)
-		_badge_box.border_color = CORAL
+		_badge_box.border_color = Ui.CORAL
 		_badge_box.shadow_color = Color(0.05, 0.05, 0.02, 0.28)
 		_badge_box.shadow_size = 8
 		_badge_box.shadow_offset = Vector2(0, 3)
@@ -221,21 +210,21 @@ class PatchPointer extends Control:
 
 	func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(_time * 4.2)
-		var accent := FINDER_CYAN if finder_mode else CORAL
-		var outer := Color.WHITE if finder_mode else GOLD
+		var accent := Ui.FINDER if finder_mode else Ui.CORAL
+		var outer := Color.WHITE if finder_mode else Ui.GOLD
 		if _on_screen:
 			var p := _screen_pos + Vector2(0, -18.0 - pulse * 5.0)
 			draw_arc(p, 15.0 + pulse * 3.5, 0.0, TAU, 28, Color(outer, 0.55 + 0.35 * pulse), 2.8, true)
 			draw_arc(p, 9.0, 0.0, TAU, 24, Color(accent, 0.95), 3.0, true)
 			var chev := PackedVector2Array([p + Vector2(-7, 13), p + Vector2(0, 21), p + Vector2(7, 13)])
-			draw_polyline(chev, INK, 4.5, true)
+			draw_polyline(chev, Ui.INK, 4.5, true)
 			draw_polyline(chev, accent, 2.5, true)
 			if finder_mode and font:
 				var text := "%d m" % maxi(1, roundi(_distance))
 				var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
 				var pill := Vector2(ts.x + 16.0, 24.0)
 				_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.86)
-				_badge_box.border_color = FINDER_CYAN
+				_badge_box.border_color = Ui.FINDER
 				draw_style_box(_badge_box, Rect2(p + Vector2(-pill.x * 0.5, -36.0), pill))
 				draw_string(font, p + Vector2(-ts.x * 0.5, -19.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 			return
@@ -249,7 +238,7 @@ class PatchPointer extends Control:
 		var sy := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
 		var pos := center + dir * minf(sx, sy)
 		var badge := Vector2(72, 34)
-		_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.90) if finder_mode else PAPER
+		_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.90) if finder_mode else Ui.PAPER
 		_badge_box.border_color = accent
 		draw_style_box(_badge_box, Rect2(pos - badge * 0.5, badge))
 		var tip := pos + Vector2(dir.x * (badge.x * 0.5 + 14.0), dir.y * (badge.y * 0.5 + 14.0))
@@ -259,17 +248,11 @@ class PatchPointer extends Control:
 		if font:
 			var text := "%d m" % maxi(1, roundi(_distance))
 			var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
-			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE if finder_mode else INK)
+			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE if finder_mode else Ui.INK)
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_display.base_font = load("res://assets/fonts/Fraunces.ttf")
-	_display.variation_opentype = _axes({wght = 620, SOFT = 100, opsz = 72, WONK = 0})
-	_body.base_font = load("res://assets/fonts/Figtree.ttf")
-	_body.variation_opentype = _axes({wght = 500})
-	_strong.base_font = load("res://assets/fonts/Figtree.ttf")
-	_strong.variation_opentype = _axes({wght = 720})
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -278,7 +261,7 @@ func _ready() -> void:
 	_build_intro()
 	_build_shop()
 	_build_banner()
-	_fps_label = _label("", _strong, 16, PAPER, 6)
+	_fps_label = Ui.label("", Ui.strong, Ui.SMALL, Ui.PAPER, 6)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_label.visible = bool(Settings.get_value(&"show_fps"))
 	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-416, 14), Vector2(102, 24))
@@ -287,20 +270,20 @@ func _ready() -> void:
 	_build_prompt()
 	title_screen = TitleScreen.new()
 	_root.add_child(title_screen)
-	title_screen.setup(_display, _body, _strong)
+	title_screen.setup()
 	title_screen.play_slot_requested.connect(play_slot_requested.emit)
 	title_screen.settings_requested.connect(open_settings)
 	title_screen.quit_requested.connect(quit_pressed.emit)
 	_journal_panel = JournalPanel.new()
 	_root.add_child(_journal_panel)
-	_journal_panel.setup(_display, _body, _strong)
+	_journal_panel.setup()
 	_journal_panel.closed.connect(_on_journal_closed)
 	_journal_panel.claim_pressed.connect(journal_claim_pressed.emit)
 	Game.journal_changed.connect(refresh_journal_button)
 	refresh_journal_button()
 	_settings_menu = SettingsMenu.new()
 	_root.add_child(_settings_menu)
-	_settings_menu.setup(_display, _body, _strong)
+	_settings_menu.setup()
 	_settings_menu.closed.connect(_on_settings_closed)
 	_settings_menu.title_pressed.connect(func() -> void:
 		close_settings()
@@ -318,35 +301,13 @@ func _ready() -> void:
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fade)
-	get_viewport().size_changed.connect(func() -> void: apply_layout(_root.get_viewport_rect().size))
-	apply_layout(_root.get_viewport_rect().size)
+	get_viewport().size_changed.connect(_fit_window)
+	_fit_window()
 	create_tween().tween_property(_fade, "modulate:a", 0.0, 1.6).from(1.0).set_delay(0.35)
 
 
 # ---------------------------------------------------------------- pieces
 
-func _axes(axes: Dictionary) -> Dictionary:
-	var out := {}
-	for k: String in axes: out[TextServerManager.get_primary_interface().name_to_tag(k)] = axes[k]
-	return out
-
-
-func _label(text: String, font: Font, size: int, color: Color, outline := 0) -> Label:
-	var l := Label.new()
-	l.text = text
-	var s := LabelSettings.new()
-	s.font = font
-	s.font_size = size
-	s.font_color = color
-	if outline:
-		# stacked shadows: one tight for contrast, soft ones for glow-free depth
-		for i in 3:
-			s.add_stacked_shadow(i)
-			s.set_stacked_shadow_color(i, Color(0.07, 0.08, 0.03, [0.34, 0.14, 0.07][i]))
-			s.set_stacked_shadow_offset(i, Vector2(0, 2 + i))
-			s.set_stacked_shadow_outline_size(i, [2, outline, outline * 2][i])
-	l.label_settings = s
-	return l
 
 
 func _icon(name_: String, size: float, color: Color) -> TextureRect:
@@ -361,20 +322,6 @@ func _icon(name_: String, size: float, color: Color) -> TextureRect:
 	return t
 
 
-func _box(color: Color, radius: int, pad: Vector2, shadow := 0) -> StyleBoxFlat:
-	var b := StyleBoxFlat.new()
-	b.bg_color = color
-	b.set_corner_radius_all(radius)
-	b.corner_detail = 12
-	b.content_margin_left = pad.x
-	b.content_margin_right = pad.x
-	b.content_margin_top = pad.y
-	b.content_margin_bottom = pad.y
-	if shadow:
-		b.shadow_color = Color(0.05, 0.05, 0.02, 0.30)
-		b.shadow_size = shadow
-		b.shadow_offset = Vector2(0, shadow * 0.35)
-	return b
 
 
 func _group() -> Control:
@@ -404,16 +351,16 @@ func _build_play() -> void:
 	_play = _group()
 	_coin_icon = Coin.new()
 	_pin(_coin_icon, _play, Vector2.ZERO, Vector2(44, 38), Vector2(50, 50))
-	_coin_label = _label("0", _display, 52, PAPER, 10)
+	_coin_label = Ui.label("0", Ui.display, 52, Ui.PAPER, 10)
 	_pin(_coin_label, _play, Vector2.ZERO, Vector2(108, 28), Vector2(300, 70))
 	_coin_label.pivot_offset = Vector2(0, 35)
 	_flow_bar = Bar.new()
-	_flow_bar.color = GOLD
+	_flow_bar.color = Ui.GOLD
 	_pin(_flow_bar, _play, Vector2.ZERO, Vector2(46, 108), Vector2(170, 13))
-	_flow_label = _label("", _strong, 20, GOLD, 8)
+	_flow_label = Ui.label("", Ui.strong, Ui.LEAD, Ui.GOLD, 8)
 	_pin(_flow_label, _play, Vector2.ZERO, Vector2(228, 100), Vector2(120, 28))
 
-	_progress_label = _label("Front lawn", _strong, 19, PAPER, 8)
+	_progress_label = Ui.label("Front lawn", Ui.strong, Ui.TEXT, Ui.PAPER, 8)
 	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_progress_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_progress_label, _play, Vector2(0.5, 0), Vector2(-170, 22), Vector2(340, 28))
@@ -435,7 +382,7 @@ func _build_play() -> void:
 	_top_right_stack.offset_top = 50
 	_top_right_stack.offset_bottom = 50
 
-	_found_label = _label("", _strong, 19, PAPER, 8)
+	_found_label = Ui.label("", Ui.strong, Ui.TEXT, Ui.PAPER, 8)
 	_found_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_found_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_found_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -443,55 +390,55 @@ func _build_play() -> void:
 
 	_battery_bar = Bar.new()
 	_pin(_battery_bar, _play, Vector2(0.5, 1), Vector2(-150, -56), Vector2(320, 18))
-	_battery_icon = _icon("lightning", 30, PAPER)
+	_battery_icon = _icon("lightning", 30, Ui.PAPER)
 	_pin(_battery_icon, _play, Vector2(0.5, 1), Vector2(-188, -62), Vector2(30, 30))
 
 	_finder_btn = Button.new()
 	_finder_btn.text = "Find Grass  [G]"
 	_finder_btn.focus_mode = Control.FOCUS_NONE
 	_finder_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_finder_btn.add_theme_font_override("font", _strong)
-	_finder_btn.add_theme_font_size_override("font_size", 15)
+	_finder_btn.add_theme_font_override("font", Ui.strong)
+	_finder_btn.add_theme_font_size_override("font_size", Ui.SMALL)
 	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_finder_btn.add_theme_color_override(s, PAPER)
+		_finder_btn.add_theme_color_override(s, Ui.PAPER)
 	_finder_btn.pressed.connect(func() -> void: grass_finder_pressed.emit())
 	_pin(_finder_btn, _play, Vector2(1, 1), Vector2(-184, -66), Vector2(160, 38))
 	_style_finder_button(0.0)
 
 	_hint = PanelContainer.new()
-	var hint_box := _box(Color(0.09, 0.11, 0.06, 0.84), 20, Vector2(22, 10), 10)
+	var hint_box := Ui.box(Ui.NIGHT_SOLID, Ui.R_CARD, Vector2(22, 10), 10)
 	hint_box.set_border_width_all(1)
-	hint_box.border_color = Color(GOLD, 0.55)
+	hint_box.border_color = Color(Ui.GOLD, 0.55)
 	_hint.add_theme_stylebox_override("panel", hint_box)
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_hint, _root, Vector2(0.5, 1), Vector2(-220, -118), Vector2(440, 42))
-	_hint_label = _label(Gamepad.drive_hint_text(), _strong, 17, PAPER)
+	_hint_label = Ui.label(Gamepad.drive_hint_text(), Ui.strong, Ui.TEXT, Ui.PAPER)
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.add_child(_hint_label)
 	_hint.visible = false
 	_hint.modulate.a = 0.0
 
-	_play_prompts = _label("", _strong, 13, PAPER)
-	_play_prompts.add_theme_stylebox_override("normal", _box(NIGHT, 14, Vector2(12, 6)))
+	_play_prompts = Ui.label("", Ui.strong, Ui.CAPTION, Ui.PAPER)
+	_play_prompts.add_theme_stylebox_override("normal", Ui.box(Ui.NIGHT, Ui.R_CONTROL, Vector2(12, 6)))
 	_play_prompts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pin(_play_prompts, _play, Vector2(0, 1), Vector2(36, -50), Vector2(520, 30))
+	_pin(_play_prompts, _play, Vector2(0, 1), Vector2(36, -50), Vector2(0, 30))
 
-	_route_hint = _label("", _strong, 19, GOLD, 5)
-	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 18, Vector2(14, 6)))
+	_route_hint = Ui.label("", Ui.strong, Ui.TEXT, Ui.GOLD, 5)
+	_route_hint.add_theme_stylebox_override("normal", Ui.box(Ui.NIGHT, Ui.R_CARD, Vector2(14, 6)))
 	_route_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_route_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_route_hint, _play, Vector2(0.5, 1), Vector2(-160, -162), Vector2(320, 36))
 	_patch_pointer = PatchPointer.new()
-	_patch_pointer.font = _strong
+	_patch_pointer.font = Ui.strong
 	_play.add_child(_patch_pointer)
 	_season_badge = PanelContainer.new()
-	_season_badge.add_theme_stylebox_override("panel", _box(Color(0.14, 0.17, 0.09, 0.78), 14, Vector2(14, 3)))
+	_season_badge.add_theme_stylebox_override("panel", Ui.box(Ui.NIGHT, Ui.R_CONTROL, Vector2(14, 3)))
 	_season_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_season_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_season_badge, _play, Vector2(0.5, 0), Vector2(-160, 74), Vector2(320, 26))
-	_season_label = _label("", _strong, 14, GOLD)
+	_season_label = Ui.label("", Ui.strong, Ui.CAPTION, Ui.GOLD)
 	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_season_badge.add_child(_season_label)
 	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
@@ -516,18 +463,18 @@ func _build_intro() -> void:
 	shade.anchor_right = 0.72
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_intro.add_child(shade)
-	var title := _label("Overgrown", _display, 148, PAPER, 26)
+	var title := Ui.label("Overgrown", Ui.display, 148, Ui.PAPER, 26)
 	_pin(title, _intro, Vector2(0, 0.5), Vector2(96, -190), Vector2(900, 180))
-	var sub := _label("Nobody has cut this grass in years.", _body, 27, PAPER, 10)
+	var sub := Ui.label("Nobody has cut this grass in years.", Ui.body, Ui.SUBHEAD, Ui.PAPER, 10)
 	_pin(sub, _intro, Vector2(0, 0.5), Vector2(104, 0), Vector2(700, 48))
-	var go := _label("Press any key", _strong, 25, GOLD, 10)
+	var go := Ui.label("Press any key", Ui.strong, Ui.ACTION, Ui.GOLD, 10)
 	go.name = "Go"
 	_pin(go, _intro, Vector2(0, 0.5), Vector2(104, 72), Vector2(500, 40))
 
 
 func _build_banner() -> void:
 	_banner = PanelContainer.new()
-	_banner.add_theme_stylebox_override("panel", _box(PAPER, 26, Vector2(34, 20), 22))
+	_banner.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(34, 20), 22))
 	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_banner.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_pin(_banner, _root, Vector2(0.5, 1), Vector2(-310, -246), Vector2(620, 118))
@@ -538,24 +485,16 @@ func _build_banner() -> void:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(col)
-	_banner_title = _label("", _display, 34, INK)
-	_banner_line = _label("", _body, 20, INK_SOFT)
+	_banner_title = Ui.label("", Ui.display, Ui.HEADING, Ui.INK)
+	_banner_line = Ui.label("", Ui.body, Ui.LEAD, Ui.INK_SOFT)
 	_banner_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_banner_title)
 	col.add_child(_banner_line)
-	_banner_reward = _label("", _display, 42, CORAL)
+	_banner_reward = Ui.label("", Ui.display, Ui.TITLE, Ui.CORAL_TEXT)
 	row.add_child(_banner_reward)
 	_banner_timelapse_btn = Button.new()
 	_banner_timelapse_btn.text = "Watch Timelapse"
-	_banner_timelapse_btn.focus_mode = Control.FOCUS_NONE
-	_banner_timelapse_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_banner_timelapse_btn.add_theme_font_override("font", _strong)
-	_banner_timelapse_btn.add_theme_font_size_override("font_size", 17)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_banner_timelapse_btn.add_theme_color_override(s, PAPER)
-	_banner_timelapse_btn.add_theme_stylebox_override("normal", _box(LEAF, 18, Vector2(18, 10)))
-	_banner_timelapse_btn.add_theme_stylebox_override("hover", _box(LEAF.lightened(0.12), 18, Vector2(18, 10)))
-	_banner_timelapse_btn.add_theme_stylebox_override("pressed", _box(LEAF.darkened(0.10), 18, Vector2(18, 10)))
+	Ui.style_button(_banner_timelapse_btn, Ui.strong, Ui.TEXT, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(18, 10))
 	_banner_timelapse_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_timelapse_btn.visible = false
 	_banner_timelapse_btn.pressed.connect(timelapse_pressed.emit)
@@ -583,7 +522,7 @@ func announce(title: String, line: String, reward: String, show_timelapse := fal
 
 
 func pop_coins(amount: float, at: Vector2) -> void:
-	var l := _label("+%d" % maxi(1, roundi(amount)), _display, 27 + mini(int(amount / 4), 16), GOLD, 7)
+	var l := Ui.label("+%d" % maxi(1, roundi(amount)), Ui.display, Ui.SUBHEAD + mini(int(amount / 4), 16), Ui.GOLD, 7)
 	_play.add_child(l)
 	l.position = at + Vector2(randf_range(-46, 30), -46)
 	var t := create_tween()
@@ -704,25 +643,25 @@ func _style_finder_button(pulse: float) -> void:
 	var normal: StyleBoxFlat
 	var hover: StyleBoxFlat
 	if _finder_active:
-		normal = _box(Color(0.08, 0.17, 0.20, 0.90), 19, Vector2(14, 6), 8)
+		normal = Ui.box(Color(0.08, 0.17, 0.20, 0.90), Ui.R_CARD, Vector2(14, 6), 8)
 		normal.set_border_width_all(2)
-		normal.border_color = Color("2ee0ff")
+		normal.border_color = Ui.FINDER
 		hover = normal.duplicate() as StyleBoxFlat
 		hover.bg_color = Color(0.11, 0.24, 0.28, 0.95)
 	elif _finder_highlight:
-		var glow := Color("2ee0ff").lerp(GOLD, 0.35 + 0.35 * pulse)
-		normal = _box(Color(0.10, 0.15, 0.12, 0.88), 19, Vector2(14, 6), roundi(6.0 + 8.0 * pulse))
+		var glow := Ui.FINDER.lerp(Ui.GOLD, 0.35 + 0.35 * pulse)
+		normal = Ui.box(Color(0.10, 0.15, 0.12, 0.88), Ui.R_CARD, Vector2(14, 6), roundi(6.0 + 8.0 * pulse))
 		normal.set_border_width_all(2)
 		normal.border_color = glow
 		hover = normal.duplicate() as StyleBoxFlat
 		hover.bg_color = Color(0.14, 0.22, 0.18, 0.94)
 	else:
-		normal = _box(NIGHT, 19, Vector2(14, 6))
+		normal = Ui.box(Ui.NIGHT, Ui.R_CARD, Vector2(14, 6))
 		normal.set_border_width_all(1)
-		normal.border_color = Color(PAPER, 0.22)
-		hover = _box(Color(0.14, 0.20, 0.14, 0.88), 19, Vector2(14, 6))
+		normal.border_color = Color(Ui.PAPER, 0.22)
+		hover = Ui.box(Color(0.14, 0.20, 0.14, 0.88), Ui.R_CARD, Vector2(14, 6))
 		hover.set_border_width_all(1)
-		hover.border_color = AQUA
+		hover.border_color = Ui.AQUA
 	_finder_btn.add_theme_stylebox_override("normal", normal)
 	_finder_btn.add_theme_stylebox_override("hover", hover)
 	_finder_btn.add_theme_stylebox_override("pressed", hover)
@@ -745,7 +684,7 @@ func _build_shop() -> void:
 	_shop.visible = false
 	var panel := PanelContainer.new()
 	_shop_panel = panel
-	panel.add_theme_stylebox_override("panel", _box(PAPER, 30, Vector2(30, 22), 30))
+	panel.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(30, 22), 30))
 	_shop.add_child(panel)
 	panel.anchor_left = 1
 	panel.anchor_right = 1
@@ -761,7 +700,7 @@ func _build_shop() -> void:
 	panel.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var title := _label("Charging", _display, 44, INK)
+	var title := Ui.label("Charging", Ui.display, Ui.TITLE, Ui.INK)
 	_shop_title = title
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
@@ -769,18 +708,18 @@ func _build_shop() -> void:
 	coin.custom_minimum_size = Vector2(34, 34)
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(coin)
-	var money := _label("0", _display, 38, INK)
+	var money := Ui.label("0", Ui.display, Ui.TITLE, Ui.INK)
 	_shop_money = money
 	money.name = "Money"
 	head.add_child(money)
 	head.add_theme_constant_override("separation", 10)
-	_summary = _label("", _body, 18, INK_SOFT)
+	_summary = Ui.label("", Ui.body, Ui.TEXT, Ui.INK_SOFT)
 	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(_summary)
 	_shop_tabs = HBoxContainer.new()
 	_shop_tabs.add_theme_constant_override("separation", 8)
 	col.add_child(_shop_tabs)
-	_shop_lb = Gamepad.make_bumper_badge("LB", _strong)
+	_shop_lb = Gamepad.make_bumper_badge("LB", Ui.strong)
 	_shop_tabs.add_child(_shop_lb)
 	_tab_upgrades = _tab_button("Upgrades")
 	_tab_upgrades.pressed.connect(func() -> void:
@@ -802,7 +741,7 @@ func _build_shop() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("perks"))
 	_shop_tabs.add_child(_tab_perks)
-	_shop_rb = Gamepad.make_bumper_badge("RB", _strong)
+	_shop_rb = Gamepad.make_bumper_badge("RB", Ui.strong)
 	_shop_tabs.add_child(_shop_rb)
 	_upgrades_view = Control.new()
 	_upgrades_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -812,6 +751,7 @@ func _build_shop() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	_upgrades_view.add_child(scroll)
+	Ui.style_scrollbar(scroll)
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left = -SHADOW_ROOM
 	scroll.offset_top = -SHADOW_ROOM
@@ -839,7 +779,7 @@ func _build_shop() -> void:
 	_perks_box.add_theme_constant_override("separation", 10)
 	_perks_box.visible = false
 	col.add_child(_perks_box)
-	_perks_summary = _label("", _strong, 16, LEAF)
+	_perks_summary = Ui.label("", Ui.strong, Ui.SMALL, Ui.LEAF)
 	_perks_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_perks_box.add_child(_perks_summary)
 	var perks_grid := GridContainer.new()
@@ -858,24 +798,14 @@ func _build_shop() -> void:
 	_shop_go_btn = go
 	go.text = "Back to the grass"
 	go.custom_minimum_size.y = 60
-	go.add_theme_font_override("font", _display)
-	go.add_theme_font_size_override("font_size", 26)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: go.add_theme_color_override(s, PAPER)
-	go.add_theme_stylebox_override("normal", _box(CORAL, 22, Vector2(20, 8)))
-	go.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 22, Vector2(20, 8)))
-	go.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 22, Vector2(20, 8)))
-	go.focus_mode = Control.FOCUS_NONE
+	Ui.style_button(go, Ui.display, Ui.SUBHEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD, Vector2(20, 8))
 	go.pressed.connect(launch_pressed.emit)
 	col.add_child(go)
-	_shop_prompts = _label("", _strong, 14, INK_SOFT)
+	_shop_prompts = Ui.label("", Ui.strong, Ui.CAPTION, Ui.INK_SOFT)
 	_shop_prompts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_shop_prompts)
 	for btn in [_travel, _travel_alt]:
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_override("font", _display)
-		btn.add_theme_font_size_override("font_size", 23)
-		for style in ["normal", "hover", "pressed"]:
-			btn.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 20, Vector2(20, 10)))
+		Ui.style_button(btn, Ui.display, Ui.ACTION, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(20, 10))
 	_travel.pressed.connect(func() -> void: travel_pressed.emit(_travel_target))
 	_travel_alt.pressed.connect(func() -> void: travel_pressed.emit(_travel_alt_target))
 	var actions := VBoxContainer.new()
@@ -888,37 +818,21 @@ func _build_shop() -> void:
 		btn.custom_minimum_size.y = 52
 		actions.add_child(btn)
 	_travel_alt.visible = false
-	_prestige_btn.focus_mode = Control.FOCUS_NONE
-	_prestige_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_prestige_btn.add_theme_font_override("font", _display)
-	_prestige_btn.add_theme_font_size_override("font_size", 22)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_prestige_btn.add_theme_color_override(s, INK)
-	_prestige_btn.add_theme_stylebox_override("normal", _box(GOLD, 20, Vector2(18, 8)))
-	_prestige_btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.1), 20, Vector2(18, 8)))
-	_prestige_btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 20, Vector2(18, 8)))
+	Ui.style_button(_prestige_btn, Ui.display, Ui.ACTION, Ui.GOLD, Ui.INK, Ui.R_CARD, Vector2(18, 8))
 	_prestige_btn.pressed.connect(open_prestige_prompt)
 	_prestige_btn.visible = false
 	_dock_timelapse_btn.text = "Watch Timelapse"
-	_dock_timelapse_btn.focus_mode = Control.FOCUS_NONE
-	_dock_timelapse_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_dock_timelapse_btn.add_theme_font_override("font", _display)
-	_dock_timelapse_btn.add_theme_font_size_override("font_size", 23)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_dock_timelapse_btn.add_theme_color_override(s, PAPER)
-	_dock_timelapse_btn.add_theme_stylebox_override("normal", _box(INK, 24, Vector2(20, 10)))
-	_dock_timelapse_btn.add_theme_stylebox_override("hover", _box(INK.lightened(0.14), 24, Vector2(20, 10)))
-	_dock_timelapse_btn.add_theme_stylebox_override("pressed", _box(INK.darkened(0.10), 24, Vector2(20, 10)))
+	Ui.style_button(_dock_timelapse_btn, Ui.display, Ui.ACTION, Ui.INK, Ui.PAPER, Ui.R_CARD, Vector2(20, 10))
 	_dock_timelapse_btn.pressed.connect(timelapse_pressed.emit)
 	_dock_timelapse_btn.visible = false
 	var again := Button.new()
 	again.text = "Start over"
 	again.flat = true
 	again.focus_mode = Control.FOCUS_NONE
-	again.add_theme_font_override("font", _strong)
-	again.add_theme_font_size_override("font_size", 16)
-	again.add_theme_color_override("font_color", PAPER)
-	again.add_theme_color_override("font_hover_color", GOLD)
+	again.add_theme_font_override("font", Ui.strong)
+	again.add_theme_font_size_override("font_size", Ui.SMALL)
+	again.add_theme_color_override("font_color", Ui.PAPER)
+	again.add_theme_color_override("font_hover_color", Ui.GOLD)
 	_pin(again, _shop, Vector2(0, 1), Vector2(24, -46), Vector2(160, 32))
 	again.pressed.connect(open_reset_prompt)
 
@@ -928,13 +842,12 @@ func _card(id: StringName) -> Button:
 	var b := Button.new()
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(0, 96)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pivot_offset = Vector2(145, 52)
 	var m := MarginContainer.new()
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for s: String in ["margin_left", "margin_right"]: m.add_theme_constant_override(s, 15)
+	for s: String in ["margin_left", "margin_right"]: m.add_theme_constant_override(s, 12)
 	for s: String in ["margin_top", "margin_bottom"]: m.add_theme_constant_override(s, 7)
 	b.add_child(m)
 	var col := VBoxContainer.new()
@@ -945,16 +858,16 @@ func _card(id: StringName) -> Button:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_constant_override("separation", 8)
 	col.add_child(top)
-	var icon := _icon(u.icon, 26, CORAL)
+	var icon := _icon(u.icon, 26, Ui.CORAL)
 	top.add_child(icon)
-	var name_label := _label(u.name, _strong, 19, INK)
+	var name_label := Ui.label(u.name, Ui.strong, Ui.TEXT, Ui.INK)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
-	var badge := _label("T2", _strong, 13, INK)
-	badge.add_theme_stylebox_override("normal", _box(GOLD, 8, Vector2(7, 2)))
+	var badge := Ui.label("T2", Ui.strong, Ui.CAPTION, Ui.INK)
+	badge.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(7, 2)))
 	badge.visible = false
 	top.add_child(badge)
-	var desc := _label(u.desc, _body, 15, INK_SOFT)
+	var desc := Ui.label(u.desc, Ui.body, Ui.SMALL, Ui.INK_SOFT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(desc)
 	var gap := Control.new()
@@ -965,7 +878,7 @@ func _card(id: StringName) -> Button:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 7)
 	col.add_child(bottom)
-	var effect := _label("", _strong, 17, LEAF)
+	var effect := Ui.label("", Ui.strong, Ui.SMALL, Ui.LEAF)
 	effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	effect.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(effect)
@@ -974,7 +887,7 @@ func _card(id: StringName) -> Button:
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(coin)
-	var price := _label("", _display, 24, INK)
+	var price := Ui.label("", Ui.display, Ui.ACTION, Ui.INK)
 	bottom.add_child(price)
 	b.pressed.connect(func() -> void:
 		buy_pressed.emit(id)
@@ -982,8 +895,13 @@ func _card(id: StringName) -> Button:
 		create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		refresh_shop())
 	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
+	m.minimum_size_changed.connect(_fit_card.bind(b, m))
 	_cards[id] = {button = b, effect = effect, price = price, coin = coin, icon = icon, content = m, badge = badge}
 	return b
+
+
+func _fit_card(button: Button, content: Control) -> void:
+	button.custom_minimum_size.y = maxf(_card_height, content.get_combined_minimum_size().y)
 
 
 func _tab_button(title: String) -> Button:
@@ -992,8 +910,8 @@ func _tab_button(title: String) -> Button:
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", _strong)
-	b.add_theme_font_size_override("font_size", 16)
+	b.add_theme_font_override("font", Ui.strong)
+	b.add_theme_font_size_override("font_size", Ui.SMALL)
 	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
 	return b
 
@@ -1019,11 +937,11 @@ func _perk_card(id: StringName) -> Button:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_constant_override("separation", 8)
 	col.add_child(top)
-	top.add_child(_icon(p.icon, 26, GOLD.darkened(0.18)))
-	var name_label := _label(p.name, _strong, 19, INK)
+	top.add_child(_icon(p.icon, 26, Ui.GOLD.darkened(0.18)))
+	var name_label := Ui.label(p.name, Ui.strong, Ui.TEXT, Ui.INK)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_label)
-	var desc := _label(p.desc, _body, 15, INK_SOFT)
+	var desc := Ui.label(p.desc, Ui.body, Ui.SMALL, Ui.INK_SOFT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(desc)
 	var gap := Control.new()
@@ -1034,11 +952,11 @@ func _perk_card(id: StringName) -> Button:
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_theme_constant_override("separation", 7)
 	col.add_child(bottom)
-	var effect := _label("", _strong, 17, LEAF)
+	var effect := Ui.label("", Ui.strong, Ui.TEXT, Ui.LEAF)
 	effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	effect.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(effect)
-	var price := _label("", _display, 22, INK)
+	var price := Ui.label("", Ui.display, Ui.ACTION, Ui.INK)
 	price.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(price)
 	b.pressed.connect(func() -> void:
@@ -1071,16 +989,16 @@ func refresh_shop() -> void:
 		badge_lbl.visible = tier >= 2
 		if tier >= 3:
 			badge_lbl.text = "T3"
-			badge_lbl.add_theme_stylebox_override("normal", _box(AQUA, 8, Vector2(7, 2)))
+			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.AQUA, Ui.R_TAG, Vector2(7, 2)))
 		elif tier == 2:
 			badge_lbl.text = "T2"
-			badge_lbl.add_theme_stylebox_override("normal", _box(GOLD, 8, Vector2(7, 2)))
-		(c.content as Control).modulate.a = 1.0 if can else 0.52
-		var normal := _box(Color("fffaf0") if can else PAPER_DIM, 20, Vector2.ZERO, 7 if can else 0)
+			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(7, 2)))
+		(c.content as Control).modulate.a = 1.0 if can else Ui.UNAVAILABLE_ALPHA
+		var normal := Ui.box(Ui.CARD if can else Ui.PAPER_DIM, Ui.R_CARD, Vector2.ZERO, 7 if can else 0)
 		var hover := normal.duplicate() as StyleBoxFlat
 		if can:
 			hover.set_border_width_all(3)
-			hover.border_color = CORAL
+			hover.border_color = Ui.CORAL
 		b.add_theme_stylebox_override("normal", normal)
 		b.add_theme_stylebox_override("hover", hover)
 		b.add_theme_stylebox_override("pressed", hover)
@@ -1108,13 +1026,13 @@ func refresh_shop() -> void:
 		var price := c.price as Label
 		var cost := Game.prestige.perk_cost(id)
 		price.text = "Max" if maxed else ("%d seed" if cost == 1 else "%d seeds") % cost
-		price.label_settings.font_color = GOLD.darkened(0.25) if maxed else INK
-		(c.content as Control).modulate.a = 0.52 if (not maxed and not can) else 1.0
-		var normal := _box(Color("fffaf0") if can else PAPER_DIM, 20, Vector2.ZERO, 7 if can else 0)
+		price.label_settings.font_color = Ui.GOLD.darkened(0.25) if maxed else Ui.INK
+		(c.content as Control).modulate.a = Ui.UNAVAILABLE_ALPHA if (not maxed and not can) else 1.0
+		var normal := Ui.box(Ui.CARD if can else Ui.PAPER_DIM, Ui.R_CARD, Vector2.ZERO, 7 if can else 0)
 		var hover := normal.duplicate() as StyleBoxFlat
 		if can:
 			hover.set_border_width_all(3)
-			hover.border_color = GOLD.darkened(0.2)
+			hover.border_color = Ui.GOLD.darkened(0.2)
 		b.add_theme_stylebox_override("normal", normal)
 		b.add_theme_stylebox_override("hover", hover)
 		b.add_theme_stylebox_override("pressed", hover)
@@ -1127,17 +1045,10 @@ func refresh_shop() -> void:
 
 
 func _style_tabs() -> void:
-	var pad := Vector2(8, 6) if _compact else Vector2(14, 7)
-	var font_sz := 14 if _compact else 16
-	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_contracts, "contracts"], [_tab_style, "style"], [_tab_perks, "perks"]]:
-		var btn: Button = pair[0]
-		var active: bool = _shop_tab == pair[1]
-		btn.add_theme_font_size_override("font_size", font_sz)
-		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			btn.add_theme_color_override(s, INK if active else INK_SOFT)
-		btn.add_theme_stylebox_override("normal", _box(GOLD if active else PAPER_DIM, 14, pad))
-		btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.12) if active else PAPER_DIM.lightened(0.05), 14, pad))
-		btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 14, pad))
+	var tabs: Dictionary[String, Button] = {"upgrades": _tab_upgrades, "contracts": _tab_contracts, "style": _tab_style, "perks": _tab_perks}
+	for tab in tabs:
+		tabs[tab].add_theme_font_size_override("font_size", Ui.CAPTION if _compact else Ui.SMALL)
+		Ui.style_choice(tabs[tab], tab == _shop_tab, Ui.PAPER_DIM, Vector2(8, 6) if _compact else Vector2(12, 7))
 
 
 func set_shop_tab(tab: String) -> void:
@@ -1174,20 +1085,20 @@ func _build_prompt() -> void:
 	_prompt.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(_prompt)
 	var dim := ColorRect.new()
-	dim.color = Color(0.06, 0.07, 0.04, 0.68)
+	dim.color = Ui.SCRIM
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt.add_child(dim)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box(PAPER, 30, Vector2(36, 30), 28))
+	panel.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(36, 30), 28))
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_pin(panel, _prompt, Vector2(0.5, 0.5), Vector2(-320, -140), Vector2(640, 280))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 16)
 	panel.add_child(col)
-	_prompt_title = _label("", _display, 40, INK)
+	_prompt_title = Ui.label("", Ui.display, Ui.TITLE, Ui.INK)
 	col.add_child(_prompt_title)
-	_prompt_body = _label("", _body, 20, INK_SOFT)
+	_prompt_body = Ui.label("", Ui.body, Ui.LEAD, Ui.INK_SOFT)
 	_prompt_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(_prompt_body)
@@ -1198,27 +1109,13 @@ func _build_prompt() -> void:
 	_prompt_cancel = cancel
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.custom_minimum_size.y = 62
-	cancel.focus_mode = Control.FOCUS_NONE
-	cancel.add_theme_font_override("font", _display)
-	cancel.add_theme_font_size_override("font_size", 25)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		cancel.add_theme_color_override(s, INK)
-	cancel.add_theme_stylebox_override("normal", _box(PAPER_DIM, 22, Vector2(20, 10)))
-	cancel.add_theme_stylebox_override("hover", _box(PAPER_DIM.lightened(0.08), 22, Vector2(20, 10)))
-	cancel.add_theme_stylebox_override("pressed", _box(PAPER_DIM.darkened(0.08), 22, Vector2(20, 10)))
+	Ui.style_button(cancel, Ui.display, Ui.ACTION, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD, Vector2(20, 10))
 	cancel.pressed.connect(close_prompt)
 	row.add_child(cancel)
 	_prompt_confirm = Button.new()
 	_prompt_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_prompt_confirm.custom_minimum_size.y = 62
-	_prompt_confirm.focus_mode = Control.FOCUS_NONE
-	_prompt_confirm.add_theme_font_override("font", _display)
-	_prompt_confirm.add_theme_font_size_override("font_size", 25)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_prompt_confirm.add_theme_color_override(s, PAPER)
-	_prompt_confirm.add_theme_stylebox_override("normal", _box(CORAL, 22, Vector2(20, 10)))
-	_prompt_confirm.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 22, Vector2(20, 10)))
-	_prompt_confirm.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 22, Vector2(20, 10)))
+	Ui.style_button(_prompt_confirm, Ui.display, Ui.ACTION, Ui.CORAL, Ui.PAPER, Ui.R_CARD, Vector2(20, 10))
 	_prompt_confirm.pressed.connect(func() -> void:
 		var action := _prompt_action
 		close_prompt()
@@ -1295,23 +1192,15 @@ func hide_title(instant := false) -> void:
 func _build_journal_button() -> void:
 	_journal_btn = Button.new()
 	_journal_btn.text = "Journal"
-	_journal_btn.focus_mode = Control.FOCUS_NONE
-	_journal_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_journal_btn.add_theme_font_override("font", _strong)
-	_journal_btn.add_theme_font_size_override("font_size", 15)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_journal_btn.add_theme_color_override(s, PAPER)
-	_journal_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
-	_journal_btn.add_theme_stylebox_override("hover", _box(LEAF, 16, Vector2(14, 4)))
-	_journal_btn.add_theme_stylebox_override("pressed", _box(LEAF.darkened(0.12), 16, Vector2(14, 4)))
+	Ui.style_button(_journal_btn, Ui.strong, Ui.SMALL, Ui.NIGHT, Ui.PAPER, Ui.R_CONTROL, Vector2(14, 4))
 	_pin(_journal_btn, _root, Vector2(1, 0), Vector2(-304, 10), Vector2(156, 32))
 	_journal_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -18, 1.15)
 		toggle_journal())
-	_journal_badge = _label("", _strong, 12, INK)
+	_journal_badge = Ui.label("", Ui.strong, Ui.CAPTION, Ui.INK)
 	_journal_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_journal_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_journal_badge.add_theme_stylebox_override("normal", _box(GOLD, 10, Vector2(6, 1)))
+	_journal_badge.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(6, 1)))
 	_journal_btn.add_child(_journal_badge)
 	_journal_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_journal_badge.offset_left = -20
@@ -1329,13 +1218,13 @@ func refresh_journal_button() -> void:
 	var unread := Game.journal.unread_count()
 	if claimable > 0:
 		_journal_badge.text = str(claimable)
-		_journal_badge.add_theme_stylebox_override("normal", _box(CORAL, 10, Vector2(6, 1)))
-		_journal_badge.label_settings.font_color = PAPER
+		_journal_badge.add_theme_stylebox_override("normal", Ui.box(Ui.CORAL_TEXT, Ui.R_TAG, Vector2(6, 1)))
+		_journal_badge.label_settings.font_color = Ui.PAPER
 		_journal_badge.visible = true
 	elif unread > 0:
 		_journal_badge.text = "+%d" % unread
-		_journal_badge.add_theme_stylebox_override("normal", _box(GOLD, 10, Vector2(6, 1)))
-		_journal_badge.label_settings.font_color = INK
+		_journal_badge.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(6, 1)))
+		_journal_badge.label_settings.font_color = Ui.INK
 		_journal_badge.visible = true
 	else:
 		_journal_badge.visible = false
@@ -1375,15 +1264,7 @@ func _on_journal_closed() -> void:
 func _build_settings_button() -> void:
 	_settings_btn = Button.new()
 	_settings_btn.text = "Settings"
-	_settings_btn.focus_mode = Control.FOCUS_NONE
-	_settings_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_settings_btn.add_theme_font_override("font", _strong)
-	_settings_btn.add_theme_font_size_override("font_size", 15)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_settings_btn.add_theme_color_override(s, PAPER)
-	_settings_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
-	_settings_btn.add_theme_stylebox_override("hover", _box(CORAL, 16, Vector2(14, 4)))
-	_settings_btn.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 16, Vector2(14, 4)))
+	Ui.style_button(_settings_btn, Ui.strong, Ui.SMALL, Ui.NIGHT, Ui.PAPER, Ui.R_CONTROL, Vector2(14, 4))
 	_pin(_settings_btn, _root, Vector2(1, 0), Vector2(-138, 10), Vector2(120, 32))
 	_settings_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -18, 1.15)
@@ -1494,11 +1375,11 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	_travel.visible = dests.size() >= 1
 	if _travel.visible:
 		_travel_target = dests[0]
-		_travel.text = "Visit %s" % ("the front lawn" if dests[0] == "front" else ("the Orchard" if dests[0] == "orchard" else "The Pond"))
+		_travel.text = "Visit " + DESTINATIONS[dests[0]]
 	_travel_alt.visible = dests.size() >= 2
 	if _travel_alt.visible:
 		_travel_alt_target = dests[1]
-		_travel_alt.text = "Visit %s" % ("the front lawn" if dests[1] == "front" else ("the Orchard" if dests[1] == "orchard" else "The Pond"))
+		_travel_alt.text = "Visit " + DESTINATIONS[dests[1]]
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
 	_dock_timelapse_btn.visible = progress >= Game.GOAL
 	_last_progress = progress
@@ -1506,33 +1387,36 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	refresh_shop()
 
 
+func _fit_window() -> void:
+	get_window().content_scale_size = Ui.canvas_size(get_window().size)
+	apply_layout(_root.get_viewport_rect().size)
+
+
 func apply_layout(vp: Vector2) -> void:
 	if vp.x <= 0.0 or vp.y <= 0.0: return
-	_compact = vp.y <= 760.0 or vp.x <= 1360.0
+	_compact = vp.y < Ui.DESIGN_SIZE.y - 20.0 or vp.x < Ui.DESIGN_SIZE.x - 40.0
 	if _shop_panel:
 		var shop_w := clampf(vp.x * 0.48, 560.0, 696.0)
 		_shop_panel.offset_left = -shop_w - 24.0
 		_shop_panel.offset_right = -24.0
 		_shop_panel.offset_top = 52.0
 		_shop_panel.offset_bottom = -18.0
-		_shop_panel.add_theme_stylebox_override("panel", _box(PAPER, 26 if _compact else 30, Vector2(22, 16) if _compact else Vector2(30, 22), 26 if _compact else 30))
+		_shop_panel.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(22, 16) if _compact else Vector2(30, 22), Ui.R_PANEL))
 		if _shop_col:
 			_shop_col.add_theme_constant_override("separation", 7 if _compact else 10)
 		if _shop_title:
-			_shop_title.label_settings.font_size = 34 if _compact else 44
+			_shop_title.label_settings.font_size = Ui.HEADING if _compact else Ui.TITLE
 		if _shop_money:
-			_shop_money.label_settings.font_size = 32 if _compact else 38
+			_shop_money.label_settings.font_size = Ui.HEADING if _compact else Ui.TITLE
 		if _summary:
-			_summary.label_settings.font_size = 15 if _compact else 18
+			_summary.label_settings.font_size = Ui.SMALL if _compact else Ui.TEXT
 		if _shop_go_btn:
 			_shop_go_btn.custom_minimum_size.y = 50 if _compact else 60
-			_shop_go_btn.add_theme_font_size_override("font_size", 23 if _compact else 26)
+			_shop_go_btn.add_theme_font_size_override("font_size", Ui.ACTION if _compact else 26)
 		if _shop_tabs:
 			_shop_tabs.add_theme_constant_override("separation", 6 if _compact else 8)
-		var card_h := 104.0 if _compact else 112.0
-		for id in _cards:
-			if id not in Game.BUDDY_PARTS:
-				(_cards[id].button as Button).custom_minimum_size.y = card_h
+		_card_height = 104.0 if _compact else 112.0
+		for card: Dictionary in _cards.values(): _fit_card(card.button, card.content)
 		if not _style_ui.is_empty():
 			var style_cards: Dictionary = _style_ui.cards
 			for slot in style_cards:
@@ -1546,10 +1430,7 @@ func apply_layout(vp: Vector2) -> void:
 	_style_tabs()
 	if _journal_panel:
 		_journal_panel.apply_layout(vp)
-	if _play_prompts:
-		_play_prompts.offset_left = 20.0 if _compact else 36.0
-		_play_prompts.offset_right = (20.0 + 396.0) if _compact else (36.0 + 520.0)
-		_play_prompts.label_settings.font_size = 11 if _compact else 13
+	if _play_prompts: _play_prompts.offset_left = 20.0 if _compact else 36.0
 	_position_onboarding_hint()
 
 
@@ -1577,8 +1458,8 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_flow_label.text = "Flow ×%.1f" % (1.0 + flow)
 	_battery_bar.value = battery
 	var low := battery < 0.25
-	_battery_bar.color = CORAL if low else PAPER
-	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
+	_battery_bar.color = Ui.CORAL if low else Ui.PAPER
+	_battery_icon.modulate = Ui.CORAL if low and fmod(_time, 0.5) < 0.25 else Ui.PAPER
 	_progress_bar.value = progress
 	_last_progress = progress
 	if _finder_btn:

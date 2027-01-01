@@ -617,7 +617,7 @@ static func build_shop_ui(hud: CanvasLayer, on_select: Callable) -> Dictionary:
 	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_theme_constant_override("separation", 8)
 	root.visible = false
-	var summary: Label = hud._label("", hud._strong, 16, Hud.LEAF)
+	var summary: Label = Ui.label("", Ui.strong, Ui.SMALL, Ui.LEAF)
 	root.add_child(summary)
 	var slot_row := HBoxContainer.new()
 	slot_row.add_theme_constant_override("separation", 8)
@@ -639,8 +639,8 @@ static func build_shop_ui(hud: CanvasLayer, on_select: Callable) -> Dictionary:
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		btn.add_theme_font_override("font", hud._strong)
-		btn.add_theme_font_size_override("font_size", 16)
+		btn.add_theme_font_override("font", Ui.strong)
+		btn.add_theme_font_size_override("font_size", Ui.SMALL)
 		btn.pressed.connect(func() -> void:
 			Sfx.play("click", -16, 1.15)
 			ui.active_slot = slot
@@ -690,22 +690,22 @@ static func _make_cosmetic_card(hud: CanvasLayer, slot: StringName, id: StringNa
 	swatch.custom_minimum_size = Vector2(24, 24)
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sw_box: StyleBoxFlat = hud._box(info.get("swatch", Hud.PAPER_DIM), 12, Vector2.ZERO)
+	var sw_box: StyleBoxFlat = Ui.box(info.get("swatch", Ui.PAPER_DIM), Ui.R_CONTROL, Vector2.ZERO)
 	sw_box.set_border_width_all(2)
-	sw_box.border_color = Hud.INK
+	sw_box.border_color = Ui.INK
 	swatch.add_theme_stylebox_override("panel", sw_box)
 	top.add_child(swatch)
-	var name_lbl: Label = hud._label(str(info.get("name", id)), hud._strong, 18, Hud.INK)
+	var name_lbl: Label = Ui.label(str(info.get("name", id)), Ui.strong, Ui.TEXT, Ui.INK)
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_lbl)
-	var desc_lbl: Label = hud._label(str(info.get("desc", "")), hud._body, 14, Hud.INK_SOFT)
+	var desc_lbl: Label = Ui.label(str(info.get("desc", "")), Ui.body, Ui.CAPTION, Ui.INK_SOFT)
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(desc_lbl)
 	var gap := Control.new()
 	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(gap)
-	var status: Label = hud._label("", hud._strong, 16, Hud.LEAF)
+	var status: Label = Ui.label("", Ui.strong, Ui.SMALL, Ui.LEAF)
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	col.add_child(status)
 	b.pressed.connect(func() -> void:
@@ -730,11 +730,7 @@ static func refresh_shop_ui(hud: CanvasLayer, ui: Dictionary) -> void:
 	for slot in SLOTS:
 		var btn: Button = slot_btns[slot]
 		var is_active := slot == active_slot
-		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			btn.add_theme_color_override(s, Hud.PAPER if is_active else Hud.INK)
-		btn.add_theme_stylebox_override("normal", hud._box(Hud.LEAF if is_active else Hud.PAPER_DIM, 14, Vector2(10, 6)))
-		btn.add_theme_stylebox_override("hover", hud._box(Hud.LEAF.lightened(0.1) if is_active else Hud.PAPER_DIM.lightened(0.05), 14, Vector2(10, 6)))
-		btn.add_theme_stylebox_override("pressed", hud._box(Hud.LEAF.darkened(0.08) if is_active else Hud.PAPER_DIM.darkened(0.08), 14, Vector2(10, 6)))
+		Ui.style_choice(btn, is_active)
 	for slot in SLOTS:
 		var slot_cards: Dictionary = ui.cards[slot]
 		var show_slot := slot == active_slot
@@ -750,23 +746,23 @@ static func refresh_shop_ui(hud: CanvasLayer, ui: Dictionary) -> void:
 			var st: Label = card.status
 			st.text = c.unlock_label(slot, id)
 			if equipped_now:
-				st.label_settings.font_color = Hud.CORAL
+				st.label_settings.font_color = Ui.CORAL_TEXT
 			elif unlocked:
-				st.label_settings.font_color = Hud.LEAF
+				st.label_settings.font_color = Ui.LEAF
 			elif buyable:
-				st.label_settings.font_color = Hud.INK
+				st.label_settings.font_color = Ui.INK
 			else:
-				st.label_settings.font_color = Hud.INK_SOFT
-			(card.content as Control).modulate.a = 1.0 if interactive else 0.56
-			var bg: Color = Color("fff7e6") if equipped_now else (Color("fffaf0") if interactive else Hud.PAPER_DIM)
-			var normal: StyleBoxFlat = hud._box(bg, 18, Vector2.ZERO, 7 if interactive else 0)
+				st.label_settings.font_color = Ui.INK_SOFT
+			(card.content as Control).modulate.a = 1.0 if interactive else Ui.UNAVAILABLE_ALPHA
+			var bg: Color = Color("fff7e6") if equipped_now else (Ui.CARD if interactive else Ui.PAPER_DIM)
+			var normal: StyleBoxFlat = Ui.box(bg, Ui.R_CARD, Vector2.ZERO, 7 if interactive else 0)
 			if equipped_now:
 				normal.set_border_width_all(3)
-				normal.border_color = Hud.CORAL
+				normal.border_color = Ui.CORAL
 			var hover := normal.duplicate() as StyleBoxFlat
 			if interactive and not equipped_now:
 				hover.set_border_width_all(3)
-				hover.border_color = Hud.LEAF if unlocked else Hud.GOLD.darkened(0.15)
+				hover.border_color = Ui.LEAF if unlocked else Ui.GOLD.darkened(0.15)
 			b.add_theme_stylebox_override("normal", normal)
 			b.add_theme_stylebox_override("hover", hover)
 			b.add_theme_stylebox_override("pressed", hover)

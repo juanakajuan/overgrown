@@ -50,7 +50,7 @@ func _ready() -> void:
 		DisplayServer.window_set_title("Overgrown · Developer preview")
 		main._move_camera(0.0)
 		hud._intro.hide()
-	badge = hud._label("PREVIEW   ·   F3 menu" if standalone else "DEV MODE   ·   F3 menu", hud._strong, 18, Hud.GOLD, 4)
+	badge = Ui.label("PREVIEW   ·   F3 menu" if standalone else "DEV MODE   ·   F3 menu", Ui.strong, Ui.TEXT, Ui.GOLD, 4)
 	add_child(badge)
 	badge.position = Vector2(46, 138)
 	var cover := Control.new()
@@ -58,12 +58,12 @@ func _ready() -> void:
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cover.add_child(panel)
 	panel.position = Vector2(42, 40)
-	panel.add_theme_stylebox_override("panel", hud._box(Hud.PAPER, 26, Vector2(30, 23), 16))
+	panel.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(30, 23), 16))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 7)
 	panel.add_child(box)
-	box.add_child(hud._label("Developer preview" if standalone else "Developer menu", hud._display, 38, Hud.INK))
-	_status = hud._label("", hud._strong, 19, Hud.LEAF)
+	box.add_child(Ui.label("Developer preview" if standalone else "Developer menu", Ui.display, Ui.TITLE, Ui.INK))
+	_status = Ui.label("", Ui.strong, Ui.TEXT, Ui.LEAF)
 	box.add_child(_status)
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 24)
@@ -99,29 +99,29 @@ func _ready() -> void:
 		_slider(left, Game.UPGRADES[id].name, slider, Game.max_cap(id))
 		slider.value_changed.connect(_on_upgrade_changed.bind(id))
 	left.add_child(HSeparator.new())
-	left.add_child(hud._label("Garden Journal", hud._strong, 21, Hud.INK))
-	journal_status = hud._label("", hud._body, 17, Hud.INK_SOFT)
+	left.add_child(Ui.label("Garden Journal", Ui.strong, Ui.LEAD, Ui.INK))
+	journal_status = Ui.label("", Ui.body, Ui.TEXT, Ui.INK_SOFT)
 	left.add_child(journal_status)
 	var j_row := HBoxContainer.new()
 	j_row.add_theme_constant_override("separation", 8)
 	left.add_child(j_row)
-	for spec: Array in [[journal_open_btn, "Open", Hud.LEAF], [journal_fill_btn, "Discover All", Hud.GOLD.darkened(0.18)], [journal_reset_btn, "Reset", Hud.INK_SOFT]]:
+	for spec: Array in [[journal_open_btn, "Open", Ui.LEAF], [journal_fill_btn, "Discover All", Ui.GOLD.darkened(0.18)], [journal_reset_btn, "Reset", Ui.INK_SOFT]]:
 		var btn: Button = spec[0]
 		var col: Color = spec[2]
 		btn.text = spec[1]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_override("font", hud._strong)
-		btn.add_theme_font_size_override("font_size", 17)
+		btn.add_theme_font_override("font", Ui.strong)
+		btn.add_theme_font_size_override("font_size", Ui.TEXT)
 		for st: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			btn.add_theme_color_override(st, Hud.PAPER)
+			btn.add_theme_color_override(st, Ui.PAPER)
 		for style: String in ["normal", "hover", "pressed"]:
-			btn.add_theme_stylebox_override(style, hud._box(col if style == "normal" else col.lightened(0.12), 14, Vector2(10, 8)))
+			btn.add_theme_stylebox_override(style, Ui.box(col if style == "normal" else col.lightened(0.12), Ui.R_CONTROL, Vector2(10, 8)))
 		j_row.add_child(btn)
 	journal_open_btn.pressed.connect(_on_journal_open)
 	journal_fill_btn.pressed.connect(_on_journal_fill)
 	journal_reset_btn.pressed.connect(_on_journal_reset)
-	mid.add_child(hud._label("Seasonal Prestige", hud._strong, 21, Hud.INK))
+	mid.add_child(Ui.label("Seasonal Prestige", Ui.strong, Ui.LEAD, Ui.INK))
 	_slider(mid, "Season", season_slider, 10)
 	season_slider.min_value = 1
 	season_slider.value_changed.connect(_on_season_changed)
@@ -134,16 +134,16 @@ func _ready() -> void:
 		perk.value_changed.connect(_on_perk_changed.bind(id))
 	unlock_prestige_btn.text = "Unlock Next Season"
 	unlock_prestige_btn.focus_mode = Control.FOCUS_NONE
-	unlock_prestige_btn.add_theme_font_override("font", hud._strong)
-	unlock_prestige_btn.add_theme_font_size_override("font_size", 20)
+	unlock_prestige_btn.add_theme_font_override("font", Ui.strong)
+	unlock_prestige_btn.add_theme_font_size_override("font_size", Ui.LEAD)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		unlock_prestige_btn.add_theme_color_override(state, Hud.PAPER)
+		unlock_prestige_btn.add_theme_color_override(state, Ui.PAPER)
 	for style in ["normal", "hover", "pressed"]:
-		unlock_prestige_btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 16, Vector2(14, 9)))
+		unlock_prestige_btn.add_theme_stylebox_override(style, Ui.box(Ui.LEAF if style == "normal" else Ui.LEAF.lightened(0.14), Ui.R_CONTROL, Vector2(14, 9)))
 	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
 	mid.add_child(unlock_prestige_btn)
 	mid.add_child(HSeparator.new())
-	mid.add_child(hud._label("Mowing Contracts", hud._strong, 21, Hud.INK))
+	mid.add_child(Ui.label("Mowing Contracts", Ui.strong, Ui.LEAD, Ui.INK))
 	contract_choice.item_selected.connect(_on_contract_selected)
 	mid.add_child(contract_choice)
 	var contract_row := HBoxContainer.new()
@@ -154,15 +154,15 @@ func _ready() -> void:
 		btn.text = pair[1]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_override("font", hud._strong)
-		btn.add_theme_font_size_override("font_size", 17)
+		btn.add_theme_font_override("font", Ui.strong)
+		btn.add_theme_font_size_override("font_size", Ui.TEXT)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			btn.add_theme_color_override(state, Hud.PAPER)
+			btn.add_theme_color_override(state, Ui.PAPER)
 		for style in ["normal", "hover", "pressed"]:
-			btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 14, Vector2(10, 7)))
+			btn.add_theme_stylebox_override(style, Ui.box(Ui.LEAF if style == "normal" else Ui.LEAF.lightened(0.14), Ui.R_CONTROL, Vector2(10, 7)))
 		btn.pressed.connect(pair[2])
 		contract_row.add_child(btn)
-	right.add_child(hud._label("Mower Cosmetics", hud._strong, 21, Hud.INK))
+	right.add_child(Ui.label("Mower Cosmetics", Ui.strong, Ui.LEAD, Ui.INK))
 	var cos_grid := GridContainer.new()
 	cos_grid.columns = 2
 	cos_grid.add_theme_constant_override("h_separation", 8)
@@ -177,14 +177,14 @@ func _ready() -> void:
 		cos_grid.add_child(opt)
 		cosmetic_choices[slot] = opt
 	unlock_cosmetics.text = "Unlock all cosmetics"
-	unlock_cosmetics.add_theme_font_override("font", hud._strong)
-	unlock_cosmetics.add_theme_font_size_override("font_size", 19)
+	unlock_cosmetics.add_theme_font_override("font", Ui.strong)
+	unlock_cosmetics.add_theme_font_size_override("font_size", Ui.TEXT)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		unlock_cosmetics.add_theme_color_override(state, Hud.INK)
+		unlock_cosmetics.add_theme_color_override(state, Ui.INK)
 	unlock_cosmetics.toggled.connect(_on_unlock_cosmetics_toggled)
 	right.add_child(unlock_cosmetics)
 	right.add_child(HSeparator.new())
-	right.add_child(hud._label("Weather & Time of Day", hud._strong, 21, Hud.INK))
+	right.add_child(Ui.label("Weather & Time of Day", Ui.strong, Ui.LEAD, Ui.INK))
 	for item in ["Auto (Cycle)", "Clear / Sunbeams", "Morning Dew", "Gentle Rain"]:
 		weather_choice.add_item(item)
 	weather_choice.item_selected.connect(_on_weather_selected)
@@ -192,41 +192,41 @@ func _ready() -> void:
 	_slider_auto(right, "Golden Hour", golden_slider)
 	golden_slider.value_changed.connect(_on_golden_changed)
 	right.add_child(HSeparator.new())
-	right.add_child(hud._label("Adaptive Music", hud._strong, 21, Hud.INK))
+	right.add_child(Ui.label("Adaptive Music", Ui.strong, Ui.LEAD, Ui.INK))
 	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond"]:
 		music_choice.add_item(item)
 	music_choice.item_selected.connect(_on_music_selected)
 	right.add_child(music_choice)
-	music_status = hud._label("", hud._body, 16, Hud.INK_SOFT)
+	music_status = Ui.label("", Ui.body, Ui.SMALL, Ui.INK_SOFT)
 	right.add_child(music_status)
 	right.add_child(HSeparator.new())
 	for toggle in [battery, fly, gamepad_prompts]:
 		toggle.text = "Unlimited battery" if toggle == battery else ("Free camera" if toggle == fly else "Gamepad prompts")
-		toggle.add_theme_font_override("font", hud._strong)
-		toggle.add_theme_font_size_override("font_size", 21)
+		toggle.add_theme_font_override("font", Ui.strong)
+		toggle.add_theme_font_size_override("font_size", Ui.LEAD)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-			toggle.add_theme_color_override(state, Hud.INK)
+			toggle.add_theme_color_override(state, Ui.INK)
 		right.add_child(toggle)
 	battery.toggled.connect(_on_battery_toggled)
 	fly.toggled.connect(_on_fly_toggled)
 	gamepad_prompts.toggled.connect(func(on: bool) -> void:
 		if not _syncing: Gamepad.set_prompt_override(1 if on else 0))
-	right.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
+	right.add_child(Ui.label("WASD move   ·   Q/E down/up   ·   Right drag look", Ui.body, Ui.TEXT, Ui.INK_SOFT))
 	var showcase_row := HBoxContainer.new()
 	showcase_row.add_theme_constant_override("separation", 8)
 	right.add_child(showcase_row)
-	for spec: Array in [[photo_mode_btn, "Photo Mode", Hud.LEAF, _on_photo_mode], [timelapse_btn, "Timelapse", Hud.GOLD.darkened(0.20), _on_timelapse]]:
+	for spec: Array in [[photo_mode_btn, "Photo Mode", Ui.LEAF, _on_photo_mode], [timelapse_btn, "Timelapse", Ui.GOLD.darkened(0.20), _on_timelapse]]:
 		var btn: Button = spec[0]
 		var col: Color = spec[2]
 		btn.text = spec[1]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_override("font", hud._strong)
-		btn.add_theme_font_size_override("font_size", 18)
+		btn.add_theme_font_override("font", Ui.strong)
+		btn.add_theme_font_size_override("font_size", Ui.TEXT)
 		for st: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			btn.add_theme_color_override(st, Hud.PAPER)
+			btn.add_theme_color_override(st, Ui.PAPER)
 		for style: String in ["normal", "hover", "pressed"]:
-			btn.add_theme_stylebox_override(style, hud._box(col if style == "normal" else col.lightened(0.12), 14, Vector2(12, 8)))
+			btn.add_theme_stylebox_override(style, Ui.box(col if style == "normal" else col.lightened(0.12), Ui.R_CONTROL, Vector2(12, 8)))
 		btn.pressed.connect(spec[3])
 		showcase_row.add_child(btn)
 	var actions := HBoxContainer.new()
@@ -236,21 +236,34 @@ func _ready() -> void:
 		var button := Button.new()
 		button.text = title
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_override("font", hud._strong)
-		button.add_theme_font_size_override("font_size", 21)
-		var color := Hud.CORAL if title == "Close" else Hud.INK
+		button.add_theme_font_override("font", Ui.strong)
+		button.add_theme_font_size_override("font_size", Ui.LEAD)
+		var color := Ui.CORAL if title == "Close" else Ui.INK
 		for style in ["normal", "hover", "pressed"]:
-			button.add_theme_stylebox_override(style, hud._box(color if style == "normal" else color.lightened(0.14), 16, Vector2(14, 12)))
-		button.add_theme_stylebox_override("disabled", hud._box(Hud.INK_SOFT, 16, Vector2(14, 12)))
+			button.add_theme_stylebox_override(style, Ui.box(color if style == "normal" else color.lightened(0.14), Ui.R_CONTROL, Vector2(14, 12)))
+		button.add_theme_stylebox_override("disabled", Ui.box(Ui.INK_SOFT, Ui.R_CONTROL, Vector2(14, 12)))
 		actions.add_child(button)
 		if title == "Close":
 			button.pressed.connect(_toggle.bind(false))
 		else:
 			_secondary_btn = button
 			button.pressed.connect(main._quit if standalone else _restore_run)
+	var choices: Array = [lawn_choice, contract_choice, weather_choice, music_choice]
+	choices.append_array(cosmetic_choices.values())
+	for choice: OptionButton in choices:
+		Ui.style_button(choice, Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK, Ui.R_TAG, Vector2(10, 5))
+		choice.add_theme_color_override("arrow_modulate", Ui.INK)
+		choice.add_theme_constant_override("modulate_arrow", 1)
+	panel.resized.connect(_fit_panel)
+	get_viewport().size_changed.connect(_fit_panel)
 	_update_status()
 	_toggle(true)
 	if standalone: _start_from_args.call_deferred()
+
+
+func _fit_panel() -> void:
+	var room := panel.get_viewport_rect().size - panel.position * 2.0
+	panel.scale = Vector2.ONE * minf(1.0, minf(room.x / panel.size.x, room.y / panel.size.y))
 
 
 func _update_status() -> void:
@@ -982,16 +995,16 @@ func _slider(box: VBoxContainer, title: String, slider: HSlider, cap: int) -> vo
 	var hud: Hud = main.hud
 	var row := HBoxContainer.new()
 	box.add_child(row)
-	var label := hud._label(title, hud._strong, 21, Hud.INK)
+	var label := Ui.label(title, Ui.strong, Ui.LEAD, Ui.INK)
 	label.custom_minimum_size.x = 176
 	row.add_child(label)
 	slider.max_value = cap
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slider.add_theme_stylebox_override("slider", hud._box(Color("c9bea7"), 4, Vector2(0, 4)))
-	slider.add_theme_stylebox_override("grabber_area", hud._box(Hud.LEAF, 4, Vector2(0, 4)))
+	slider.add_theme_stylebox_override("slider", Ui.box(Color("c9bea7"), 4, Vector2(0, 4)))
+	slider.add_theme_stylebox_override("grabber_area", Ui.box(Ui.LEAF, 4, Vector2(0, 4)))
 	row.add_child(slider)
-	var value := hud._label("", hud._strong, 20, Hud.INK)
+	var value := Ui.label("", Ui.strong, Ui.LEAD, Ui.INK)
 	value.custom_minimum_size.x = 56
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value)
@@ -1004,7 +1017,7 @@ func _slider_auto(box: VBoxContainer, title: String, slider: HSlider) -> void:
 	var hud: Hud = main.hud
 	var row := HBoxContainer.new()
 	box.add_child(row)
-	var label := hud._label(title, hud._strong, 21, Hud.INK)
+	var label := Ui.label(title, Ui.strong, Ui.LEAD, Ui.INK)
 	label.custom_minimum_size.x = 176
 	row.add_child(label)
 	slider.min_value = -1
@@ -1012,10 +1025,10 @@ func _slider_auto(box: VBoxContainer, title: String, slider: HSlider) -> void:
 	slider.value = -1
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slider.add_theme_stylebox_override("slider", hud._box(Color("c9bea7"), 4, Vector2(0, 4)))
-	slider.add_theme_stylebox_override("grabber_area", hud._box(Hud.LEAF, 4, Vector2(0, 4)))
+	slider.add_theme_stylebox_override("slider", Ui.box(Color("c9bea7"), 4, Vector2(0, 4)))
+	slider.add_theme_stylebox_override("grabber_area", Ui.box(Ui.LEAF, 4, Vector2(0, 4)))
 	row.add_child(slider)
-	var value := hud._label("Auto", hud._strong, 20, Hud.INK)
+	var value := Ui.label("Auto", Ui.strong, Ui.LEAD, Ui.INK)
 	value.custom_minimum_size.x = 56
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value)
