@@ -741,7 +741,8 @@ func refresh_shop() -> void:
 		var can := Game.prestige.can_buy_perk(id)
 		(c.effect as Label).text = Game.prestige.perk_effect_text(id)
 		var price := c.price as Label
-		price.text = "Max" if maxed else "%d seeds" % Game.prestige.perk_cost(id)
+		var cost := Game.prestige.perk_cost(id)
+		price.text = "Max" if maxed else ("%d seed" if cost == 1 else "%d seeds") % cost
 		price.label_settings.font_color = GOLD.darkened(0.25) if maxed else INK
 		(c.content as Control).modulate.a = 0.52 if (not maxed and not can) else 1.0
 		var normal := _box(Color("fffaf0") if can else PAPER_DIM, 20, Vector2.ZERO, 7 if can else 0)
