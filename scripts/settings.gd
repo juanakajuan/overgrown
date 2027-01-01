@@ -30,6 +30,7 @@ const SCHEMA: Array[Dictionary] = [
 
 	{key = &"mouse_drive", tab = &"controls", label = "Hold Mouse to Drive", desc = "Steer toward the cursor while holding left click", kind = &"toggle", default = true},
 	{key = &"invert_zoom", tab = &"controls", label = "Invert Scroll Zoom", desc = "Reverse mouse wheel zoom direction", kind = &"toggle", default = false},
+	{key = &"rumble", tab = &"controls", label = "Controller Rumble", desc = "Subtle vibration pulses on brush, reeds, treasures, and upgrades", kind = &"toggle", default = true},
 ]
 
 const FPS_LIMITS: Array[int] = [0, 60, 120, 144, 240]
