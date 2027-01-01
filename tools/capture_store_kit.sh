@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# Automated Store-Kit Capture for Overgrown.
-# Renders 4 clean 1920x1080 Vulkan Forward+ screenshots and a looping timelapse WebM + GIF clip.
+# Automated Store-Kit Capture for Overgrown v1.0.0.
+# Renders 5 clean 1920x1080 Vulkan Forward+ screenshots (all 4 lawns + Dock Shop & Buddy Hats)
+# and a looping timelapse WebM + GIF clip.
 # Usage:
 #   tools/capture_store_kit.sh [--out-dir DIR]
 set -euo pipefail
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-OUT_DIR="/home/juanix/Pictures/overgrown-release-kit"
+OUT_DIR="/home/juanix/Pictures/overgrown-v1-kit"
 
 usage() {
 	cat <<'EOF'
 Usage:
   tools/capture_store_kit.sh [--out-dir DIR]
 
-Captures into DIR (default: /home/juanix/Pictures/overgrown-release-kit):
+Captures into DIR (default: /home/juanix/Pictures/overgrown-v1-kit):
   - 01_title_front_lawn.png         (1920x1080 Title / Front Lawn)
   - 02_orchard_golden_hour.png      (1920x1080 Orchard Golden Hour, Photo Mode UI hidden)
   - 03_pond_wetlands.png            (1920x1080 Pond Wetlands, Photo Mode UI hidden)
-  - 04_dock_shop_customization.png  (1920x1080 Dock Shop / Customization)
+  - 04_greenhouse_conservatory.png  (1920x1080 Greenhouse Conservatory, Photo Mode UI hidden)
+  - 05_dock_shop_buddy_hats.png     (1920x1080 Dock Shop + Buddy Hats & Customization)
   - overgrown_timelapse.webm        (1280x720 looping VP9 timelapse clip)
   - overgrown_timelapse.gif         (800x450 looping palette-optimized GIF)
 EOF
@@ -88,25 +90,41 @@ capture_single() {
 	}
 }
 
-# 1. Capture 4 clean 1920x1080 store screenshots in isolated Vulkan runs so UI modes never bleed.
-echo "Capturing 4 store screenshots at 1920x1080..."
+# 1. Capture 5 clean 1920x1080 store screenshots in isolated Vulkan runs so UI modes never bleed.
+echo "Capturing 5 store screenshots at 1920x1080..."
 capture_single "$OUT_DIR/01_title_front_lawn.png" "shot01" \
 	--lawn=front --progress=38 --weather=clear --title --wait=0.4
 
 capture_single "$OUT_DIR/02_orchard_golden_hour.png" "shot02" \
 	--lawn=orchard --progress=62 --golden=72 --weather=clear --blades=8 --buddies=2 \
+	--buddy1-mode=Hunter --buddy1-paint=buttercup --buddy1-hat=straw_hat --buddy1-pos=-3.2,2.2 \
+	--buddy2-mode=Sweeper --buddy2-paint=mint_leaf --buddy2-hat=sprout_cap --buddy2-pos=3.4,1.6 \
 	--mower=0,3 --camera=1.0,6.5,14.5,-1.0,1.2,-2.0 \
 	--unlock-cosmetics --paint=orchard_red --decal=daisy_trim --topper=golden_apple \
 	--photo-mode --photo-hide-ui --wait=0.4
 
 capture_single "$OUT_DIR/03_pond_wetlands.png" "shot03" \
 	--lawn=pond --progress=58 --weather=clear --blades=10 --buddies=2 --reed_cutter=3 \
+	--buddy1-mode=Sweeper --buddy1-paint=sky_blue --buddy1-hat=hard_hat --buddy1-pos=-5.2,6.4 \
+	--buddy2-mode=Edges --buddy2-paint=lavender --buddy2-hat=sprout_cap --buddy2-pos=3.8,6.2 \
 	--mower=-2,7 --camera=0.5,8.2,11.5,0.0,0.4,-2.5 \
 	--unlock-cosmetics --paint=pond_teal --decal=racing_stripe --headlight=warm_lantern --topper=sprout_leaf \
 	--photo-mode --photo-hide-ui --wait=0.4
 
-capture_single "$OUT_DIR/04_dock_shop_customization.png" "shot04" \
-	--lawn=orchard --progress=68 --golden=45 --dock --shop --shop-tab=style \
+capture_single "$OUT_DIR/04_greenhouse_conservatory.png" "shot04" \
+	--lawn=greenhouse --progress=56 --golden=35 --weather=clear --blades=12 --buddies=2 \
+	--vine_shears=3 --solar_canopy=3 \
+	--buddy1-mode=Sweeper --buddy1-paint=berry_coral --buddy1-hat=straw_hat --buddy1-pos=-4.2,2.6 \
+	--buddy2-mode=Hunter --buddy2-paint=buttercup --buddy2-hat=hard_hat --buddy2-pos=4.4,1.8 \
+	--mower=-0.5,4.2 --camera=1.2,7.2,15.2,-0.5,1.4,-3.0 \
+	--unlock-cosmetics --paint=midnight_gold --decal=golden_leaf --headlight=twin_rally --topper=golden_apple \
+	--photo-mode --photo-hide-ui --wait=0.4
+
+capture_single "$OUT_DIR/05_dock_shop_buddy_hats.png" "shot05" \
+	--lawn=greenhouse --progress=64 --golden=42 --buddies=2 --vine_shears=2 --solar_canopy=2 \
+	--buddy1-mode=Pause --buddy1-paint=berry_coral --buddy1-hat=straw_hat \
+	--buddy2-mode=Pause --buddy2-paint=mint_leaf --buddy2-hat=sprout_cap \
+	--dock --shop --shop-tab=style \
 	--unlock-cosmetics --paint=midnight_gold --decal=golden_leaf --headlight=twin_rally --topper=golden_apple \
 	--wait=0.4
 
@@ -114,7 +132,8 @@ for shot in \
 	01_title_front_lawn.png \
 	02_orchard_golden_hour.png \
 	03_pond_wetlands.png \
-	04_dock_shop_customization.png; do
+	04_greenhouse_conservatory.png \
+	05_dock_shop_buddy_hats.png; do
 	path="$OUT_DIR/$shot"
 	if [ ! -s "$path" ]; then
 		echo "ERROR: missing or empty screenshot '$path'." >&2
@@ -176,5 +195,6 @@ echo "OK: store kit generated in $OUT_DIR"
 ls -lh "$OUT_DIR/01_title_front_lawn.png" \
 	"$OUT_DIR/02_orchard_golden_hour.png" \
 	"$OUT_DIR/03_pond_wetlands.png" \
-	"$OUT_DIR/04_dock_shop_customization.png" \
+	"$OUT_DIR/04_greenhouse_conservatory.png" \
+	"$OUT_DIR/05_dock_shop_buddy_hats.png" \
 	"$WEBM_OUT" "$GIF_OUT"

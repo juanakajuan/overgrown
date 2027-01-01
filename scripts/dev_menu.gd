@@ -1058,6 +1058,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 
 
 func _capture_png(path: String, open_menu: bool, wait_sec: float) -> Error:
+	if not open_menu: badge.visible = false
 	if wait_sec > 0.0:
 		await get_tree().create_timer(wait_sec).timeout
 	else:

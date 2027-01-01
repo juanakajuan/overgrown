@@ -211,18 +211,20 @@ func steer_self(dt: float) -> void:
 			_target = BuddyRoles.pick_target(self, mode, at)
 			_retarget = 5.0
 			if _target == Vector2.INF: _edge_retry = 6.0
-	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if lawn.pond else 0.15
+	var multi_pass := lawn.pond != null or lawn.greenhouse != null
+	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if multi_pass else 0.15
 	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not _target_valid(mode, _target):
 		_retarget = 5.0
 		_target = Vector2.INF
 		# prefer something nearby and ahead, widen the search when the area is done
 		for ring in [0.8, 1.6, 3.0, 6.0, 12.0, 20.0, 32.0]:
-			if lawn.pond and ring < reach * 1.7: continue
+			if multi_pass and ring < reach * 1.7: continue
 			var best := -INF
 			for i in 14:
 				var d := Vector2.from_angle(randf() * TAU)
 				var p: Vector2 = at + d * ring * randf_range(0.6, 1.0)
 				if lawn.pond and ring <= 12.0 and Pond.is_blocked_water(at.lerp(p, 0.5)): continue
+				if lawn.greenhouse and ring <= 12.0 and Greenhouse.is_planter(at.lerp(p, 0.5)): continue
 				if lawn.is_uncut(p) and d.dot(forward()) > best:
 					best = d.dot(forward())
 					_target = p
