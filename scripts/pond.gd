@@ -7,6 +7,7 @@ const HALF := 24.0
 const SIZE := 54.0
 const DOCK := Vector2(-1.2, 21.6)
 const SOUTH_GATE := Vector2(0.0, 23.0)
+const NORTH_GATE := Vector2(0.0, -23.0)
 const SHALLOW_BAND := 2.6
 const WATER_MARGIN := 0.28
 const BRIDGE_RAIL_INSET := 0.06

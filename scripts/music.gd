@@ -9,12 +9,14 @@ const TRACK_PATHS: Dictionary[StringName, String] = {
 	&"front": "res://assets/audio/music/front_lawn.ogg",
 	&"orchard": "res://assets/audio/music/orchard.ogg",
 	&"pond": "res://assets/audio/music/pond.ogg",
+	&"greenhouse": "res://assets/audio/music/greenhouse.ogg",
 }
 
 const TRACK_LABELS: Dictionary[StringName, String] = {
 	&"front": "Front Lawn",
 	&"orchard": "The Orchard",
 	&"pond": "The Pond",
+	&"greenhouse": "The Greenhouse",
 }
 
 const BASE_DB := -12.0

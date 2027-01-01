@@ -23,6 +23,8 @@ var _shutting_down := false
 var _dummy_audio := false
 var _last_bramble := -1.0
 var _last_reed := -1.0
+var _last_vine := -1.0
+var _last_solar := -1.0
 var _last_splash := -1.0
 var _last_apple := -1.0
 var _last_flow_chime := -1.0
@@ -500,6 +502,31 @@ func play_reed_slice(intensity := 1.0) -> void:
 		_play_wav(_proc_streams[&"reed_slice"], db, pitch)
 
 
+func play_vine_snip(intensity := 1.0) -> void:
+	if _shutting_down: return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_vine < 0.09: return
+	_last_vine = now
+	sfx_counts[&"vine_snip"] = sfx_counts.get(&"vine_snip", 0) + 1
+	var db := lerpf(-14.5, -7.5, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(1.06, 1.32)
+	if ResourceLoader.exists(DIR + "reed_slice.ogg"):
+		play("reed_slice", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"reed_slice"], db, pitch)
+
+
+func play_solar_charge() -> void:
+	if _shutting_down: return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_solar < 0.45: return
+	_last_solar = now
+	sfx_counts[&"solar_charge"] = sfx_counts.get(&"solar_charge", 0) + 1
+	var stream: AudioStreamWAV = _proc_streams.get(&"flow_tier_2")
+	if stream:
+		_play_wav(stream, -15.0, randf_range(1.12, 1.24))
+
+
 func play_water_splash(intensity := 1.0) -> void:
 	if _shutting_down: return
 	var now := Time.get_ticks_msec() / 1000.0
@@ -554,6 +581,10 @@ func set_ambient_state(lawn_id: String, restoration: float) -> void:
 		ambient_water_db = lerpf(-22.0, -15.0, ambient_restoration)
 		ambient_frog_gain = clampf(remap(ambient_restoration, 0.08, 0.95, 0.15, 1.0), 0.0, 1.0)
 		ambient_bird_gain = clampf(remap(ambient_restoration, 0.45, 0.95, 0.0, 0.45), 0.0, 0.45)
+	elif lawn_id == "greenhouse":
+		ambient_water_db = -60.0
+		ambient_frog_gain = 0.0
+		ambient_bird_gain = clampf(remap(ambient_restoration, 0.05, 0.95, 0.18, 1.0), 0.0, 1.0)
 	else:
 		ambient_water_db = -60.0
 		ambient_frog_gain = 0.0

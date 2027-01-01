@@ -20,7 +20,7 @@ signal photo_mode_pressed
 signal timelapse_pressed
 
 const SHADOW_ROOM := 9
-const DESTINATIONS := {"front": "the front lawn", "orchard": "the Orchard", "pond": "the Pond"}
+const DESTINATIONS := {"front": "the front lawn", "orchard": "the Orchard", "pond": "the Pond", "greenhouse": "the Greenhouse"}
 
 
 var _root: Control
@@ -28,8 +28,10 @@ var _play: Control
 var _intro: Control
 var _travel := Button.new()
 var _travel_alt := Button.new()
+var _travel_third := Button.new()
 var _travel_target := ""
 var _travel_alt_target := ""
+var _travel_third_target := ""
 var _shop: Control
 var buddy_panel := BuddyPanel.new()
 var _fade: ColorRect
@@ -808,20 +810,37 @@ func _build_shop() -> void:
 	_shop_prompts = Ui.label("", Ui.strong, Ui.CAPTION, Ui.INK_SOFT)
 	_shop_prompts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_shop_prompts)
-	for btn in [_travel, _travel_alt]:
-		Ui.style_button(btn, Ui.display, Ui.ACTION, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(20, 10))
+	for btn in [_travel, _travel_alt, _travel_third]:
+		Ui.style_button(btn, Ui.display, Ui.LEAD, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(14, 8))
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_travel.pressed.connect(func() -> void: travel_pressed.emit(_travel_target))
 	_travel_alt.pressed.connect(func() -> void: travel_pressed.emit(_travel_alt_target))
+	_travel_third.pressed.connect(func() -> void: travel_pressed.emit(_travel_third_target))
 	var actions := VBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	actions.add_theme_constant_override("separation", 8)
-	_pin(actions, _shop, Vector2(0, 1), Vector2(24, -56), Vector2(310, 0))
-	for btn: Button in [_dock_timelapse_btn, _prestige_btn, _travel_alt, _travel]:
-		btn.custom_minimum_size.y = 52
-		actions.add_child(btn)
+	actions.add_theme_constant_override("separation", 6)
+	_pin(actions, _shop, Vector2(0, 1), Vector2(24, -56), Vector2(540, 0))
+	var top_actions := HBoxContainer.new()
+	top_actions.add_theme_constant_override("separation", 8)
+	top_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(top_actions)
+	for btn: Button in [_dock_timelapse_btn, _prestige_btn]:
+		btn.custom_minimum_size.y = 46
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_actions.add_child(btn)
+	var travel_grid := GridContainer.new()
+	travel_grid.columns = 2
+	travel_grid.add_theme_constant_override("h_separation", 8)
+	travel_grid.add_theme_constant_override("v_separation", 6)
+	travel_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(travel_grid)
+	for btn: Button in [_travel, _travel_alt, _travel_third]:
+		btn.custom_minimum_size.y = 44
+		travel_grid.add_child(btn)
 	_travel_alt.visible = false
+	_travel_third.visible = false
 	Ui.style_button(_prestige_btn, Ui.display, Ui.ACTION, Ui.GOLD, Ui.INK, Ui.R_CARD, Vector2(18, 8))
 	_prestige_btn.pressed.connect(open_prestige_prompt)
 	_prestige_btn.visible = false
@@ -991,7 +1010,10 @@ func refresh_shop() -> void:
 		var tier := Game.next_tier(id)
 		var badge_lbl := c.badge as Label
 		badge_lbl.visible = tier >= 2
-		if tier >= 3:
+		if tier >= 4:
+			badge_lbl.text = "T4"
+			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.EMERALD, Ui.R_TAG, Vector2(7, 2)))
+		elif tier >= 3:
 			badge_lbl.text = "T3"
 			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.AQUA, Ui.R_TAG, Vector2(7, 2)))
 		elif tier == 2:
@@ -1370,11 +1392,12 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	var dests: Array[String] = []
 	var order: Array[String] = []
 	match Game.lawn_id:
-		"front": order = ["orchard", "pond"]
-		"orchard": order = ["front", "pond"]
-		_: order = ["orchard", "front"]
+		"front": order = ["orchard", "pond", "greenhouse"]
+		"orchard": order = ["front", "pond", "greenhouse"]
+		"pond": order = ["greenhouse", "orchard", "front"]
+		_: order = ["pond", "orchard", "front"]
 	for id in order:
-		var ok := Game.is_lawn_unlocked(id) or (progress >= Game.GOAL and ((Game.lawn_id == "front" and id == "orchard") or (Game.lawn_id == "orchard" and id == "pond")))
+		var ok := Game.is_lawn_unlocked(id) or (progress >= Game.GOAL and ((Game.lawn_id == "front" and id == "orchard") or (Game.lawn_id == "orchard" and id == "pond") or (Game.lawn_id == "pond" and id == "greenhouse")))
 		if ok: dests.append(id)
 	_travel.visible = dests.size() >= 1
 	if _travel.visible:
@@ -1384,6 +1407,10 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	if _travel_alt.visible:
 		_travel_alt_target = dests[1]
 		_travel_alt.text = "Visit " + DESTINATIONS[dests[1]]
+	_travel_third.visible = dests.size() >= 3
+	if _travel_third.visible:
+		_travel_third_target = dests[2]
+		_travel_third.text = "Visit " + DESTINATIONS[dests[2]]
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
 	_dock_timelapse_btn.visible = progress >= Game.GOAL
 	_last_progress = progress

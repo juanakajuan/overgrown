@@ -32,6 +32,12 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"pond_bucket", category = &"treasures", lawn = "pond", name = "Tackle Bucket", hint = "Hidden along The Pond shore.", desc = "Still smells faintly of minnows.", color = Color("5d8aa8")},
 	{id = &"pond_chest", category = &"treasures", lawn = "pond", name = "Sunken Coffer", hint = "Hidden along The Pond shore.", desc = "Fished up from the reeds. Still dry inside.", color = Color("b57b24")},
 
+	# The Greenhouse Treasures (4)
+	{id = &"gh_watering_can", category = &"treasures", lawn = "greenhouse", name = "Heirloom Copper Can", hint = "Hidden beneath The Greenhouse ivy.", desc = "Still warm from the conservatory sun.", color = Color("c97b4b")},
+	{id = &"gh_planter", category = &"treasures", lawn = "greenhouse", name = "Botanist's Terrarium", hint = "Hidden beneath The Greenhouse ivy.", desc = "A tiny jungle that never needed mowing.", color = Color("4f9d69")},
+	{id = &"gh_lantern", category = &"treasures", lawn = "greenhouse", name = "Conservatory Sunlamp", hint = "Hidden beneath The Greenhouse ivy.", desc = "Kept the orchids awake through three winters.", color = Color("f0b429")},
+	{id = &"gh_chest", category = &"treasures", lawn = "greenhouse", name = "Seed Vault Coffer", hint = "Hidden beneath The Greenhouse ivy.", desc = "Packed with heirloom bulbs and golden pollen.", color = Color("d49a2a")},
+
 	# Restored Wildlife Species (8)
 	{id = &"wildlife_front_butterfly", category = &"wildlife", lawn = "front", threshold = 0.10, name = "Azure Swallowtail", hint = "Restore 10% of the Front Lawn.", desc = "Blue-winged butterflies return to sun themselves on fresh clover.", color = Color("4cdcff")},
 	{id = &"wildlife_front_songbird", category = &"wildlife", lawn = "front", threshold = 0.33, name = "Garden Robin", hint = "Restore 33% of the Front Lawn.", desc = "Warm-breasted songbirds perch along the front fence to sing.", color = Color("f77224")},
@@ -41,6 +47,9 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"wildlife_pond_butterfly", category = &"wildlife", lawn = "pond", threshold = 0.10, name = "Mint Morpho", hint = "Restore 10% of The Pond.", desc = "Seafoam-winged butterflies trace lazy loops by the marsh.", color = Color("59f2c8")},
 	{id = &"wildlife_pond_frog", category = &"wildlife", lawn = "pond", threshold = 0.12, name = "Lily Hopper", hint = "Restore 12% of The Pond.", desc = "Bright green pond frogs claim the floating lily pads.", color = Color("4ea836")},
 	{id = &"wildlife_pond_songbird", category = &"wildlife", lawn = "pond", threshold = 0.33, name = "Marsh Kingfisher", hint = "Restore 33% of The Pond.", desc = "Teal-backed birds survey the shallows from the wooden posts.", color = Color("1f7a8c")},
+	{id = &"wildlife_gh_hummingbird", category = &"wildlife", lawn = "greenhouse", threshold = 0.08, name = "Emerald Hummingbird", hint = "Restore 8% of The Greenhouse.", desc = "Jewel-green hummingbirds hover between the sunlit planter beds.", color = Color("2bbf7a")},
+	{id = &"wildlife_gh_luna_moth", category = &"wildlife", lawn = "greenhouse", threshold = 0.14, name = "Luna Moth", hint = "Restore 14% of The Greenhouse.", desc = "Luminous jade moths glide softly beneath the vaulted glass arches.", color = Color("9ef0b8")},
+	{id = &"wildlife_gh_songbird", category = &"wildlife", lawn = "greenhouse", threshold = 0.33, name = "Conservatory Wren", hint = "Restore 33% of The Greenhouse.", desc = "Bright wrens nest along the iron rafters above the blooms.", color = Color("d49a2a")},
 
 	# Restored Botanicals / Flowers / Lily Pads (7)
 	{id = &"botanical_front_daisy", category = &"botanicals", lawn = "front", threshold = 0.05, name = "Lilac Daisy", hint = "Restore 5% of the Front Lawn.", desc = "Wild lavender-pink daisies wake up along the sunlit borders.", color = Color("f198ff")},
@@ -50,13 +59,17 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"botanical_pond_daisy", category = &"botanicals", lawn = "pond", threshold = 0.05, name = "Mist Blossom", hint = "Restore 5% of The Pond.", desc = "Cool ice-blue shore flowers sprout along the damp banks.", color = Color("6bc5e8")},
 	{id = &"botanical_pond_lily_pad", category = &"botanicals", lawn = "pond", threshold = 0.15, name = "Floating Lily Pads", hint = "Restore 15% of The Pond.", desc = "Broad green pads bob across the quiet pond surface.", color = Color("4e8f38")},
 	{id = &"botanical_pond_lotus", category = &"botanicals", lawn = "pond", threshold = 0.20, name = "Pink Pond Lotus", hint = "Restore 20% of The Pond.", desc = "Rosy lotus crowns open once the surrounding marsh breathes.", color = Color("ff9ac2")},
+	{id = &"botanical_gh_orchid", category = &"botanicals", lawn = "greenhouse", threshold = 0.05, name = "Heirloom Orchid", hint = "Restore 5% of The Greenhouse.", desc = "Sun-warmed orchids unfurl inside the raised conservatory beds.", color = Color("f2a2d4")},
+	{id = &"botanical_gh_fern", category = &"botanicals", lawn = "greenhouse", threshold = 0.15, name = "Conservatory Fern", hint = "Restore 15% of The Greenhouse.", desc = "Arching emerald fronds line the cobblestone garden walkways.", color = Color("3ca668")},
+	{id = &"botanical_gh_sunbloom", category = &"botanicals", lawn = "greenhouse", threshold = 0.25, name = "Golden Sunbloom", hint = "Restore 25% of The Greenhouse.", desc = "Radiant heirloom blossoms crown the central conservatory plaza.", color = Color("ffd05c")},
 
 	# Lawn & Season Milestones (7)
 	{id = &"milestone_first_cut", category = &"milestones", lawn = "any", name = "First Quarter Restored", hint = "Reach 25% restoration on any lawn.", desc = "The first real clearing appears in the overgrowth.", color = Color("5f8a2c")},
 	{id = &"milestone_front_restored", category = &"milestones", lawn = "front", name = "Front Lawn Restored", hint = "Restore the Front Lawn to 97%.", desc = "The stone gate opens north toward the forgotten orchard.", color = Color("5f8a2c")},
 	{id = &"milestone_orchard_restored", category = &"milestones", lawn = "orchard", name = "Harvest Complete", hint = "Restore the Orchard to 97%.", desc = "A golden apple shines at the dock and the Pond path opens.", color = Color("e09f24")},
-	{id = &"milestone_pond_restored", category = &"milestones", lawn = "pond", name = "Pond Restored", hint = "Restore The Pond to 97%.", desc = "A golden lotus blooms on the pier at last.", color = Color("2b9e8f")},
-	{id = &"milestone_all_lawns", category = &"milestones", lawn = "any", name = "Estate Caretaker", hint = "Restore all three lawns in one season.", desc = "Every fence, orchard row, and shoreline sparkles again.", color = Color("c58a2b")},
+	{id = &"milestone_pond_restored", category = &"milestones", lawn = "pond", name = "Pond Restored", hint = "Restore The Pond to 97%.", desc = "A golden lotus blooms on the pier and the Greenhouse path opens.", color = Color("2b9e8f")},
+	{id = &"milestone_greenhouse_restored", category = &"milestones", lawn = "greenhouse", name = "Estate Restored", hint = "Restore The Greenhouse to 97%.", desc = "A golden orchid crowns the sunlit conservatory.", color = Color("3aa66b")},
+	{id = &"milestone_all_lawns", category = &"milestones", lawn = "any", name = "Estate Caretaker", hint = "Restore all four lawns in one season.", desc = "Every fence, orchard row, shoreline, and glasshouse sparkles again.", color = Color("c58a2b")},
 	{id = &"milestone_season_2", category = &"milestones", lawn = "any", name = "New Season Begins", hint = "Advance to Season 2.", desc = "Spring returns with thicker turf and fresh Season Seeds.", color = Color("e2592e")},
 	{id = &"milestone_season_perk", category = &"milestones", lawn = "any", name = "Perennial Growth", hint = "Unlock any permanent Season Perk.", desc = "A lasting improvement that carries across every season.", color = Color("7b5ea7")},
 ]
@@ -66,10 +79,11 @@ const REWARDS: Array[Dictionary] = [
 	{id = &"reward_front_treasures", category = &"treasures", name = "Front Lawn Finds", desc = "Find all 7 Front Lawn treasures", entries = [&"gnome", &"duck", &"boombox", &"can", &"ball", &"cat", &"chest"], coins = 350, seeds = 0},
 	{id = &"reward_orchard_treasures", category = &"treasures", name = "Orchard Finds", desc = "Find all 3 Orchard treasures", entries = [&"pail", &"lantern", &"cider"], coins = 600, seeds = 0},
 	{id = &"reward_pond_treasures", category = &"treasures", name = "Pond Finds", desc = "Find all 4 Pond treasures", entries = [&"pond_duck", &"pond_lantern", &"pond_bucket", &"pond_chest"], coins = 1200, seeds = 0},
-	{id = &"reward_all_treasures", category = &"treasures", name = "Master Collector", desc = "Discover all 14 hidden treasures", entries = [], match_category = &"treasures", coins = 1500, seeds = 1},
-	{id = &"reward_all_wildlife", category = &"wildlife", name = "Wildlife Sanctuary", desc = "Restore all 8 wildlife species", entries = [], match_category = &"wildlife", coins = 900, seeds = 1},
-	{id = &"reward_all_botanicals", category = &"botanicals", name = "Master Botanist", desc = "Restore all 7 botanical species", entries = [], match_category = &"botanicals", coins = 750, seeds = 1},
-	{id = &"reward_all_milestones", category = &"milestones", name = "Seasoned Groundskeeper", desc = "Complete all 7 lawn & season milestones", entries = [], match_category = &"milestones", coins = 1500, seeds = 2},
+	{id = &"reward_greenhouse_treasures", category = &"treasures", name = "Greenhouse Finds", desc = "Find all 4 Greenhouse treasures", entries = [&"gh_watering_can", &"gh_planter", &"gh_lantern", &"gh_chest"], coins = 2500, seeds = 1},
+	{id = &"reward_all_treasures", category = &"treasures", name = "Master Collector", desc = "Discover all 18 hidden treasures", entries = [], match_category = &"treasures", coins = 2000, seeds = 1},
+	{id = &"reward_all_wildlife", category = &"wildlife", name = "Wildlife Sanctuary", desc = "Restore all 11 wildlife species", entries = [], match_category = &"wildlife", coins = 1200, seeds = 1},
+	{id = &"reward_all_botanicals", category = &"botanicals", name = "Master Botanist", desc = "Restore all 10 botanical species", entries = [], match_category = &"botanicals", coins = 1000, seeds = 1},
+	{id = &"reward_all_milestones", category = &"milestones", name = "Seasoned Groundskeeper", desc = "Complete all 8 lawn & season milestones", entries = [], match_category = &"milestones", coins = 2000, seeds = 2},
 	{id = &"reward_full_journal", category = &"milestones", name = "Complete Garden Journal", desc = "Complete every entry in the Garden Journal", entries = [], match_all = true, coins = 3000, seeds = 3},
 ]
 
@@ -245,6 +259,8 @@ func backfill_from_game(game: Node) -> void:
 		restored_lawns.append("front")
 	if (game.pond_unlocked or game.is_lawn_unlocked("pond")) and "orchard" not in restored_lawns:
 		restored_lawns.append("orchard")
+	if (game.greenhouse_unlocked or game.is_lawn_unlocked("greenhouse")) and "pond" not in restored_lawns:
+		restored_lawns.append("pond")
 	for id in restored_lawns:
 		sync_lawn_progress(id, 1.0, true)
 	sync_milestones(game.prestige, true)
@@ -269,6 +285,7 @@ func _lawn_milestone_id(lawn_id: String) -> StringName:
 		"front": return &"milestone_front_restored"
 		"orchard": return &"milestone_orchard_restored"
 		"pond": return &"milestone_pond_restored"
+		"greenhouse": return &"milestone_greenhouse_restored"
 		_: return &""
 
 

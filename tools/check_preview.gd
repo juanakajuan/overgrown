@@ -78,6 +78,18 @@ func _run_standalone() -> void:
 	_press_key(KEY_ESCAPE, false)
 	await get_tree().create_timer(0.2).timeout
 	await _snap("pond")
+	_press_key(KEY_F3, true)
+	await get_tree().process_frame
+	menu.lawn_choice.select(3)
+	menu.lawn_choice.item_selected.emit(3)
+	menu.progress.value = 100
+	menu.upgrades[&"vine_shears"].value = 3
+	menu.upgrades[&"solar_canopy"].value = 3
+	assert(Game.is_greenhouse() and main._won and main.lawn.progress() == 1 and Game.levels[&"vine_shears"] == 3 and Game.levels[&"solar_canopy"] == 3 and Game.greenhouse_unlocked and main.garden.greenhouse._heirlooms.visible_instance_count > 0)
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
+	await get_tree().create_timer(0.2).timeout
+	await _snap("greenhouse")
 	await main._power_down()
 	assert(main.state == main.State.DOCKED)
 	menu._toggle(true)

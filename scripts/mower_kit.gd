@@ -9,15 +9,25 @@ const GOLD := Color("ffb838")
 const MARSH := Color("1f8a7a")
 const BRASS := Color("d9a441")
 const AQUA := Color("4ae3c4")
+const EMERALD := Color("2b8c5a")
+const SOLAR := Color("1d5e7a")
 
 var buddy_index := -1
 var _eco_lamps: Array[StandardMaterial3D] = []
+var _solar_lamps: Array[StandardMaterial3D] = []
 var _charge_glow_mat: StandardMaterial3D
 
 
 func show_eco(enabled: bool) -> void:
 	for lamp in _eco_lamps:
 		if lamp.emission_enabled != enabled: lamp.emission_enabled = enabled
+
+
+func show_solar(enabled: bool) -> void:
+	for lamp in _solar_lamps:
+		var target := 3.4 if enabled else 0.7
+		if not is_equal_approx(lamp.emission_energy_multiplier, target):
+			lamp.emission_energy_multiplier = target
 
 
 func set_charge_glow(strength: float) -> void:
@@ -44,6 +54,7 @@ func _fit(id := &"") -> void:
 		return
 	if id == &"buddy": return
 	_eco_lamps.clear()
+	_solar_lamps.clear()
 	for part in get_children():
 		remove_child(part)
 		part.queue_free()
@@ -114,6 +125,53 @@ func _fit(id := &"") -> void:
 			hmat.emission_enabled = true
 			hmat.emission = AQUA
 			hmat.emission_energy_multiplier = 1.8 + 0.6 * hydro
+	var shears := Game.levels[&"vine_shears"]
+	if shears:
+		# Dual articulated conservatory vine-shear jaws mounted ahead of the bumper.
+		var reach := 0.14 + 0.025 * shears
+		for side in [-1.0, 1.0]:
+			var pivot := Vector3(side * 0.17, 0.092, -0.355)
+			_disc(pivot, 0.028, 0.026, BRASS)
+			var arm := _rod(pivot + Vector3(-side * 0.035, 0.0, -reach * 0.55), reach, 0.016, EMERALD)
+			arm.rotation = Vector3(-PI / 2, side * 0.34, 0)
+			var blade := _rod(pivot + Vector3(-side * 0.065, -0.005, -reach * 0.85), reach * 0.85, 0.011, GOLD if shears >= 3 else STEEL, false, 0.002)
+			blade.rotation = Vector3(-PI / 2, side * 0.48, 0)
+	var canopy := Game.levels[&"solar_canopy"]
+	if canopy:
+		# Elevated brass-framed photovoltaic solar canopy over the mower shell.
+		var canopy_y := 0.335 + 0.01 * mini(canopy, 4)
+		var cw := 0.34 + 0.025 * canopy
+		var cl := 0.40 + 0.025 * canopy
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var strut := _rod(Vector3(sx * (cw * 0.42), canopy_y - 0.075, sz * (cl * 0.36) + 0.02), 0.15, 0.011, BRASS)
+				strut.rotation = Vector3.ZERO
+		var frame := MeshInstance3D.new()
+		var fbox := BoxMesh.new()
+		fbox.size = Vector3(cw, 0.022, cl)
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_color = BRASS
+		fmat.metallic = 0.72
+		fmat.roughness = 0.28
+		frame.material_override = fmat
+		frame.mesh = fbox
+		frame.position = Vector3(0.0, canopy_y, 0.02)
+		add_child(frame)
+		var panel := MeshInstance3D.new()
+		var pbox := BoxMesh.new()
+		pbox.size = Vector3(cw - 0.04, 0.014, cl - 0.04)
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = SOLAR
+		pmat.metallic = 0.42
+		pmat.roughness = 0.16
+		pmat.emission_enabled = true
+		pmat.emission = GOLD
+		pmat.emission_energy_multiplier = 0.7
+		panel.material_override = pmat
+		panel.mesh = pbox
+		panel.position = Vector3(0.0, canopy_y + 0.012, 0.02)
+		add_child(panel)
+		_solar_lamps.append(pmat)
 	var model := get_parent() as Node3D
 	Cosmetics.apply_3d(self, model, model.get_parent() as Node3D if model else null)
 

@@ -19,6 +19,7 @@ const TREASURES: Array[Dictionary] = [
 
 var orchard: Orchard
 var pond: Pond
+var greenhouse: Greenhouse
 var gate: MeshInstance3D
 var environment: Environment
 var sun: DirectionalLight3D
@@ -31,6 +32,7 @@ static var _sun_yaw_cache: Dictionary[String, float] = {}
 
 
 static func treasures() -> Array[Dictionary]:
+	if Game.is_greenhouse(): return Greenhouse.FINDS
 	if Game.is_pond(): return Pond.FINDS
 	return Orchard.FINDS if Game.orchard else TREASURES
 
@@ -174,7 +176,9 @@ func _panorama_sun_yaw(tex: Texture2D) -> float:
 
 
 func _build_fence(lawn: Lawn) -> void:
-	var has_north_gate := Game.lawn_id in ["front", "orchard"]
+	if Game.is_greenhouse():
+		return
+	var has_north_gate := Game.lawn_id in ["front", "orchard", "pond"]
 	if DisplayServer.get_name() == "headless":
 		if has_north_gate:
 			gate = MeshInstance3D.new()
@@ -285,7 +289,13 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> Node3D:
 
 func _build_trees(lawn: Lawn) -> void:
 	var headless := DisplayServer.get_name() == "headless"
-	if Game.is_pond():
+	if Game.is_greenhouse():
+		greenhouse = Greenhouse.new()
+		add_child(greenhouse)
+		greenhouse.setup(lawn)
+		lawn.greenhouse = greenhouse
+		if headless: return
+	elif Game.is_pond():
 		pond = Pond.new()
 		add_child(pond)
 		pond.setup(lawn)
@@ -342,7 +352,7 @@ func _build_trees(lawn: Lawn) -> void:
 		var a := rng.randf_range(-lawn.half - 2.5, lawn.half + 1.0)
 		var out := lawn.half + rng.randf_range(1.1, 2.6)
 		var at := Vector3(a, 0, -out) if side == 0 else Vector3(-out if side == 1 else out, 0, a)
-		if side == 0 and Game.lawn_id in ["front", "orchard"] and absf(a - Lawn.path_x(-out)) < 1.5: continue
+		if side == 0 and Game.lawn_id in ["front", "orchard", "pond"] and absf(a - Lawn.path_x(-out)) < 1.5: continue
 		var part := rng.randi() % shrub_parts.size()
 		var p := shrub_parts[part]
 		var b := Basis(Vector3.UP, deg_to_rad(rng.randf() * 360)).scaled(Vector3.ONE * rng.randf_range(0.85, 1.5)) * (p.basis as Basis)

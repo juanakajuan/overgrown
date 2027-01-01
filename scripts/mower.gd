@@ -133,6 +133,8 @@ func _physics_process(dt: float) -> void:
 	at = lawn.routes.collide(self, at, dt)
 	if lawn.pond:
 		at = lawn.pond.collide(self, at, dt)
+	if lawn.greenhouse:
+		at = lawn.greenhouse.collide(self, at, dt)
 	var lim := lawn.half - 0.42
 	at = at.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
 	var y := Pond.surface_height(at) if lawn.pond else 0.0
@@ -142,7 +144,7 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
-	var power := maxi(1, Game.cut_power() - (2 if lawn.pond else 1)) if is_buddy else Game.cut_power()
+	var power := maxi(1, Game.cut_power() - (3 if lawn.greenhouse else (2 if lawn.pond else 1))) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
 		gold_area = got.z
@@ -164,8 +166,8 @@ func eco_active() -> bool:
 
 func battery_drain() -> float:
 	if velocity.length() <= 0.15: return 0.15
-	var wet := Pond.battery_load(ground()) if lawn.pond else 1.0
-	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale() * wet
+	var env_load := Greenhouse.battery_load(ground()) if lawn.greenhouse else (Pond.battery_load(ground()) if lawn.pond else 1.0)
+	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale() * env_load
 
 
 func fresh() -> float: return _fresh
@@ -230,7 +232,9 @@ func steer_self(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	var speed := velocity.length()
-	if _kit: _kit.show_eco(eco_active())
+	if _kit:
+		_kit.show_eco(eco_active())
+		_kit.show_solar(lawn != null and lawn.greenhouse != null and Greenhouse.on_solar_pad(ground()) >= 0)
 	var fwd := velocity.dot(forward())
 	for w: String in ["WheelL", "WheelR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.118)
 	for w: String in ["CasterL", "CasterR"]: _parts[w].rotate_object_local(Vector3.RIGHT, -fwd * dt / 0.05)

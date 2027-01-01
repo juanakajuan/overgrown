@@ -82,7 +82,7 @@ func _process(dt: float) -> void:
 		var progress: float = main.lawn.progress()
 		dry_time = 0
 		if progress - start < 0.01 and not main._won: stalls += 1
-		if main._won and Game.is_pond():
+		if main._won and Game.is_greenhouse():
 			_summary()
 			get_tree().quit()
 			return

@@ -95,7 +95,10 @@ func completed_count() -> int: return completed_lawns.size()
 
 
 func can_prestige() -> bool:
-	return completed_lawns.has("front") and completed_lawns.has("orchard") and completed_lawns.has("pond")
+	for id in Game.LAWNS:
+		if not completed_lawns.has(id):
+			return false
+	return true
 
 
 func is_perks_tab_visible() -> bool:
