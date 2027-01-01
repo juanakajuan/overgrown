@@ -182,6 +182,7 @@ func _run() -> void:
 	await _cosmetics()
 	await _journal()
 	await _contracts()
+	await _save_slots_and_title()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -624,6 +625,131 @@ func _prestige() -> void:
 	expect("Season 2 to 3 awards 5 seeds and keeps permanent perks",
 		Game.prestige.season == 3 and Game.prestige.tokens == tokens_after + 5 and Game.prestige.perk_level(&"head_start_battery") == 1 and Game.prestige.perk_level(&"golden_grass_rate") == 1 and Game.prestige.perk_level(&"buddy_turbo") == 1 and Game.prestige.perk_level(&"harvest_multiplier") == 1)
 	expect("Season 3 resets standard upgrades and coins", Game.levels[&"blades"] == 0 and is_zero_approx(Game.coins) and Game.lawn_id == "front" and main.lawn.progress() == 0)
+
+
+func _save_slots_and_title() -> void:
+	var prev_base := SaveSlots.base_dir
+	var prev_path := Game.save_path
+	SaveSlots.base_dir = "user://check_slots/"
+	DirAccess.make_dir_recursive_absolute(SaveSlots.base_dir)
+	for i in range(1, SaveSlots.SLOT_COUNT + 1):
+		SaveSlots.delete_slot(i)
+	if FileAccess.file_exists(SaveSlots.legacy_path()):
+		DirAccess.remove_absolute(SaveSlots.legacy_path())
+
+	# 1. Legacy overgrown.json seamlessly migrates into Slot 1.
+	var legacy_file := FileAccess.open(SaveSlots.legacy_path(), FileAccess.WRITE)
+	legacy_file.store_string(JSON.stringify({
+		coins = 777.0,
+		levels = {blades = 3, motor = 2},
+		found = ["gnome"],
+		runs = 6,
+		lawn = "front",
+		unlocked = ["front"],
+		prestige = {season = 2, tokens = 4, total_tokens_earned = 4, completed_lawns = [], perks = {}},
+		lawn_progress = {front = 0.64, orchard = 0.0, pond = 0.0},
+	}))
+	legacy_file.close()
+	var migrated := SaveSlots.migrate_legacy()
+	expect("legacy overgrown.json migrates into Slot 1", migrated and SaveSlots.slot_exists(1) and not FileAccess.file_exists(SaveSlots.legacy_path()))
+	var s1 := SaveSlots.get_summary(1)
+	expect("migrated Slot 1 summary preserves lawn, progress, coins, season and runs",
+		s1.exists and s1.lawn_id == "front" and is_equal_approx(float(s1.progress), 0.64) and is_equal_approx(float(s1.coins), 777.0) and int(s1.season) == 2 and int(s1.runs) == 6)
+
+	# 2. 3-slot isolation: write distinct states to Slots 1, 2, 3 and verify no bleed.
+	Game.select_slot(1)
+	Game.load_game()
+	expect("loading Slot 1 restores migrated coins and upgrades", is_equal_approx(Game.coins, 777.0) and Game.levels[&"blades"] == 3 and Game.runs == 6 and Game.prestige.season == 2)
+
+	Game.select_slot(2)
+	Game.clear_state()
+	Game.lawn_id = "orchard"
+	Game.unlock_orchard()
+	Game.coins = 3000.0
+	Game.cosmetics.buy(&"paint", &"meadow_sage")
+	Game.cosmetics.equip(&"paint", &"meadow_sage")
+	Game.coins = 2450.0
+	Game.runs = 11
+	Game.levels[&"blades"] = 5
+	Game.prestige.season = 3
+	Game.journal.discover(&"duck")
+	Game.contracts.ensure_board("orchard", 0.42)
+	Game.contracts.accept_index(0)
+	main._build_lawn(42)
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+
+	Game.select_slot(3)
+	Game.clear_state()
+	Game.lawn_id = "pond"
+	Game.unlock_pond()
+	Game.coins = 8888.0
+	Game.runs = 19
+	Game.levels[&"reed_cutter"] = 2
+	main._build_lawn(75)
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+
+	# Verify summaries for all 3 slots are independent and accurate.
+	var summaries := SaveSlots.all_summaries()
+	expect("all 3 save slots report independent summary metadata",
+		summaries.size() == 3
+		and summaries[0].lawn_id == "front" and is_equal_approx(float(summaries[0].coins), 777.0)
+		and summaries[1].lawn_id == "orchard" and is_equal_approx(float(summaries[1].coins), 2450.0) and int(summaries[1].season) == 3 and float(summaries[1].progress) >= 0.40
+		and summaries[2].lawn_id == "pond" and is_equal_approx(float(summaries[2].coins), 8888.0) and int(summaries[2].runs) == 19 and float(summaries[2].progress) >= 0.72)
+
+	# Reload Slot 1 and Slot 2 to confirm full isolation including cosmetics, journal, and contracts.
+	Game.select_slot(1)
+	Game.load_game()
+	expect("Slot 1 stays isolated after saving Slots 2 and 3 (including cosmetics/journal/contracts)",
+		Game.lawn_id == "front" and is_equal_approx(Game.coins, 777.0) and Game.levels[&"blades"] == 3 and Game.levels[&"reed_cutter"] == 0
+		and Game.cosmetics.equipped_id(&"paint") == &"classic_cream"
+		and not Game.journal.is_discovered(&"duck")
+		and Game.contracts.get_active().is_empty())
+	Game.select_slot(2)
+	Game.load_game()
+	expect("Slot 2 restores Orchard state, cosmetics, journal and contracts without leaking Slot 3 data",
+		Game.lawn_id == "orchard" and is_equal_approx(Game.coins, 2450.0) and Game.levels[&"blades"] == 5 and Game.prestige.season == 3 and Game.levels[&"reed_cutter"] == 0
+		and Game.cosmetics.equipped_id(&"paint") == &"meadow_sage"
+		and Game.journal.is_discovered(&"duck")
+		and not Game.contracts.get_active().is_empty())
+
+	# 3. Slot deletion leaves other slots intact and does not resurrect legacy save.
+	var deleted := SaveSlots.delete_slot(2)
+	expect("deleting Slot 2 removes only Slot 2", deleted and not SaveSlots.slot_exists(2) and SaveSlots.slot_exists(1) and SaveSlots.slot_exists(3))
+	expect("empty Slot 2 summary reports exists=false", not SaveSlots.get_summary(2).exists)
+	expect("migrate_legacy does not resurrect deleted slots", not SaveSlots.migrate_legacy())
+
+	# 4. Title screen, flyover camera, save slots picker, delete modal, and transition into gameplay.
+	main.return_to_title()
+	await wait(0.15)
+	expect("return_to_title enters TITLE state and shows TitleScreen", main.state == main.State.TITLE and main.hud.title_screen.is_open())
+	var shot_a: Array = TitleScreen.camera_shot(0.0)
+	var shot_b: Array = TitleScreen.camera_shot(2.5)
+	expect("title screen flyover camera animates smoothly over the lawn", (shot_a[0] as Vector3).distance_to(shot_b[0] as Vector3) > 1.0)
+	expect("Settings hides Title Screen button while on Title Screen", not main.hud._settings_menu._title_btn.visible)
+
+	main.hud.title_screen.show_slots_picker()
+	await wait(0.05)
+	expect("Save Slots picker opens and shows 3 slot cards", main.hud.title_screen.is_slots_open() and main.hud.title_screen._slot_cards.size() == 3)
+	main.hud.title_screen.open_delete_confirm(3)
+	await wait(0.05)
+	expect("delete confirmation modal opens for Slot 3", main.hud.title_screen.is_confirm_open() and "Slot 3" in main.hud.title_screen._confirm_title.text)
+	main.hud.title_screen._on_confirm_accepted()
+	await wait(0.05)
+	expect("confirming delete removes Slot 3 and closes modal", not SaveSlots.slot_exists(3) and not main.hud.title_screen.is_confirm_open())
+
+	# Transition from Title Screen into Slot 1 gameplay.
+	main.hud.title_screen.play_slot_requested.emit(1, false)
+	await wait(0.55)
+	expect("playing Slot 1 transitions cleanly from Title Screen into MOWING",
+		main.state == main.State.MOWING and not main.hud.title_screen.is_open() and Game.active_slot == 1 and is_equal_approx(Game.coins, 777.0))
+	expect("Settings shows Title Screen button during gameplay", main.hud._settings_menu._title_btn.visible)
+
+	# Clean up isolated slot test directory and restore state.
+	for i in range(1, SaveSlots.SLOT_COUNT + 1):
+		SaveSlots.delete_slot(i)
+	DirAccess.remove_absolute(SaveSlots.base_dir)
+	SaveSlots.base_dir = prev_base
+	Game.save_path = prev_path
 
 
 func _journal() -> void:

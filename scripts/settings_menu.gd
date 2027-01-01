@@ -3,6 +3,7 @@ extends Control
 ## Tabbed settings modal styled in Overgrown's paper, ink, and coral palette.
 
 signal closed
+signal title_pressed
 signal quit_pressed
 
 const CONTROLS_REF: Array[Array] = [
@@ -23,6 +24,12 @@ var _tab_buttons: Dictionary[StringName, Button] = {}
 var _rows_box: VBoxContainer
 var _widgets: Dictionary[StringName, Dictionary] = {}
 var _syncing := false
+var _title_btn: Button
+
+
+func set_in_game(in_game: bool) -> void:
+	if _title_btn:
+		_title_btn.visible = in_game
 
 
 func setup(display_font: Font, body_font: Font, strong_font: Font) -> void:
@@ -134,6 +141,13 @@ func _build() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
+
+	_title_btn = _pill_button("Title Screen", _strong, 17, Hud.PAPER_DIM, Hud.INK, Hud.LEAF, Hud.PAPER, 18)
+	_title_btn.custom_minimum_size = Vector2(138, 46)
+	_title_btn.pressed.connect(func() -> void:
+		Sfx.play("click", -14, 1.0)
+		title_pressed.emit())
+	footer.add_child(_title_btn)
 
 	var quit_btn := _pill_button("Quit Game", _strong, 17, Hud.PAPER_DIM, Hud.CORAL, Hud.CORAL, Hud.PAPER, 18)
 	quit_btn.custom_minimum_size = Vector2(130, 46)

@@ -12,6 +12,8 @@ signal contract_selected(index: int)
 signal contracts_rotated
 signal journal_claim_pressed(reward_id: StringName)
 signal reset_pressed
+signal title_pressed
+signal play_slot_requested(slot: int, is_new: bool)
 signal quit_pressed
 
 const PAPER := Color("f6ecd6")
@@ -50,6 +52,7 @@ var _found_label: Label
 var _fps_label: Label
 var _settings_btn: Button
 var _settings_menu: SettingsMenu
+var title_screen: TitleScreen
 var _journal_btn: Button
 var _journal_badge: Label
 var _journal_panel: JournalPanel
@@ -231,6 +234,12 @@ func _ready() -> void:
 	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-416, 14), Vector2(124, 24))
 	_build_journal_button()
 	_build_settings_button()
+	title_screen = TitleScreen.new()
+	_root.add_child(title_screen)
+	title_screen.setup(_display, _body, _strong)
+	title_screen.play_slot_requested.connect(play_slot_requested.emit)
+	title_screen.settings_requested.connect(open_settings)
+	title_screen.quit_requested.connect(quit_pressed.emit)
 	_journal_panel = JournalPanel.new()
 	_root.add_child(_journal_panel)
 	_journal_panel.setup(_display, _body, _strong)
@@ -242,6 +251,9 @@ func _ready() -> void:
 	_root.add_child(_settings_menu)
 	_settings_menu.setup(_display, _body, _strong)
 	_settings_menu.closed.connect(_on_settings_closed)
+	_settings_menu.title_pressed.connect(func() -> void:
+		close_settings()
+		title_pressed.emit())
 	_settings_menu.quit_pressed.connect(quit_pressed.emit)
 	Settings.changed.connect(_on_setting_changed)
 	_banner.z_index = 10
@@ -916,8 +928,29 @@ func is_prestige_prompt_open() -> bool:
 
 
 func show_intro(returning: bool) -> void:
+	_intro.visible = true
+	_intro.modulate.a = 1.0
 	if _journal_btn: _journal_btn.visible = false
 	if returning: (_intro.get_node("Go") as Label).text = "Press any key to continue"
+
+
+func show_title() -> void:
+	_intro.visible = false
+	_shop.visible = false
+	_play.modulate.a = 0
+	_banner.modulate.a = 0
+	_settings_btn.visible = false
+	if _journal_btn: _journal_btn.visible = false
+	if is_journal_open(): close_journal()
+	_settings_menu.set_in_game(false)
+	title_screen.open()
+
+
+func hide_title(instant := false) -> void:
+	title_screen.close(instant)
+	_settings_btn.visible = true
+	if _journal_btn: _journal_btn.visible = true
+	_settings_menu.set_in_game(true)
 
 
 func _build_journal_button() -> void:

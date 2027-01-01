@@ -41,16 +41,23 @@ var orchard_unlocked := false
 var pond_unlocked := false
 var unlocked: Array[String] = ["front"]
 var masks := {"front": PackedByteArray(), "orchard": PackedByteArray(), "pond": PackedByteArray()}
+var lawn_progress := {"front": 0.0, "orchard": 0.0, "pond": 0.0}
 var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
 var found: Array[StringName] = []
 var runs := 0
 var persist := true
+var active_slot := 1
 var save_path := "user://overgrown.json"
 var prestige := Prestige.new()
 var contracts := Contracts.new()
 var journal := Journal.new()
 var cosmetics := Cosmetics.new()
+
+
+func select_slot(slot: int) -> void:
+	active_slot = clampi(slot, 1, SaveSlots.SLOT_COUNT)
+	save_path = SaveSlots.slot_path(active_slot)
 
 
 func _ready() -> void:
@@ -277,8 +284,10 @@ func current_mask() -> PackedByteArray:
 	return masks[lawn_id]
 
 
-func save_game(lawn_mask: PackedByteArray) -> void:
+func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 	masks[lawn_id] = lawn_mask
+	if current_progress >= 0.0:
+		lawn_progress[lawn_id] = clampf(current_progress, 0.0, 1.0)
 	if not persist: return
 	var lawns := {}
 	for id: String in masks:
@@ -286,20 +295,30 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 		if not mask.is_empty():
 			lawns[id] = {mask = Marshalls.raw_to_base64(mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = mask.size()}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f == null: return
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
+		lawn_progress = lawn_progress, updated_at = int(Time.get_unix_time_from_system()),
 		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
 
 
 func load_game() -> PackedByteArray:
-	if not persist or not FileAccess.file_exists(save_path): return PackedByteArray()
+	if not persist: return PackedByteArray()
+	if not FileAccess.file_exists(save_path):
+		clear_state()
+		return PackedByteArray()
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
 	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
+		clear_state()
 		return PackedByteArray()
 	prestige.from_dict(data.get("prestige", null))
+	var saved_progress: Variant = data.get("lawn_progress", {})
+	for id: String in lawn_progress:
+		lawn_progress[id] = clampf(float(saved_progress.get(id, 0.0)), 0.0, 1.0) if saved_progress is Dictionary else 0.0
 	contracts.from_dict(data.get("contracts", null))
+	contracts_changed.emit()
 	# Original saves stored the front lawn directly on the root object.
 	var lawns: Dictionary = data.get("lawns", {"front": data})
 	for id: String in masks:
@@ -355,7 +374,7 @@ func load_game() -> PackedByteArray:
 	return current_mask()
 
 
-func reset() -> void:
+func clear_state() -> void:
 	buddy_modes.fill("Roam")
 	coins = 0
 	runs = 0
@@ -364,6 +383,7 @@ func reset() -> void:
 	orchard_unlocked = false
 	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
+	for id: String in lawn_progress: lawn_progress[id] = 0.0
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
@@ -374,5 +394,9 @@ func reset() -> void:
 	journal_changed.emit()
 	cosmetics.reset()
 	cosmetics_changed.emit()
+
+
+func reset() -> void:
+	clear_state()
 	if persist and FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)
