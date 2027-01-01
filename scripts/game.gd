@@ -4,6 +4,7 @@ extends Node
 signal coins_changed(total: float)
 signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
+signal prestige_changed
 
 
 const BUDDY_MODES := ["Roam", "Edges", "Pause"]
@@ -43,6 +44,7 @@ var found: Array[StringName] = []
 var runs := 0
 var persist := true
 var save_path := "user://overgrown.json"
+var prestige := Prestige.new()
 
 
 func _ready() -> void:
@@ -52,9 +54,9 @@ func _ready() -> void:
 
 func cut_radius() -> float: return 0.29 + 0.07 * levels[&"blades"]
 func speed() -> float: return 1.7 + 0.28 * levels[&"motor"]
-func battery_seconds() -> float: return 20.0 + 7.0 * levels[&"battery"]
+func battery_seconds() -> float: return 20.0 + 7.0 * levels[&"battery"] + prestige.battery_bonus_seconds()
 func sharpness() -> float: return 0.30 + 0.20 * levels[&"sharp"]
-func coin_multiplier() -> float: return 1.0 + 0.35 * levels[&"mulch"]
+func coin_multiplier() -> float: return (1.0 + 0.35 * levels[&"mulch"]) * prestige.total_coin_multiplier()
 func cut_power() -> int: return 1 + levels[&"bramble"] + levels[&"hydro_turbine"]
 func max_flow() -> float: return 1.0 + 0.18 * levels[&"overdrive"]
 func flow_drain_scale() -> float: return maxf(0.45, 1.0 - 0.08 * levels[&"overdrive"])
@@ -81,7 +83,7 @@ static func lawn_title(id: String) -> String:
 
 ## Speed factor when pushing through grass of the given toughness (0..1).
 func drag(toughness: float, extra_passes := 0) -> float:
-	var effective := toughness + maxf(0.0, float(extra_passes)) * 0.22
+	var effective := toughness + prestige.toughness_bonus() + maxf(0.0, float(extra_passes)) * 0.22
 	return clampf(1.0 - maxf(0.0, effective - sharpness()) * 1.15, 0.35, 1.0)
 
 
@@ -146,7 +148,7 @@ func maxed(id: StringName) -> bool: return levels[id] >= active_cap(id)
 
 
 func buddy_scale(id: StringName) -> float:
-	return 0.62 + levels[id] * 0.07
+	return 0.62 + levels[id] * 0.07 + prestige.buddy_turbo_bonus()
 
 
 func can_buy(id: StringName) -> bool:
@@ -193,6 +195,32 @@ func buy(id: StringName) -> bool:
 	return true
 
 
+func buy_perk(id: StringName) -> bool:
+	if not prestige.buy_perk(id): return false
+	prestige_changed.emit()
+	return true
+
+
+## Spend a completed season. Standard progress resets; perks and seeds stay.
+func start_next_season() -> int:
+	var awarded := prestige.advance_season()
+	if awarded <= 0: return 0
+	buddy_modes.fill("Roam")
+	coins = 0.0
+	runs = 0
+	lawn_id = "front"
+	unlocked = ["front"]
+	orchard_unlocked = false
+	pond_unlocked = false
+	for id: String in masks: masks[id] = PackedByteArray()
+	found.clear()
+	for id in UPGRADES:
+		levels[id] = 0
+	coins_changed.emit(coins)
+	prestige_changed.emit()
+	return awarded
+
+
 func find_treasure(id: StringName, reward: int) -> void:
 	if id in found: return
 	found.append(id)
@@ -216,7 +244,7 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
-		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns}))
+		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns, prestige = prestige.to_dict()}))
 
 
 func load_game() -> PackedByteArray:
@@ -224,6 +252,7 @@ func load_game() -> PackedByteArray:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
 	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
 		return PackedByteArray()
+	prestige.from_dict(data.get("prestige", null))
 	# Original saves stored the front lawn directly on the root object.
 	var lawns: Dictionary = data.get("lawns", {"front": data})
 	for id: String in masks:
@@ -282,9 +311,11 @@ func reset() -> void:
 	unlocked = ["front"]
 	orchard_unlocked = false
 	pond_unlocked = false
+	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
+	prestige.reset()
 	if persist and FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)

@@ -177,6 +177,7 @@ func _run() -> void:
 	_check_audio_and_feel()
 	await _orchard()
 	await _pond()
+	await _prestige()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -465,3 +466,72 @@ func _pond() -> void:
 	await wait(1.5)
 	key(KEY_S, false)
 	expect("driving south from Pond returns to Orchard north gate", Game.orchard and main.mower.ground().distance_to(Lawn.ORCHARD_NORTH_GATE) < 2.5)
+
+
+func _prestige() -> void:
+	# 1. Legacy save without a prestige block loads as a fresh Season 1.
+	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({coins = 500, levels = Game.levels, runs = 3, found = Game.found}))
+	legacy.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy save without prestige loads as Season 1",
+		Game.prestige.season == 1 and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk() and not Game.prestige.can_prestige())
+	# 2. All three lawns are required, and the dock button appears once they are done.
+	Game.prestige.mark_lawn_completed("front")
+	Game.prestige.mark_lawn_completed("orchard")
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("front and orchard alone cannot prestige", not Game.prestige.can_prestige() and not main.hud._prestige_btn.visible)
+	Game.prestige.mark_lawn_completed("pond")
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("restoring all three lawns unlocks Next Season at the dock", Game.prestige.can_prestige() and main.hud._prestige_btn.visible)
+	expect("Season Perks tab appears once prestige is available", main.hud._shop_tabs.visible and Game.prestige.is_perks_tab_visible())
+	# 3. Prompt opens and closes.
+	main.hud.open_prestige_prompt()
+	expect("Next Season prompt opens with Season 2 details", main.hud.is_prestige_prompt_open() and "2" in main.hud._prestige_title.text and "3" in main.hud._prestige_body.text)
+	main.hud.close_prestige_prompt()
+	expect("Next Season prompt closes", not main.hud.is_prestige_prompt_open())
+	# 4. Starting the next season advances and resets the run.
+	Game.coins = 1234.0
+	Game.runs = 5
+	Game.levels[&"buddy"] = 1
+	main._add_buddy()
+	await main._start_next_season()
+	expect("Next Season advances to Season 2 and awards 3 Season Seeds", Game.prestige.season == 2 and Game.prestige.tokens == 3 and Game.prestige.total_tokens_earned == 3)
+	expect("Next Season resets lawn, wallet, upgrades, finds and buddies",
+		Game.lawn_id == "front" and Game.unlocked == ["front"] and is_zero_approx(Game.coins) and Game.runs == 0 and Game.found.is_empty() and Game.levels[&"blades"] == 0 and Game.levels[&"reed_cutter"] == 0 and main.buddies.is_empty() and main.lawn.progress() == 0 and not main.hud._prestige_btn.visible)
+	expect("Season 2 raises grass toughness and coin multiplier", Game.prestige.toughness_bonus() > 0 and Game.prestige.season_coin_multiplier() > 1.0)
+	expect("Next Season opens on the Season Perks tab", main.hud.get_shop_tab() == "perks" and main.hud._perks_box.visible)
+	# 5. Buy all four permanent perks and observe their live effects.
+	Game.prestige.tokens += 40
+	var battery_before := Game.battery_seconds()
+	var width_before := Game.prestige.golden_width_scale()
+	var golden_before := Game.prestige.golden_bonus_multiplier()
+	var buddy_before := Game.buddy_scale(&"buddy_motor")
+	var coins_before := Game.coin_multiplier()
+	var bought := true
+	for id in Prestige.PERKS:
+		main._buy_perk(id)
+		if Game.prestige.perk_level(id) != 1: bought = false
+	expect("all four permanent perks can be bought", bought)
+	expect("Head Start Battery adds 6 s of battery", is_equal_approx(Game.battery_seconds() - battery_before, 6.0))
+	expect("Golden Grass Rate widens strips and boosts golden bonus", Game.prestige.golden_width_scale() > width_before and Game.prestige.golden_bonus_multiplier() > golden_before)
+	expect("Buddy Turbo raises buddy scale", Game.buddy_scale(&"buddy_motor") > buddy_before)
+	expect("Harvest Multiplier raises coin multiplier", Game.coin_multiplier() > coins_before)
+	var tokens_after := Game.prestige.tokens
+	# 6. Save and reload keep the season and every perk.
+	Game.save_game(main.lawn.cut_data)
+	Game.prestige.reset()
+	expect("prestige reset returns to Season 1 with no perks", Game.prestige.season == 1 and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk())
+	Game.load_game()
+	main._build_lawn()
+	expect("save restores season, seeds and all four perk levels",
+		Game.prestige.season == 2 and Game.prestige.tokens == tokens_after and Game.prestige.perk_level(&"head_start_battery") == 1 and Game.prestige.perk_level(&"golden_grass_rate") == 1 and Game.prestige.perk_level(&"buddy_turbo") == 1 and Game.prestige.perk_level(&"harvest_multiplier") == 1)
+	# 7. Season 2 -> 3 pays 5 seeds and keeps permanent perks while resetting upgrades.
+	Game.prestige.unlock_all_for_prestige()
+	Game.levels[&"blades"] = 3
+	Game.coins = 77.0
+	await main._start_next_season()
+	expect("Season 2 to 3 awards 5 seeds and keeps permanent perks",
+		Game.prestige.season == 3 and Game.prestige.tokens == tokens_after + 5 and Game.prestige.perk_level(&"head_start_battery") == 1 and Game.prestige.perk_level(&"golden_grass_rate") == 1 and Game.prestige.perk_level(&"buddy_turbo") == 1 and Game.prestige.perk_level(&"harvest_multiplier") == 1)
+	expect("Season 3 resets standard upgrades and coins", Game.levels[&"blades"] == 0 and is_zero_approx(Game.coins) and Game.lawn_id == "front" and main.lawn.progress() == 0)

@@ -75,6 +75,8 @@ func _ready() -> void:
 	add_child(hud)
 	hud.launch_pressed.connect(launch)
 	hud.buy_pressed.connect(_buy)
+	hud.perk_buy_pressed.connect(_buy_perk)
+	hud.next_season_pressed.connect(_start_next_season)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
 	hud.quit_pressed.connect(_quit)
@@ -115,7 +117,9 @@ func _build_lawn(percent := 0) -> void:
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	_guide_patches.clear()
-	if _won: _open_reward()
+	if _won:
+		_open_reward()
+		Game.prestige.mark_lawn_completed(Game.lawn_id)
 	if mower: mower.lawn = lawn
 	for i in buddies.size():
 		buddies[i].lawn = lawn
@@ -248,6 +252,47 @@ func _buy(id: StringName) -> void:
 	Game.save_game(lawn.cut_data)
 
 
+func _buy_perk(id: StringName) -> void:
+	if not Game.buy_perk(id):
+		Sfx.play("click", -6, 0.7)
+		return
+	Sfx.play("upgrade", -7, randf_range(0.96, 1.06))
+	mower.cheer()
+	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
+	if id == &"buddy_turbo":
+		for b in buddies: b.configure_buddy()
+	Game.save_game(lawn.cut_data)
+
+
+func _start_next_season() -> void:
+	if state not in [State.DOCKED, State.MOWING] or not Game.prestige.can_prestige(): return
+	state = State.TRAVEL
+	mower.active = false
+	hud.close_prestige_prompt()
+	await hud.fade(true)
+	var awarded := Game.start_next_season()
+	for buddy in buddies: buddy.free()
+	buddies.clear()
+	_build_lawn()
+	mower.place(lawn.dock, 0)
+	_pending = 0
+	_grace = 0
+	flow = 0.0
+	_battery = 1.0
+	mower.charge = 1.0
+	trip = {coins = 0.0, start = 0.0, flow = 0.0}
+	Game.save_game(lawn.cut_data)
+	state = State.DOCKED
+	_snap_camera()
+	garden.dock_glow(true)
+	Sfx.muffle(true)
+	hud.show_shop(trip, lawn.progress())
+	hud.set_shop_tab("perks")
+	hud.fade(false)
+	Sfx.play("find", -4, 0.9)
+	hud.announce("Season %d" % Game.prestige.season, "Fresh lawns await. Spend Season Seeds on permanent perks!", "+%d seeds" % awarded)
+
+
 func _reset() -> void:
 	Game.reset()
 	get_tree().reload_current_scene()
@@ -273,7 +318,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 	var value := area * COINS_PER_M2 * (1.0 + 1.6 * toughness) * Game.coin_multiplier()
 	if by == mower:
-		value += by.gold_area * COINS_PER_M2 * (2 if Game.levels[&"mulch"] else 1)
+		value += by.gold_area * COINS_PER_M2 * (2 if Game.levels[&"mulch"] else 1) * Game.prestige.golden_bonus_multiplier()
 		value *= 1.0 + flow
 		trip.coins += value
 		_pending += value
@@ -319,10 +364,11 @@ func _harvest() -> void:
 func _complete() -> void:
 	_won = true
 	_open_reward()
+	Game.prestige.mark_lawn_completed(Game.lawn_id)
 	if Game.is_pond():
 		Game.add_coins(3000)
 		trip.coins += 3000
-		hud.announce("Pond restored", "A golden lotus blooms at the dock.", "+3000")
+		hud.announce("Pond restored", "A golden lotus blooms · Next Season unlocked at the dock!" if Game.prestige.can_prestige() else "A golden lotus blooms at the dock.", "+3000")
 	elif Game.orchard:
 		Game.add_coins(1500)
 		trip.coins += 1500

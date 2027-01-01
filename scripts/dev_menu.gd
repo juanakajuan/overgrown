@@ -10,6 +10,10 @@ var panel := PanelContainer.new()
 var lawn_choice := OptionButton.new()
 var progress := HSlider.new()
 var upgrades: Dictionary[StringName, HSlider] = {}
+var season_slider := HSlider.new()
+var tokens_slider := HSlider.new()
+var perks: Dictionary[StringName, HSlider] = {}
+var unlock_prestige_btn := Button.new()
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var badge: Label
@@ -45,36 +49,69 @@ func _ready() -> void:
 	box.add_child(hud._label("Developer preview" if standalone else "Developer menu", hud._display, 38, Hud.INK))
 	_status = hud._label("", hud._strong, 19, Hud.LEAF)
 	box.add_child(_status)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 28)
+	box.add_child(body)
+	var left := VBoxContainer.new()
+	left.custom_minimum_size.x = 420
+	left.add_theme_constant_override("separation", 8)
+	body.add_child(left)
+	var right := VBoxContainer.new()
+	right.custom_minimum_size.x = 400
+	right.add_theme_constant_override("separation", 11)
+	body.add_child(right)
 	lawn_choice.add_item("Front lawn")
 	lawn_choice.add_item("Orchard")
 	lawn_choice.add_item("The Pond")
 	lawn_choice.item_selected.connect(_on_lawn_selected)
-	box.add_child(lawn_choice)
-	_slider(box, "Restoration", progress, 100)
+	left.add_child(lawn_choice)
+	_slider(left, "Restoration", progress, 100)
 	progress.drag_started.connect(func() -> void: _dragging_progress = true)
 	progress.drag_ended.connect(func(_changed: bool) -> void:
 		_dragging_progress = false
 		if not _syncing: _apply_progress(int(progress.value)))
 	progress.value_changed.connect(func(val: float) -> void:
 		if not _syncing and not _dragging_progress: _apply_progress(int(val)))
-	box.add_child(HSeparator.new())
+	left.add_child(HSeparator.new())
 	for id in Game.UPGRADES:
 		var slider := HSlider.new()
 		upgrades[id] = slider
-		_slider(box, Game.UPGRADES[id].name, slider, Game.max_cap(id))
+		_slider(left, Game.UPGRADES[id].name, slider, Game.max_cap(id))
 		slider.value_changed.connect(_on_upgrade_changed.bind(id))
+	right.add_child(hud._label("Seasonal Prestige", hud._strong, 21, Hud.INK))
+	_slider(right, "Season", season_slider, 10)
+	season_slider.min_value = 1
+	season_slider.value_changed.connect(_on_season_changed)
+	_slider(right, "Season Seeds", tokens_slider, 30)
+	tokens_slider.value_changed.connect(_on_tokens_changed)
+	for id in Prestige.PERKS:
+		var perk := HSlider.new()
+		perks[id] = perk
+		_slider(right, Prestige.PERKS[id].name, perk, int(Prestige.PERKS[id].cap))
+		perk.value_changed.connect(_on_perk_changed.bind(id))
+	unlock_prestige_btn.text = "Unlock Next Season"
+	unlock_prestige_btn.focus_mode = Control.FOCUS_NONE
+	unlock_prestige_btn.add_theme_font_override("font", hud._strong)
+	unlock_prestige_btn.add_theme_font_size_override("font_size", 21)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		unlock_prestige_btn.add_theme_color_override(state, Hud.PAPER)
+	for style in ["normal", "hover", "pressed"]:
+		unlock_prestige_btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 16, Vector2(14, 10)))
+	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
+	right.add_child(unlock_prestige_btn)
+	right.add_child(HSeparator.new())
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
 		toggle.add_theme_font_override("font", hud._strong)
 		toggle.add_theme_font_size_override("font_size", 21)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 			toggle.add_theme_color_override(state, Hud.INK)
-		box.add_child(toggle)
+		right.add_child(toggle)
 	battery.toggled.connect(_on_battery_toggled)
 	fly.toggled.connect(_on_fly_toggled)
-	box.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
+	right.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
 	var actions := HBoxContainer.new()
-	box.add_child(actions)
+	right.add_child(actions)
 	var secondary_title := "Exit preview" if standalone else "Restore run"
 	for title in ["Apply", secondary_title]:
 		var button := Button.new()
@@ -127,6 +164,7 @@ func _capture_snapshot() -> void:
 		found = Game.found.duplicate(),
 		runs = Game.runs,
 		buddy_modes = Game.buddy_modes.duplicate(),
+		prestige = Game.prestige.to_dict(),
 		game_persist = Game.persist,
 		settings_persist = Settings.persist,
 		state = main.state,
@@ -216,6 +254,50 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 		main.hud.refresh_shop()
 
 
+func _on_season_changed(val: float) -> void:
+	if _syncing: return
+	var season := maxi(1, int(val))
+	if Game.prestige.season == season: return
+	_mark_dirty()
+	Game.prestige.season = season
+	Game.prestige_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_tokens_changed(val: float) -> void:
+	if _syncing: return
+	var tokens := maxi(0, int(val))
+	if Game.prestige.tokens == tokens: return
+	_mark_dirty()
+	Game.prestige.tokens = tokens
+	Game.prestige.total_tokens_earned = maxi(Game.prestige.total_tokens_earned, tokens)
+	Game.prestige_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_perk_changed(val: float, id: StringName) -> void:
+	if _syncing: return
+	var level := clampi(int(val), 0, int(Prestige.PERKS[id].cap))
+	if Game.prestige.perk_level(id) == level: return
+	_mark_dirty()
+	Game.prestige.perks[id] = level
+	if id == &"buddy_turbo":
+		for b in main.buddies: b.configure_buddy()
+	Game.prestige_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_unlock_prestige() -> void:
+	_mark_dirty()
+	Game.prestige.unlock_all_for_prestige()
+	Game.prestige_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
 func _on_battery_toggled(on: bool) -> void:
 	if _syncing: return
 	_mark_dirty()
@@ -241,10 +323,17 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_shop := false
 	var wait_sec := 0.0
 	var cam_override: Array[float] = []
+	var unlock_prestige := false
+	var open_dock := false
+	var shop_tab := "upgrades"
+	var open_prompt := false
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
 	for slider in upgrades.values(): slider.value = 0
+	season_slider.value = 1
+	tokens_slider.value = 0
+	for slider in perks.values(): slider.value = 0
 	fly.button_pressed = false
 	battery.button_pressed = false
 	if "--max-upgrades" in args:
@@ -269,6 +358,19 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				open_menu = true
 			"--shop" when arg == option:
 				open_shop = true
+			"--season" when value.is_valid_int() and int(value) >= 1 and int(value) <= 10:
+				season_slider.value = int(value)
+			"--tokens" when value.is_valid_int() and int(value) >= 0 and int(value) <= 30:
+				tokens_slider.value = int(value)
+			"--unlock-prestige" when arg == option:
+				unlock_prestige = true
+			"--dock" when arg == option:
+				open_dock = true
+			"--shop-tab" when value in ["upgrades", "perks"]:
+				shop_tab = value
+			"--prestige-prompt" when arg == option:
+				open_prompt = true
+				open_dock = true
 			"--wait" when value.is_valid_float() and float(value) >= 0.0:
 				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
@@ -280,13 +382,33 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 			_:
 				var id := StringName(option.trim_prefix("--"))
 				if option == "--buddies": id = &"buddy"
-				if not option.begins_with("--") or not upgrades.has(id) or not value.is_valid_int() or int(value) < 0 or int(value) > upgrades[id].max_value:
+				if option.begins_with("--perk_"): id = StringName(option.trim_prefix("--perk_"))
+				if perks.has(id) and value.is_valid_int() and int(value) >= 0 and int(value) <= int(perks[id].max_value):
+					perks[id].value = int(value)
+				elif not option.begins_with("--") or not upgrades.has(id) or not value.is_valid_int() or int(value) < 0 or int(value) > upgrades[id].max_value:
 					printerr("Invalid preview option: ", arg, ". See Developer preview in README.md.")
 					return {ok = false}
-				upgrades[id].value = int(value)
+				else:
+					upgrades[id].value = int(value)
 	_syncing = false
 	if not configured: return {ok = true, configured = false}
 	_apply_configured()
+	Game.prestige.season = maxi(1, int(season_slider.value))
+	Game.prestige.tokens = maxi(0, int(tokens_slider.value))
+	Game.prestige.total_tokens_earned = maxi(Game.prestige.total_tokens_earned, Game.prestige.tokens)
+	for id in perks:
+		Game.prestige.perks[id] = int(perks[id].value)
+	if unlock_prestige: Game.prestige.unlock_all_for_prestige()
+	Game.prestige_changed.emit()
+	if open_dock:
+		main.mower.place(main.lawn.dock, 0)
+		main.state = main.State.DOCKED
+		main.mower.active = false
+		main.hud.show_shop(main.trip, main.lawn.progress())
+		main.hud.set_shop_tab(shop_tab)
+		main._snap_camera()
+		main._move_camera(0.0)
+		if open_prompt: main.hud.open_prestige_prompt()
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
@@ -431,6 +553,9 @@ func _toggle(open: bool) -> void:
 	lawn_choice.selected = maxi(0, Game.LAWNS.find(Game.lawn_id))
 	progress.value = roundf(main.lawn.progress() * 100)
 	for id in upgrades: upgrades[id].value = Game.levels[id]
+	season_slider.value = Game.prestige.season
+	tokens_slider.value = Game.prestige.tokens
+	for id in perks: perks[id].value = Game.prestige.perk_level(id)
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
 	_syncing = false
@@ -470,6 +595,8 @@ func _restore_run() -> void:
 	Game.found.assign(_snapshot.found)
 	Game.runs = _snapshot.runs
 	Game.buddy_modes.assign(_snapshot.buddy_modes)
+	Game.prestige.from_dict(_snapshot.prestige)
+	Game.prestige_changed.emit()
 	Game.persist = _snapshot.game_persist
 	Settings.persist = _snapshot.settings_persist
 	for buddy in main.buddies: buddy.free()
