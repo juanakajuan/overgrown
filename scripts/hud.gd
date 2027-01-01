@@ -62,8 +62,14 @@ var _banner_title: Label
 var _banner_line: Label
 var _banner_reward: Label
 var _banner_tween: Tween
+var _play_tween: Tween
 var _hint: Control
 var _hint_label: Label
+var _play_prompts: Label
+var _shop_prompts: Label
+var _shop_lb: Label
+var _shop_rb: Label
+var _intro_returning := false
 var _route_hint: Label
 var _hint_time := 0.0
 var _hint_done := false
@@ -270,7 +276,7 @@ func _ready() -> void:
 	_fps_label = _label("", _strong, 16, PAPER, 6)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_label.visible = bool(Settings.get_value(&"show_fps"))
-	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-396, 14), Vector2(104, 24))
+	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-416, 14), Vector2(102, 24))
 	_build_journal_button()
 	_build_settings_button()
 	title_screen = TitleScreen.new()
@@ -295,6 +301,8 @@ func _ready() -> void:
 		title_pressed.emit())
 	_settings_menu.quit_pressed.connect(quit_pressed.emit)
 	Settings.changed.connect(_on_setting_changed)
+	Gamepad.device_changed.connect(_refresh_input_prompts)
+	_refresh_input_prompts(Gamepad.using_gamepad())
 	_banner.z_index = 10
 	_fade = ColorRect.new()
 	_fade.color = Color(0.05, 0.045, 0.03)
@@ -449,12 +457,17 @@ func _build_play() -> void:
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_hint, _root, Vector2(0.5, 1), Vector2(-220, -118), Vector2(440, 42))
-	_hint_label = _label("WASD or hold left-click to drive", _strong, 17, PAPER)
+	_hint_label = _label(Gamepad.drive_hint_text(), _strong, 17, PAPER)
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hint.add_child(_hint_label)
 	_hint.visible = false
 	_hint.modulate.a = 0.0
+
+	_play_prompts = _label("", _strong, 13, PAPER)
+	_play_prompts.add_theme_stylebox_override("normal", _box(NIGHT, 14, Vector2(12, 6)))
+	_play_prompts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pin(_play_prompts, _play, Vector2(0, 1), Vector2(36, -50), Vector2(520, 30))
 
 	_route_hint = _label("", _strong, 19, GOLD, 5)
 	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 18, Vector2(14, 6)))
@@ -651,9 +664,9 @@ func set_grass_finder_state(is_active: bool, progress: float, distance_m := 0.0)
 	_finder_distance = distance_m
 	if _finder_btn == null: return
 	if _finder_active:
-		_finder_btn.text = "Grass · %d m  [G]" % maxi(1, roundi(_finder_distance))
+		_finder_btn.text = "Grass · %d m  [%s]" % [maxi(1, roundi(_finder_distance)), Gamepad.glyph(&"finder")]
 	else:
-		_finder_btn.text = "Find Grass  [G]"
+		_finder_btn.text = "Find Grass  [%s]" % Gamepad.glyph(&"finder")
 
 
 func _style_finder_button(pulse: float) -> void:
@@ -737,6 +750,8 @@ func _build_shop() -> void:
 	_shop_tabs = HBoxContainer.new()
 	_shop_tabs.add_theme_constant_override("separation", 8)
 	col.add_child(_shop_tabs)
+	_shop_lb = Gamepad.make_bumper_badge("LB", _strong)
+	_shop_tabs.add_child(_shop_lb)
 	_tab_upgrades = _tab_button("Upgrades")
 	_tab_upgrades.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
@@ -757,6 +772,8 @@ func _build_shop() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("perks"))
 	_shop_tabs.add_child(_tab_perks)
+	_shop_rb = Gamepad.make_bumper_badge("RB", _strong)
+	_shop_tabs.add_child(_shop_rb)
 	_upgrades_scroll = ScrollContainer.new()
 	_upgrades_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_upgrades_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -806,6 +823,9 @@ func _build_shop() -> void:
 	go.focus_mode = Control.FOCUS_NONE
 	go.pressed.connect(launch_pressed.emit)
 	col.add_child(go)
+	_shop_prompts = _label("", _strong, 14, INK_SOFT)
+	_shop_prompts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(_shop_prompts)
 	for btn in [_travel, _travel_alt]:
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_override("font", _display)
@@ -1042,6 +1062,9 @@ func refresh_shop() -> void:
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
 	_prestige_btn.visible = Game.prestige.can_prestige()
 	_prestige_btn.text = "Next Season (+%d seeds)" % Game.prestige.next_season_reward()
+	Gamepad.prepare_focus_tree(_shop)
+	if _shop.visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_shop)
 
 
 func _style_tabs() -> void:
@@ -1067,6 +1090,19 @@ func set_shop_tab(tab: String) -> void:
 	if not _style_ui.is_empty(): (_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
 	_style_tabs()
+	Gamepad.prepare_focus_tree(_shop)
+	if _shop.visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_shop)
+
+
+func cycle_shop_tab(step: int) -> void:
+	var tabs: Array[String] = ["upgrades", "contracts", "style"]
+	if Game.prestige.is_perks_tab_visible():
+		tabs.append("perks")
+	var idx := maxi(0, tabs.find(_shop_tab))
+	var next_tab := tabs[(idx + step + tabs.size()) % tabs.size()]
+	Sfx.play("click", -16, 1.1)
+	set_shop_tab(next_tab)
 
 
 func get_shop_tab() -> String:
@@ -1138,10 +1174,15 @@ func open_prestige_prompt() -> void:
 	_prestige_confirm.text = "Start Season %d" % next
 	_prestige_body.text = "The lawns regrow and every coin and upgrade resets. Your permanent perks stay, and you bank +%d Season Seeds.\n\nGrass grows %d%% tougher and every coin pays ×%.2f. Three restored lawns unlock the season again." % [Game.prestige.next_season_reward(), roundi(tough * 100.0), coins]
 	_prestige_modal.visible = true
+	Gamepad.prepare_focus_tree(_prestige_modal)
+	if Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_prestige_modal, _prestige_confirm)
 
 
 func close_prestige_prompt() -> void:
 	if _prestige_modal: _prestige_modal.visible = false
+	if _shop and _shop.visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_shop)
 
 
 func is_prestige_prompt_open() -> bool:
@@ -1149,15 +1190,18 @@ func is_prestige_prompt_open() -> bool:
 
 
 func show_intro(returning: bool) -> void:
+	_intro_returning = returning
 	_intro.visible = true
 	_intro.modulate.a = 1.0
 	if _journal_btn: _journal_btn.visible = false
-	if returning: (_intro.get_node("Go") as Label).text = "Press any key to continue"
+	(_intro.get_node("Go") as Label).text = Gamepad.intro_go_text(returning)
 
 
 func show_title() -> void:
+	if _play_tween: _play_tween.kill()
 	_intro.visible = false
 	_shop.visible = false
+	_play.visible = false
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
 	hide_onboarding_hint()
@@ -1187,7 +1231,7 @@ func _build_journal_button() -> void:
 	_journal_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
 	_journal_btn.add_theme_stylebox_override("hover", _box(LEAF, 16, Vector2(14, 4)))
 	_journal_btn.add_theme_stylebox_override("pressed", _box(LEAF.darkened(0.12), 16, Vector2(14, 4)))
-	_pin(_journal_btn, _root, Vector2(1, 0), Vector2(-282, 10), Vector2(142, 32))
+	_pin(_journal_btn, _root, Vector2(1, 0), Vector2(-304, 10), Vector2(156, 32))
 	_journal_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -18, 1.15)
 		toggle_journal())
@@ -1207,7 +1251,7 @@ func _build_journal_button() -> void:
 func refresh_journal_button() -> void:
 	if _journal_btn == null: return
 	var prog := Game.journal.total_progress()
-	_journal_btn.text = "Journal %d/%d" % [prog.x, prog.y]
+	_journal_btn.text = "[%s] Journal %d/%d" % [Gamepad.glyph(&"journal"), prog.x, prog.y]
 	var claimable := Game.journal.claimable_count()
 	var unread := Game.journal.unread_count()
 	if claimable > 0:
@@ -1251,6 +1295,8 @@ func toggle_journal() -> void:
 func _on_journal_closed() -> void:
 	get_tree().paused = false
 	refresh_journal_button()
+	if _shop and _shop.visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_shop)
 
 
 func _build_settings_button() -> void:
@@ -1265,7 +1311,7 @@ func _build_settings_button() -> void:
 	_settings_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
 	_settings_btn.add_theme_stylebox_override("hover", _box(CORAL, 16, Vector2(14, 4)))
 	_settings_btn.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 16, Vector2(14, 4)))
-	_pin(_settings_btn, _root, Vector2(1, 0), Vector2(-130, 10), Vector2(106, 32))
+	_pin(_settings_btn, _root, Vector2(1, 0), Vector2(-138, 10), Vector2(120, 32))
 	_settings_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -18, 1.15)
 		toggle_settings())
@@ -1294,6 +1340,46 @@ func toggle_settings() -> void:
 
 func _on_settings_closed() -> void:
 	get_tree().paused = false
+	if active_ui_root() != null and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(active_ui_root())
+
+
+func active_ui_root() -> Control:
+	if is_settings_open(): return _settings_menu
+	if is_journal_open(): return _journal_panel
+	if is_prestige_prompt_open(): return _prestige_modal
+	if title_screen and title_screen.is_open(): return title_screen.active_focus_root()
+	if _shop and _shop.visible: return _shop
+	return null
+
+
+func _process(dt: float) -> void:
+	Gamepad.poll_stick_nav(dt, active_ui_root())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_prestige_prompt_open():
+		if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.physical_keycode == KEY_ESCAPE:
+			close_prestige_prompt()
+			get_viewport().set_input_as_handled()
+		elif Gamepad.handle_ui_button(event, _prestige_modal, close_prestige_prompt):
+			get_viewport().set_input_as_handled()
+
+
+func _refresh_input_prompts(_gp: bool) -> void:
+	if _hint_label: _hint_label.text = Gamepad.drive_hint_text()
+	if _intro and _intro.has_node("Go"):
+		(_intro.get_node("Go") as Label).text = Gamepad.intro_go_text(_intro_returning)
+	if _play_prompts: _play_prompts.text = Gamepad.hud_prompts_text()
+	if _shop_prompts: _shop_prompts.text = Gamepad.shop_prompts_text()
+	var gp := Gamepad.using_gamepad()
+	if _shop_lb: _shop_lb.visible = gp
+	if _shop_rb: _shop_rb.visible = gp
+	if _settings_btn: _settings_btn.text = "[%s] Settings" % Gamepad.glyph(&"pause")
+	set_grass_finder_state(_finder_active, _last_progress, _finder_distance)
+	refresh_journal_button()
+	if gp and active_ui_root() != null:
+		Gamepad.ensure_focus(active_ui_root())
 
 
 func _on_setting_changed(key: StringName, value: Variant) -> void:
@@ -1302,17 +1388,21 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 
 
 func show_play(first: bool) -> void:
+	if _play_tween: _play_tween.kill()
 	create_tween().tween_property(_intro, "modulate:a", 0.0, 0.6)
 	_shop.visible = false
+	_play.visible = true
 	if _journal_btn: _journal_btn.visible = true
 	if first and not is_onboarding_hint_done(&"move"):
-		show_onboarding_hint(&"move", "WASD or hold left-click to drive", false)
+		show_onboarding_hint(&"move", Gamepad.drive_hint_text(), false)
 	elif _onboarding_docked:
 		hide_onboarding_hint()
-	create_tween().tween_property(_play, "modulate:a", 1.0, 0.8).set_delay(0.5)
+	_play_tween = create_tween()
+	_play_tween.tween_property(_play, "modulate:a", 1.0, 0.8).set_delay(0.5)
 
 
 func show_shop(trip: Dictionary, progress: float) -> void:
+	if _play_tween: _play_tween.kill()
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
 	if not _onboarding_docked:
@@ -1382,6 +1472,10 @@ func apply_layout(vp: Vector2) -> void:
 	_style_tabs()
 	if _journal_panel:
 		_journal_panel.apply_layout(vp)
+	if _play_prompts:
+		_play_prompts.offset_left = 20.0 if _compact else 36.0
+		_play_prompts.offset_right = (20.0 + 396.0) if _compact else (36.0 + 520.0)
+		_play_prompts.label_settings.font_size = 11 if _compact else 13
 	_position_onboarding_hint()
 
 

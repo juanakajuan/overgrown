@@ -14,6 +14,9 @@ var _overall_label: Label
 var _overall_bar: ProgressBar
 var _content_box: VBoxContainer
 var _claim_buttons: Dictionary[StringName, Button] = {}
+var _tab_lb: Label
+var _tab_rb: Label
+var _footer_tip: Label
 var _card: PanelContainer
 
 
@@ -52,6 +55,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	Gamepad.device_changed.connect(_refresh_prompts)
 	get_viewport().size_changed.connect(func() -> void: apply_layout(get_viewport_rect().size))
 
 
@@ -74,7 +78,10 @@ func open(tab := &"") -> void:
 		_active_tab = tab
 	Game.journal.mark_seen()
 	visible = true
+	_refresh_prompts(Gamepad.using_gamepad())
 	refresh()
+	if Gamepad.using_gamepad():
+		Gamepad.ensure_focus(self)
 
 
 func close() -> void:
@@ -86,6 +93,26 @@ func close() -> void:
 func select_tab(tab_id: StringName) -> void:
 	_active_tab = tab_id
 	refresh()
+
+
+func cycle_tab(step: int) -> void:
+	var idx := 0
+	for i in Journal.CATEGORIES.size():
+		if Journal.CATEGORIES[i].id == _active_tab:
+			idx = i
+			break
+	var next_id: StringName = Journal.CATEGORIES[(idx + step + Journal.CATEGORIES.size()) % Journal.CATEGORIES.size()].id
+	Sfx.play("click", -18, 1.15)
+	select_tab(next_id)
+	if visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(self)
+
+
+func _refresh_prompts(_gp: bool) -> void:
+	var gp := Gamepad.using_gamepad()
+	if _tab_lb: _tab_lb.visible = gp
+	if _tab_rb: _tab_rb.visible = gp
+	if _footer_tip: _footer_tip.text = Gamepad.journal_footer_text()
 
 
 func get_active_tab() -> StringName:
@@ -102,6 +129,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode in [KEY_ESCAPE, KEY_J]:
 			close()
 			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_X:
+		close()
+		get_viewport().set_input_as_handled()
+		return
+	if Gamepad.handle_ui_button(event, self, close, cycle_tab):
+		get_viewport().set_input_as_handled()
 
 
 func _build() -> void:
@@ -154,6 +188,8 @@ func _build() -> void:
 	var tab_bar := HBoxContainer.new()
 	tab_bar.add_theme_constant_override("separation", 10)
 	col.add_child(tab_bar)
+	_tab_lb = Gamepad.make_bumper_badge("LB", _strong)
+	tab_bar.add_child(_tab_lb)
 	for cat in Journal.CATEGORIES:
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -168,6 +204,8 @@ func _build() -> void:
 			select_tab(cat_id))
 		tab_bar.add_child(btn)
 		_tab_buttons[cat_id] = btn
+	_tab_rb = Gamepad.make_bumper_badge("RB", _strong)
+	tab_bar.add_child(_tab_rb)
 
 	# Scrollable content
 	var scroll := ScrollContainer.new()
@@ -184,10 +222,11 @@ func _build() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	col.add_child(footer)
-	var tip := _label("Press J or Esc to close  ·  Journal progress carries across Seasons", _body, 15, Hud.INK_SOFT)
+	var tip := _label(Gamepad.journal_footer_text(), _body, 15, Hud.INK_SOFT)
 	tip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	footer.add_child(tip)
+	_footer_tip = tip
 	var done_btn := _pill_button("Close", _display, 21, Hud.CORAL, Hud.PAPER, Hud.CORAL.lightened(0.10), Hud.PAPER, 18)
 	done_btn.custom_minimum_size = Vector2(138, 44)
 	done_btn.pressed.connect(func() -> void:
@@ -248,6 +287,9 @@ func refresh() -> void:
 	_content_box.add_child(grid)
 	for entry in entries:
 		grid.add_child(_build_entry_card(entry))
+	Gamepad.prepare_focus_tree(self)
+	if visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(self)
 
 
 func _build_reward_row(reward: Dictionary) -> Control:

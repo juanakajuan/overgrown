@@ -24,6 +24,7 @@ var _pending_mode := ""   ## "delete" or "overwrite"
 var _summaries: Array[Dictionary] = []
 var _slot_cards: Dictionary[int, Dictionary] = {}
 var _emblem: Control
+var _prompt_label: Label
 var _time := 0.0
 
 
@@ -81,6 +82,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	Gamepad.device_changed.connect(_refresh_prompts)
 
 
 func _process(dt: float) -> void:
@@ -97,6 +99,10 @@ func open() -> void:
 	_main_view.visible = true
 	_slots_overlay.visible = false
 	_confirm_modal.visible = false
+	_refresh_prompts(Gamepad.using_gamepad())
+	Gamepad.prepare_focus_tree(_main_view)
+	if Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_main_view, _play_btn)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--title-shots="):
 			_capture_shots(arg.trim_prefix("--title-shots="))
@@ -180,11 +186,16 @@ func show_slots_picker() -> void:
 	refresh()
 	_slots_overlay.visible = true
 	_confirm_modal.visible = false
+	Gamepad.prepare_focus_tree(_slots_overlay)
+	if Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_slots_overlay)
 
 
 func hide_slots_picker() -> void:
 	_confirm_modal.visible = false
 	_slots_overlay.visible = false
+	if visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_main_view, _play_btn)
 
 
 func open_delete_confirm(slot: int) -> void:
@@ -199,6 +210,21 @@ func close_confirm() -> void:
 	_confirm_modal.visible = false
 	_pending_slot = 0
 	_pending_mode = ""
+	if visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(active_focus_root())
+
+
+func active_focus_root() -> Control:
+	if _confirm_modal and _confirm_modal.visible: return _confirm_modal
+	if _slots_overlay and _slots_overlay.visible: return _slots_overlay
+	return _main_view
+
+
+func _refresh_prompts(_gp: bool) -> void:
+	if _prompt_label:
+		_prompt_label.text = Gamepad.title_prompts_text()
+	if visible and Gamepad.using_gamepad():
+		Gamepad.ensure_focus(active_focus_root(), _play_btn if active_focus_root() == _main_view else null)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -210,6 +236,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif _slots_overlay.visible:
 			hide_slots_picker()
 			get_viewport().set_input_as_handled()
+		return
+	var cancel_cb := Callable()
+	if _confirm_modal.visible: cancel_cb = close_confirm
+	elif _slots_overlay.visible: cancel_cb = hide_slots_picker
+	if Gamepad.handle_ui_button(event, active_focus_root(), cancel_cb):
+		get_viewport().set_input_as_handled()
 
 
 func refresh() -> void:
@@ -332,6 +364,17 @@ func _build() -> void:
 
 	_build_slots_overlay()
 	_build_confirm_modal()
+	_prompt_label = _label(Gamepad.title_prompts_text(), _strong, 15, Hud.PAPER)
+	_prompt_label.add_theme_stylebox_override("normal", _box(Hud.NIGHT, 16, Vector2(16, 7)))
+	_prompt_label.anchor_left = 0.0
+	_prompt_label.anchor_right = 0.0
+	_prompt_label.anchor_top = 1.0
+	_prompt_label.anchor_bottom = 1.0
+	_prompt_label.offset_left = 84
+	_prompt_label.offset_right = 520
+	_prompt_label.offset_top = -62
+	_prompt_label.offset_bottom = -26
+	_main_view.add_child(_prompt_label)
 
 
 func _build_slots_overlay() -> void:
@@ -582,6 +625,9 @@ func _open_confirm(slot: int, mode: String) -> void:
 		_confirm_body.text = "%s\n\nStarting a new game replaces the saved garden in Slot %d." % [detail, slot]
 		_confirm_action_btn.text = "Start New"
 	_confirm_modal.visible = true
+	Gamepad.prepare_focus_tree(_confirm_modal)
+	if Gamepad.using_gamepad():
+		Gamepad.ensure_focus(_confirm_modal, _confirm_action_btn)
 
 
 func _on_confirm_accepted() -> void:

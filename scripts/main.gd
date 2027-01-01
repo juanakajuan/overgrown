@@ -287,6 +287,7 @@ func _buy(id: StringName) -> void:
 		return
 	hud.complete_onboarding_hint(&"first_upgrade")
 	Sfx.play_upgrade_fanfare()
+	Gamepad.rumble(&"upgrade")
 	mower.celebrate_upgrade()
 	Effects.upgrade_celebration(self, mower.position + Vector3.UP * 0.25)
 	if id == &"buddy": _add_buddy()
@@ -300,6 +301,7 @@ func _buy_perk(id: StringName) -> void:
 		Sfx.play("click", -6, 0.7)
 		return
 	Sfx.play("upgrade", -7, randf_range(0.96, 1.06))
+	Gamepad.rumble(&"upgrade")
 	mower.cheer()
 	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
 	if id == &"buddy_turbo":
@@ -329,6 +331,7 @@ func _on_contract_completed(c: Dictionary) -> void:
 	trip.coins += float(c.get("reward_coins", 0))
 	hud.announce("Contract Complete!", "%s  ·  %s" % [str(c.get("title", "")), str(c.get("desc", ""))], Contracts.reward_text(c))
 	Sfx.play("find", -4, 1.15)
+	Gamepad.rumble(&"contract")
 	mower.cheer()
 	for i in 5:
 		Effects.burst(self, mower.position + Vector3(randf_range(-1.2, 1.2), 0.35, randf_range(-1.2, 1.2)), Color.from_hsv(randf(), 0.65, 1.0), true)
@@ -502,6 +505,7 @@ func _harvest() -> void:
 			flow = minf(flow + 0.14 * reeds, Game.max_flow())
 			_grace = 0.8
 			Sfx.play_reed_slice(clampf(0.5 + 0.25 * reeds, 0.0, 1.0))
+			Gamepad.rumble(&"reed")
 
 
 func _complete() -> void:
@@ -532,6 +536,7 @@ func _track_progress() -> void:
 		trip.coins += def.reward
 		hud.announce(def.name, def.line, "+%d" % def.reward)
 		Sfx.play("find", -5)
+		Gamepad.rumble(&"treasure")
 		mower.cheer()
 	var p := lawn.progress()
 	Game.sync_journal(Game.lawn_id, p)
@@ -557,6 +562,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
 			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+	if event is InputEventJoypadButton and event.pressed:
+		if _handle_gamepad_button(event as InputEventJoypadButton):
+			get_viewport().set_input_as_handled()
+		return
 	var press: bool = (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo()
 	if not press: return
 	if event is InputEventKey:
@@ -597,10 +606,54 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
 
 
+func _handle_gamepad_button(jb: InputEventJoypadButton) -> bool:
+	if hud.is_settings_open() or hud.is_journal_open() or hud.is_prestige_prompt_open() or state == State.TITLE:
+		return false
+	if state == State.INTRO:
+		if _time > 0.6 and jb.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
+			launch()
+			return true
+		return false
+	if state == State.MOWING:
+		match jb.button_index:
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				hud.toggle_settings()
+				return true
+			JOY_BUTTON_X:
+				if not (preview and preview.panel.is_visible_in_tree()):
+					hud.toggle_journal()
+				return true
+			JOY_BUTTON_Y:
+				trigger_grass_finder()
+				return true
+			JOY_BUTTON_BACK:
+				_power_down()
+				return true
+		return false
+	if state == State.DOCKED:
+		match jb.button_index:
+			JOY_BUTTON_X:
+				if not (preview and preview.panel.is_visible_in_tree()):
+					hud.toggle_journal()
+				return true
+			JOY_BUTTON_Y:
+				if hud.get_shop_tab() == "contracts":
+					_rotate_contracts()
+				else:
+					launch()
+				return true
+			JOY_BUTTON_START:
+				hud.toggle_settings()
+				return true
+		return Gamepad.handle_ui_button(jb, hud._shop, func() -> void: hud.toggle_settings(), func(step: int) -> void: hud.cycle_shop_tab(step))
+	return false
+
+
 func _read_input() -> Vector2:
 	var v := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
 		float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
+	if v == Vector2.ZERO: v = Gamepad.read_drive_vector()
 	if v == Vector2.ZERO: v = Input.get_vector(&"ui_left", &"ui_right", &"ui_up", &"ui_down")
 	if v == Vector2.ZERO and bool(Settings.get_value(&"mouse_drive")) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		var mouse := get_viewport().get_mouse_position()
@@ -648,6 +701,7 @@ func _process(dt: float) -> void:
 		if mower.fresh() > 0.15:
 			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
 				Sfx.play_bramble_crunch(mower.fresh())
+				Gamepad.rumble(&"bramble")
 				if _bramble_fx_cd <= 0.0:
 					_bramble_fx_cd = 0.22
 					Effects.bramble_debris(self, mower.position + Vector3.UP * 0.14)
@@ -671,6 +725,11 @@ func _process(dt: float) -> void:
 		var done_contract := Game.contracts.tick_trip(dt, mower, lawn, flow, trip.coins)
 		if not done_contract.is_empty():
 			_on_contract_completed(done_contract)
+		var zoom_axis := Gamepad.read_zoom_axis()
+		if absf(zoom_axis) > 0.0:
+			var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
+			_zoom = clampf(_zoom + zoom_axis * inv * dt * 0.85, 0.6, 1.6)
+			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
 		var at := mower.ground()
 		var gate_edge := lawn.half - 0.5
 		if _battery <= 0:

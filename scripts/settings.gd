@@ -30,6 +30,7 @@ const SCHEMA: Array[Dictionary] = [
 
 	{key = &"mouse_drive", tab = &"controls", label = "Hold Mouse to Drive", desc = "Steer toward the cursor while holding left click", kind = &"toggle", default = true},
 	{key = &"invert_zoom", tab = &"controls", label = "Invert Scroll Zoom", desc = "Reverse mouse wheel zoom direction", kind = &"toggle", default = false},
+	{key = &"rumble", tab = &"controls", label = "Controller Rumble", desc = "Subtle vibration pulses on brush, reeds, treasures, and upgrades", kind = &"toggle", default = true},
 	{key = &"cursor", tab = &"controls", label = "Cursor", desc = "Custom mouse pointer style", kind = &"choice", options = ["Paper Pointer", "Leaf Tip", "Mini Mower", "Garden Trowel", "Pruning Shears", "System"], default = 0},
 	{key = &"cursor_size", tab = &"controls", label = "Cursor Size", desc = "Scale the custom cursor relative to screen resolution", kind = &"slider", min = 50, max = 200, step = 10, suffix = "%", default = 100},
 ]
