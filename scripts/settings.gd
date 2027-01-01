@@ -9,6 +9,7 @@ const TABS: Array[Dictionary] = [
 	{id = &"audio", label = "Audio"},
 	{id = &"camera", label = "Camera"},
 	{id = &"controls", label = "Controls"},
+	{id = &"accessibility", label = "Accessibility"},
 ]
 
 const SCHEMA: Array[Dictionary] = [
@@ -40,6 +41,11 @@ const SCHEMA: Array[Dictionary] = [
 	{key = &"rumble", tab = &"controls", label = "Controller Rumble", desc = "Subtle vibration pulses on brush, reeds, treasures, and upgrades", kind = &"toggle", default = true},
 	{key = &"cursor", tab = &"controls", label = "Cursor", desc = "Custom mouse pointer style", kind = &"choice", options = ["Paper Pointer", "Leaf Tip", "Mini Mower", "Garden Trowel", "Pruning Shears", "System"], default = 0},
 	{key = &"cursor_size", tab = &"controls", label = "Cursor Size", desc = "Scale the custom cursor relative to screen resolution", kind = &"slider", min = 50, max = 200, step = 10, suffix = "%", default = 100},
+
+	{key = &"ui_text_scale", tab = &"accessibility", label = "UI Text Scale", desc = "Scale HUD and menu typography for handheld and Steam Deck readability", kind = &"choice", options = ["100% (Default)", "115% (Large)", "130% (Steam Deck)"], default = 0},
+	{key = &"reduced_motion", tab = &"accessibility", label = "Reduced Motion", desc = "Disable camera shake, soften transitions, and calm UI and burst motion", kind = &"toggle", default = false},
+	{key = &"particle_density", tab = &"accessibility", label = "Weather & Particle Density", desc = "Scale rain, dew sparkles, grass clippings, and celebration particles", kind = &"choice", options = ["Full", "Reduced", "Minimal"], default = 0},
+	{key = &"high_contrast_finder", tab = &"accessibility", label = "High-Contrast Grass Finder", desc = "Boost beacon thickness, contrast halo, and HUD directional arrow", kind = &"toggle", default = false},
 ]
 
 const CURSOR_BASE_PX := 32.0

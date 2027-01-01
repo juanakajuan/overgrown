@@ -156,7 +156,7 @@ static func pollen() -> GPUParticles3D:
 
 static func falling_petals() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 90
+	p.amount = Accessibility.scaled_particle_amount(90)
 	p.lifetime = 7
 	p.preprocess = 7
 	p.visibility_aabb = AABB(Vector3(-7, -5, -7), Vector3(14, 8, 14))
@@ -195,7 +195,7 @@ static func falling_petals() -> GPUParticles3D:
 ## One-shot puff: petals from a flower, or sparks from a find. Frees itself.
 static func burst(parent: Node, at: Vector3, color: Color, sparks: bool) -> void:
 	var p := GPUParticles3D.new()
-	p.amount = 60 if sparks else 16
+	p.amount = Accessibility.scaled_particle_amount(60 if sparks else 16, true)
 	p.lifetime = 1.5 if sparks else 1.2
 	p.one_shot = true
 	p.explosiveness = 0.95
@@ -250,7 +250,7 @@ static func _droplet_mesh(size: float) -> QuadMesh:
 ## One-shot woody splinters from a smashed bramble. Frees itself.
 static func bramble_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 42
+	p.amount = Accessibility.scaled_particle_amount(42, true)
 	p.lifetime = 0.95
 	p.one_shot = true
 	p.explosiveness = 0.92
@@ -293,7 +293,7 @@ static func bramble_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 ## One-shot reed shreds flung from a sliced clump. Frees itself.
 static func reed_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 48
+	p.amount = Accessibility.scaled_particle_amount(48, true)
 	p.lifetime = 1.15
 	p.one_shot = true
 	p.explosiveness = 0.90
@@ -341,7 +341,7 @@ static func reed_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 ## One-shot emerald ivy leaves flung from a sheared vine clump. Frees itself.
 static func ivy_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 46
+	p.amount = Accessibility.scaled_particle_amount(46, true)
 	p.lifetime = 1.1
 	p.one_shot = true
 	p.explosiveness = 0.90
@@ -384,7 +384,7 @@ static func ivy_debris(parent: Node, at: Vector3) -> GPUParticles3D:
 ## Looping warm golden solar motes rising from an active solar recharge pad.
 static func solar_motes() -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 28
+	p.amount = Accessibility.scaled_particle_amount(28)
 	p.lifetime = 1.25
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := ParticleProcessMaterial.new()
@@ -410,7 +410,7 @@ static func solar_motes() -> GPUParticles3D:
 ## One-shot water droplet ring from the mower splashing in the shallows. Frees itself.
 static func water_splash(parent: Node, at: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 44
+	p.amount = Accessibility.scaled_particle_amount(44, true)
 	p.lifetime = 0.72
 	p.one_shot = true
 	p.explosiveness = 0.90
@@ -446,7 +446,7 @@ static func water_splash(parent: Node, at: Vector3) -> GPUParticles3D:
 ## One-shot juicy flesh and drop burst from a squashed apple. Frees itself.
 static func apple_squish(parent: Node, at: Vector3) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
-	p.amount = 36
+	p.amount = Accessibility.scaled_particle_amount(36, true)
 	p.lifetime = 0.75
 	p.one_shot = true
 	p.explosiveness = 0.95
@@ -479,7 +479,7 @@ static func upgrade_celebration(parent: Node, at: Vector3) -> Node3D:
 	var root := Node3D.new()
 	root.position = at
 	var sparks := GPUParticles3D.new()
-	sparks.amount = 72
+	sparks.amount = Accessibility.scaled_particle_amount(72, true)
 	sparks.lifetime = 1.35
 	sparks.one_shot = true
 	sparks.explosiveness = 0.94
@@ -504,7 +504,7 @@ static func upgrade_celebration(parent: Node, at: Vector3) -> Node3D:
 	sparks.process_material = sm
 	sparks.draw_pass_1 = _sprite(0.048, true, 1.4)
 	var confetti := GPUParticles3D.new()
-	confetti.amount = 44
+	confetti.amount = Accessibility.scaled_particle_amount(44, true)
 	confetti.lifetime = 1.55
 	confetti.one_shot = true
 	confetti.explosiveness = 0.92

@@ -32,9 +32,14 @@ var _wave_mat: StandardMaterial3D
 var _beacon_root: Node3D
 var _target_ring: MeshInstance3D
 var _target_ring_mat: StandardMaterial3D
+var _contrast_halo: MeshInstance3D
+var _contrast_halo_mat: StandardMaterial3D
+var _beam_outer_node: MeshInstance3D
+var _beam_core_node: MeshInstance3D
 var _beam_outer_mat: StandardMaterial3D
 var _beam_core_mat: StandardMaterial3D
 var _beacon_diamond: MeshInstance3D
+var _diamond_mat: StandardMaterial3D
 var _beacon_particles: GPUParticles3D
 
 
@@ -169,6 +174,10 @@ func is_active() -> bool:
 	return active and target.is_finite()
 
 
+func is_high_contrast() -> bool:
+	return Accessibility.high_contrast_finder()
+
+
 func tick(dt: float, lawn: Lawn, mower_pos: Vector2, mowing: bool) -> void:
 	_time += dt
 	if not active:
@@ -209,16 +218,30 @@ func _update_visuals() -> void:
 
 	# 2. Beacon beam + ground halo at the target cluster.
 	_beacon_root.position = Vector3(target.x, 0.0, target.y)
+	var hc := Accessibility.high_contrast_finder()
+	var rm := Accessibility.reduced_motion()
 	var life_fade := clampf(_pulse_left / 0.85, 0.0, 1.0)
-	var pulse := 0.5 + 0.5 * sin(_time * 4.8)
-	var ring_s := 0.72 + pulse * 0.22
+	var pulse := 0.55 if rm else (0.5 + 0.5 * sin(_time * 4.8))
+	var ring_s := (0.72 + pulse * 0.22) * (1.38 if hc else 1.0)
 	_target_ring.scale = Vector3(ring_s, 1.0, ring_s)
-	_target_ring_mat.albedo_color = Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, (0.55 + 0.35 * pulse) * life_fade)
-	_beam_outer_mat.albedo_color = Color(BEAM_COLOR.r, BEAM_COLOR.g, BEAM_COLOR.b, (0.38 + 0.18 * pulse) * life_fade)
-	_beam_core_mat.albedo_color = Color(CORE_COLOR.r, CORE_COLOR.g, CORE_COLOR.b, (0.58 + 0.24 * pulse) * life_fade)
-	_beacon_diamond.position.y = 1.55 + sin(_time * 3.8) * 0.18
-	_beacon_diamond.rotation.y = _time * 1.9
-	_beacon_diamond.scale = Vector3.ONE * (0.88 + 0.14 * pulse) * life_fade
+	_target_ring_mat.albedo_color = Color(RING_COLOR.r, RING_COLOR.g, RING_COLOR.b, (0.96 if hc else (0.55 + 0.35 * pulse)) * life_fade)
+	if _contrast_halo:
+		_contrast_halo.visible = hc
+		_contrast_halo.scale = Vector3(ring_s * 1.24, 1.0, ring_s * 1.24)
+		_contrast_halo_mat.albedo_color = Color(0.03, 0.05, 0.08, 0.88 * life_fade)
+	if _beam_outer_node:
+		_beam_outer_node.scale = Vector3(1.85, 1.15, 1.0) if hc else Vector3.ONE
+	if _beam_core_node:
+		_beam_core_node.scale = Vector3(2.15, 1.15, 1.0) if hc else Vector3.ONE
+	_beam_outer_mat.albedo_color = Color(BEAM_COLOR.r, BEAM_COLOR.g, BEAM_COLOR.b, (0.78 if hc else (0.38 + 0.18 * pulse)) * life_fade)
+	_beam_core_mat.albedo_color = Color(CORE_COLOR.r, CORE_COLOR.g, CORE_COLOR.b, (0.96 if hc else (0.58 + 0.24 * pulse)) * life_fade)
+	_beacon_diamond.position.y = 1.62 if rm else (1.55 + sin(_time * 3.8) * 0.18)
+	_beacon_diamond.rotation.y = _time * (0.35 if rm else 1.9)
+	_beacon_diamond.scale = Vector3.ONE * ((1.45 if hc else 0.88) + 0.14 * pulse) * life_fade
+	if _diamond_mat:
+		_diamond_mat.emission_energy_multiplier = 3.8 if hc else 2.4
+	if _beacon_particles:
+		_beacon_particles.amount_ratio = Accessibility.particle_scale()
 
 
 func _build_visuals() -> void:
@@ -258,29 +281,44 @@ func _build_visuals() -> void:
 	_target_ring.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	_beacon_root.add_child(_target_ring)
 
+	_contrast_halo = MeshInstance3D.new()
+	_contrast_halo.mesh = _ring_mesh(0.56, 1.0, 40)
+	_contrast_halo.position = Vector3(0.0, 0.08, 0.0)
+	_contrast_halo_mat = StandardMaterial3D.new()
+	_contrast_halo_mat.albedo_color = Color(0.03, 0.05, 0.08, 0.88)
+	_contrast_halo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_contrast_halo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_contrast_halo_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_contrast_halo_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_contrast_halo.material_override = _contrast_halo_mat
+	_contrast_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_contrast_halo.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	_contrast_halo.visible = false
+	_beacon_root.add_child(_contrast_halo)
+
 	# Skyward soft outer beam + bright inner core beam (billboarded around Y).
 	var beam_tex := _vertical_beam_texture()
 	_beam_outer_mat = _beam_material(beam_tex, BEAM_COLOR)
-	var outer := MeshInstance3D.new()
+	_beam_outer_node = MeshInstance3D.new()
 	var outer_q := QuadMesh.new()
 	outer_q.size = Vector2(1.05, 6.2)
 	outer_q.material = _beam_outer_mat
-	outer.mesh = outer_q
-	outer.position = Vector3(0.0, 3.1, 0.0)
-	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	outer.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	_beacon_root.add_child(outer)
+	_beam_outer_node.mesh = outer_q
+	_beam_outer_node.position = Vector3(0.0, 3.1, 0.0)
+	_beam_outer_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_outer_node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	_beacon_root.add_child(_beam_outer_node)
 
 	_beam_core_mat = _beam_material(beam_tex, CORE_COLOR)
-	var core := MeshInstance3D.new()
+	_beam_core_node = MeshInstance3D.new()
 	var core_q := QuadMesh.new()
 	core_q.size = Vector2(0.32, 5.4)
 	core_q.material = _beam_core_mat
-	core.mesh = core_q
-	core.position = Vector3(0.0, 2.7, 0.0)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	_beacon_root.add_child(core)
+	_beam_core_node.mesh = core_q
+	_beam_core_node.position = Vector3(0.0, 2.7, 0.0)
+	_beam_core_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beam_core_node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	_beacon_root.add_child(_beam_core_node)
 
 	# Floating crisp diamond marker above the uncut grass.
 	_beacon_diamond = MeshInstance3D.new()
@@ -289,13 +327,13 @@ func _build_visuals() -> void:
 	oct.height = 0.44
 	oct.radial_segments = 4
 	oct.rings = 1
-	var d_mat := StandardMaterial3D.new()
-	d_mat.albedo_color = CORE_COLOR
-	d_mat.emission_enabled = true
-	d_mat.emission = Color(0.35, 0.92, 1.0)
-	d_mat.emission_energy_multiplier = 2.4
-	d_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	oct.material = d_mat
+	_diamond_mat = StandardMaterial3D.new()
+	_diamond_mat.albedo_color = CORE_COLOR
+	_diamond_mat.emission_enabled = true
+	_diamond_mat.emission = Color(0.35, 0.92, 1.0)
+	_diamond_mat.emission_energy_multiplier = 2.4
+	_diamond_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	oct.material = _diamond_mat
 	_beacon_diamond.mesh = oct
 	_beacon_diamond.position = Vector3(0.0, 1.55, 0.0)
 	_beacon_diamond.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

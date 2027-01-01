@@ -32,6 +32,7 @@ const GAMEPAD_CONTROLS_REF: Array[Array] = [
 ]
 
 var _active_tab := &"video"
+var _card: PanelContainer
 var _tab_buttons: Dictionary[StringName, Button] = {}
 var _tab_lb: Label
 var _tab_rb: Label
@@ -49,7 +50,7 @@ func set_in_game(in_game: bool) -> void:
 	if _photo_btn:
 		_photo_btn.visible = in_game
 	if _resume_btn:
-		_resume_btn.text = "Resume" if in_game else "Done"
+		_resume_btn.text = Accessibility.t("Resume" if in_game else "Done")
 
 
 func setup() -> void:
@@ -125,16 +126,14 @@ func _build() -> void:
 	add_child(backdrop)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(34, 26), 36))
+	_card = card
+	card.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(30, 24), 36))
 	add_child(card)
 	card.anchor_left = 0.5
 	card.anchor_right = 0.5
 	card.anchor_top = 0.5
 	card.anchor_bottom = 0.5
-	card.offset_left = -390
-	card.offset_right = 390
-	card.offset_top = -315
-	card.offset_bottom = 315
+	apply_layout(get_viewport_rect().size)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 16)
@@ -142,7 +141,7 @@ func _build() -> void:
 
 	var header := HBoxContainer.new()
 	col.add_child(header)
-	var title := Ui.label("Settings", Ui.display, Ui.TITLE, Ui.INK)
+	var title := Ui.label(Accessibility.t("Settings"), Ui.display, Ui.TITLE, Ui.INK)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var close_btn := Ui.button("×", Ui.strong, Ui.SUBHEAD, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD, Vector2.ZERO)
@@ -152,19 +151,19 @@ func _build() -> void:
 	header.add_child(close_btn)
 
 	var tab_bar := HBoxContainer.new()
-	tab_bar.add_theme_constant_override("separation", 10)
+	tab_bar.add_theme_constant_override("separation", 8)
 	col.add_child(tab_bar)
 	_tab_lb = Gamepad.make_bumper_badge("LB", Ui.strong)
 	tab_bar.add_child(_tab_lb)
 	for tab in Settings.TABS:
 		var btn := Button.new()
-		btn.text = tab.label
+		btn.text = Accessibility.t(tab.label)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size.y = 42
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.add_theme_font_override("font", Ui.strong)
-		btn.add_theme_font_size_override("font_size", Ui.TEXT)
+		btn.add_theme_font_size_override("font_size", Ui.SMALL)
 		var tab_id: StringName = tab.id
 		btn.pressed.connect(func() -> void:
 			Sfx.play("click", -18, 1.15)
@@ -189,8 +188,8 @@ func _build() -> void:
 	footer.add_theme_constant_override("separation", 12)
 	col.add_child(footer)
 
-	var reset_btn := Ui.button("Reset to Defaults", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
-	reset_btn.custom_minimum_size = Vector2(170, 46)
+	var reset_btn := Ui.button(Accessibility.t("Reset to Defaults"), Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD, Vector2(12, 8))
+	reset_btn.custom_minimum_size = Vector2(160, 46)
 	reset_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 0.9)
 		Settings.reset_defaults())
@@ -200,29 +199,29 @@ func _build() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
 
-	_photo_btn = Ui.button("Photo Mode", Ui.strong, Ui.TEXT, Ui.LEAF, Ui.PAPER, Ui.R_CARD)
-	_photo_btn.custom_minimum_size = Vector2(130, 46)
+	_photo_btn = Ui.button(Accessibility.t("Photo Mode"), Ui.strong, Ui.SMALL, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(12, 8))
+	_photo_btn.custom_minimum_size = Vector2(120, 46)
 	_photo_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 1.15)
 		photo_mode_pressed.emit())
 	footer.add_child(_photo_btn)
 
-	_title_btn = Ui.button("Title Screen", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
-	_title_btn.custom_minimum_size = Vector2(138, 46)
+	_title_btn = Ui.button(Accessibility.t("Title Screen"), Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD, Vector2(12, 8))
+	_title_btn.custom_minimum_size = Vector2(124, 46)
 	_title_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 1.0)
 		title_pressed.emit())
 	footer.add_child(_title_btn)
 
-	var quit_btn := Ui.button("Quit Game", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.CORAL_TEXT, Ui.R_CARD)
-	quit_btn.custom_minimum_size = Vector2(130, 46)
+	var quit_btn := Ui.button(Accessibility.t("Quit Game"), Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.CORAL_TEXT, Ui.R_CARD, Vector2(12, 8))
+	quit_btn.custom_minimum_size = Vector2(118, 46)
 	quit_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 0.85)
 		quit_pressed.emit())
 	footer.add_child(quit_btn)
 
-	_resume_btn = Ui.button("Resume", Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
-	_resume_btn.custom_minimum_size = Vector2(146, 46)
+	_resume_btn = Ui.button(Accessibility.t("Resume"), Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD, Vector2(14, 8))
+	_resume_btn.custom_minimum_size = Vector2(130, 46)
 	_resume_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		close())
@@ -248,6 +247,7 @@ func _select_tab(tab_id: StringName) -> void:
 
 	if tab_id == &"controls":
 		_rows_box.add_child(_build_controls_ref())
+	Accessibility.apply_text_scale(self)
 	Gamepad.prepare_focus_tree(self)
 	if visible and Gamepad.using_gamepad():
 		var row_focusables := Gamepad.collect_focusables(_rows_box)
@@ -268,8 +268,8 @@ func _build_row(entry: Dictionary) -> Control:
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_col.add_theme_constant_override("separation", 2)
 	row.add_child(text_col)
-	text_col.add_child(Ui.label(entry.label, Ui.strong, Ui.TEXT, Ui.INK))
-	var desc := Ui.label(entry.desc, Ui.body, Ui.CAPTION, Ui.INK_SOFT)
+	text_col.add_child(Ui.label(Accessibility.t(entry.label), Ui.strong, Ui.TEXT, Ui.INK))
+	var desc := Ui.label(Accessibility.t(entry.desc), Ui.body, Ui.CAPTION, Ui.INK_SOFT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text_col.add_child(desc)
 
@@ -328,7 +328,7 @@ func _build_row(entry: Dictionary) -> Control:
 			var prev_btn := Ui.button("<", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK, Ui.R_CONTROL)
 			prev_btn.custom_minimum_size = Vector2(36, 36)
 			var val_label := Ui.label("", Ui.strong, Ui.SMALL, Ui.INK)
-			val_label.custom_minimum_size.x = 136
+			val_label.custom_minimum_size.x = 176
 			val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			var next_btn := Ui.button(">", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK, Ui.R_CONTROL)
 			next_btn.custom_minimum_size = Vector2(36, 36)
@@ -374,9 +374,16 @@ func _build_controls_ref() -> Control:
 	return panel
 
 
+func apply_layout(vp: Vector2) -> void:
+	Accessibility.fit_settings_card(_card, vp)
+	Accessibility.apply_text_scale(self)
+
+
 func _on_setting_changed(key: StringName, value: Variant) -> void:
 	if _widgets.has(key):
 		_sync_widget(key, value)
+	if key == &"ui_text_scale":
+		apply_layout(get_viewport_rect().size)
 
 
 func _sync_widget(key: StringName, value: Variant) -> void:
@@ -389,10 +396,10 @@ func _sync_widget(key: StringName, value: Variant) -> void:
 		&"toggle":
 			var on := bool(value)
 			var btn: Button = w.button
-			btn.text = "On" if on else "Off"
+			btn.text = Accessibility.t("On" if on else "Off")
 			Ui.fill_button(btn, Ui.LEAF if on else Ui.PAPER_DIM, Ui.PAPER if on else Ui.INK_SOFT)
 		&"choice":
 			var options: Array = w.options
 			var idx := clampi(int(value), 0, options.size() - 1)
-			(w.label as Label).text = str(options[idx])
+			(w.label as Label).text = Accessibility.t(str(options[idx]))
 	_syncing = false

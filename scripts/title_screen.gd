@@ -55,10 +55,11 @@ class Emblem extends Control:
 
 ## Slow cinematic aerial flyover over the swaying 3D front lawn.
 static func camera_shot(t: float) -> Array:
-	var angle := t * 0.085 + 0.62
+	var rm := Accessibility.reduced_motion()
+	var angle := t * (0.018 if rm else 0.085) + 0.62
 	var cam_pos := Vector3(
 		sin(angle) * 9.2,
-		3.15 + sin(t * 0.16) * 0.48,
+		3.15 + (0.0 if rm else sin(t * 0.16) * 0.48),
 		cos(angle) * 8.4 + 1.4
 	)
 	var look_at := Vector3(
@@ -85,7 +86,7 @@ func _process(dt: float) -> void:
 	if not visible: return
 	_time += dt
 	if _emblem:
-		_emblem.position.y = sin(_time * 1.6) * 3.0
+		_emblem.position.y = 0.0 if Accessibility.reduced_motion() else sin(_time * 1.6) * 3.0
 
 
 func open() -> void:
@@ -251,16 +252,17 @@ func refresh() -> void:
 	if has_any:
 		var recent := SaveSlots.most_recent_slot()
 		var s: Dictionary = _summaries[recent - 1]
-		_play_btn.text = "Continue"
+		_play_btn.text = Accessibility.t("Continue")
 		_play_meta.text = "Slot %d  ·  %s %s  ·  Season %d" % [
 			recent, s.lawn_title, SaveSlots.format_progress(float(s.progress)), int(s.season)
 		]
 		_play_meta.visible = true
 	else:
-		_play_btn.text = "Play"
-		_play_meta.text = "Start a fresh garden in Slot 1"
+		_play_btn.text = Accessibility.t("Play")
+		_play_meta.text = Accessibility.t("Start a fresh garden in Slot 1")
 		_play_meta.visible = true
 	_rebuild_slot_cards()
+	Accessibility.apply_text_scale(self)
 
 
 func _build() -> void:
@@ -326,7 +328,7 @@ func _build() -> void:
 	btn_col.add_theme_constant_override("separation", 12)
 	left_col.add_child(btn_col)
 
-	_play_btn = Ui.button("Play", Ui.display, Ui.SUBHEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
+	_play_btn = Ui.button(Accessibility.t("Play"), Ui.display, Ui.SUBHEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
 	_play_btn.custom_minimum_size = Vector2(320, 64)
 	_play_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 1.1)
@@ -338,28 +340,28 @@ func _build() -> void:
 	_play_meta = Ui.label("", Ui.strong, Ui.SMALL, Ui.GOLD, 5)
 	btn_col.add_child(_play_meta)
 
-	_zen_btn = Ui.button("Zen Mode", Ui.strong, Ui.LEAD, Ui.LEAF, Ui.PAPER, Ui.R_CARD)
+	_zen_btn = Ui.button(Accessibility.t("Zen Mode"), Ui.strong, Ui.LEAD, Ui.LEAF, Ui.PAPER, Ui.R_CARD)
 	_zen_btn.custom_minimum_size = Vector2(320, 54)
 	_zen_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 1.15)
 		zen_requested.emit())
 	btn_col.add_child(_zen_btn)
 
-	var slots_btn := Ui.button("Save Slots", Ui.strong, Ui.LEAD, Ui.PAPER, Ui.INK, Ui.R_CARD)
+	var slots_btn := Ui.button(Accessibility.t("Save Slots"), Ui.strong, Ui.LEAD, Ui.PAPER, Ui.INK, Ui.R_CARD)
 	slots_btn.custom_minimum_size = Vector2(320, 52)
 	slots_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.15)
 		show_slots_picker())
 	btn_col.add_child(slots_btn)
 
-	var settings_btn := Ui.button("Settings", Ui.strong, Ui.LEAD, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
+	var settings_btn := Ui.button(Accessibility.t("Settings"), Ui.strong, Ui.LEAD, Ui.PAPER_DIM, Ui.INK, Ui.R_CARD)
 	settings_btn.custom_minimum_size = Vector2(320, 52)
 	settings_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		settings_requested.emit())
 	btn_col.add_child(settings_btn)
 
-	var quit_btn := Ui.button("Quit", Ui.strong, Ui.TEXT, Color(0.10, 0.12, 0.07, 0.72), Ui.PAPER, Ui.R_CARD)
+	var quit_btn := Ui.button(Accessibility.t("Quit"), Ui.strong, Ui.TEXT, Color(0.10, 0.12, 0.07, 0.72), Ui.PAPER, Ui.R_CARD)
 	quit_btn.custom_minimum_size = Vector2(320, 48)
 	quit_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -14, 0.85)

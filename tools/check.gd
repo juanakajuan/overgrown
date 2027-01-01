@@ -232,6 +232,7 @@ func _run() -> void:
 	await _gamepad()
 	await _integration_audit()
 	await _buddy_personalities()
+	await _accessibility()
 	await _achievements()
 	await _zen_mode()
 	SaveSlots.remove_files(Game.save_path)
@@ -1495,7 +1496,10 @@ func _gamepad() -> void:
 	expect("B opens Settings menu when no modal is open", main.hud.is_settings_open() and Gamepad.is_focus_inside(main.hud._settings_menu))
 	joy_btn(JOY_BUTTON_LEFT_SHOULDER, true); joy_btn(JOY_BUTTON_LEFT_SHOULDER, false)
 	await wait(0.05)
-	expect("LB cycles Settings to Controls tab with Rumble widget", main.hud._settings_menu._active_tab == &"controls" and main.hud._settings_menu._widgets.has(&"rumble"))
+	expect("LB cycles Settings to Accessibility tab with UI Text Scale widget", main.hud._settings_menu._active_tab == &"accessibility" and main.hud._settings_menu._widgets.has(&"ui_text_scale"))
+	joy_btn(JOY_BUTTON_LEFT_SHOULDER, true); joy_btn(JOY_BUTTON_LEFT_SHOULDER, false)
+	await wait(0.05)
+	expect("second LB cycles Settings to Controls tab with Rumble widget", main.hud._settings_menu._active_tab == &"controls" and main.hud._settings_menu._widgets.has(&"rumble"))
 	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
 	await wait(0.05)
 	expect("B closes Settings menu", not main.hud.is_settings_open())
@@ -1997,6 +2001,138 @@ func _integration_audit() -> void:
 		and is_equal_approx(float(Game.lawn_progress["pond"]), 0.0)
 		and main.mower._kit._eco_lamps.is_empty()
 		and is_equal_approx(wheel_l.scale.x, 1.0))
+
+
+func _accessibility() -> void:
+	# 1. Accessibility tab & 4 settings defaults + persistence + Reset to Defaults
+	var has_tab := false
+	for tab in Settings.TABS:
+		if tab.id == &"accessibility":
+			has_tab = true
+			break
+	expect("Accessibility tab registered in Settings.TABS", has_tab)
+	expect("accessibility settings default cleanly",
+		int(Settings.get_value(&"ui_text_scale")) == 0
+		and bool(Settings.get_value(&"reduced_motion")) == false
+		and int(Settings.get_value(&"particle_density")) == 0
+		and bool(Settings.get_value(&"high_contrast_finder")) == false)
+
+	Settings.set_value(&"ui_text_scale", 2)
+	Settings.set_value(&"reduced_motion", true)
+	Settings.set_value(&"particle_density", 2)
+	Settings.set_value(&"high_contrast_finder", true)
+	Settings.save_settings()
+	Settings.load_settings()
+	expect("all 4 accessibility settings persist across save/load",
+		int(Settings.get_value(&"ui_text_scale")) == 2
+		and bool(Settings.get_value(&"reduced_motion")) == true
+		and int(Settings.get_value(&"particle_density")) == 2
+		and bool(Settings.get_value(&"high_contrast_finder")) == true)
+
+	# 2. Settings UI Accessibility tab + gamepad cycling
+	main.hud.open_settings()
+	main.hud._settings_menu.select_tab(&"accessibility")
+	await get_tree().process_frame
+	expect("Settings Accessibility tab mounts all 4 controls",
+		main.hud._settings_menu._widgets.has(&"ui_text_scale")
+		and main.hud._settings_menu._widgets.has(&"reduced_motion")
+		and main.hud._settings_menu._widgets.has(&"particle_density")
+		and main.hud._settings_menu._widgets.has(&"high_contrast_finder"))
+
+	# 3. 130% UI Text Scale at 1280x720 non-overlap bounds (Settings, HUD, Shop)
+	var win := get_window()
+	var prev_size := win.size
+	var prev_scale_size := win.content_scale_size
+	var vp1280 := Vector2(1280, 720)
+	win.size = Vector2i(1280, 720)
+	win.content_scale_size = Vector2i(1280, 720)
+	main.hud.apply_layout(vp1280)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var card_rect: Rect2 = main.hud._settings_menu._card.get_global_rect()
+	expect("Settings modal at 130% text scale fits inside 1280x720 viewport",
+		card_rect.position.x >= 0.0 and card_rect.position.y >= 0.0
+		and card_rect.end.x <= vp1280.x + 1.0 and card_rect.end.y <= vp1280.y + 1.0)
+	main.hud.close_settings()
+
+	main.state = main.State.MOWING
+	main.hud._shop.visible = false
+	main.hud._play.visible = true
+	main.hud._play.modulate.a = 1.0
+	main.hud._fps_label.visible = true
+	main.hud.apply_layout(vp1280)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var r_prog: Rect2 = main.hud._progress_label.get_global_rect()
+	var r_pbar: Rect2 = main.hud._progress_bar.get_global_rect()
+	var r_fps: Rect2 = main.hud._fps_label.get_global_rect()
+	var r_jrn: Rect2 = main.hud._journal_btn.get_global_rect()
+	var r_set: Rect2 = main.hud._settings_btn.get_global_rect()
+	var r_stack: Rect2 = main.hud._top_right_stack.get_global_rect()
+	var r_bat: Rect2 = main.hud._battery_bar.get_global_rect()
+	var r_prm: Rect2 = main.hud._play_prompts.get_global_rect()
+	var r_fnd: Rect2 = main.hud._finder_btn.get_global_rect()
+	var hud_ok: bool = (
+		main.hud._progress_label.label_settings.font_size > Ui.TEXT
+		and not r_prog.intersects(r_pbar)
+		and not r_prog.intersects(r_fps)
+		and not r_fps.intersects(r_jrn)
+		and not r_jrn.intersects(r_set)
+		and r_stack.position.y >= r_set.end.y - 1.0
+		and not r_bat.intersects(r_prm)
+		and not r_bat.intersects(r_fnd)
+	)
+	if not hud_ok:
+		print("      HUD130 rects prog=%s pbar=%s fps=%s jrn=%s set=%s stack=%s bat=%s prm=%s fnd=%s" % [r_prog, r_pbar, r_fps, r_jrn, r_set, r_stack, r_bat, r_prm, r_fnd])
+	expect("130% HUD text scale increases label font size and avoids overlaps at 1280x720", hud_ok)
+
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud.apply_layout(vp1280)
+	await get_tree().process_frame
+	var r_shop: Rect2 = main.hud._shop_panel.get_global_rect()
+	var r_buddy: Rect2 = main.hud.buddy_panel.get_global_rect()
+	expect("130% Dock Shop avoids overlap with top bar and buddy panel at 1280x720",
+		r_shop.position.y >= r_set.end.y - 1.0
+		and r_buddy.end.x <= r_shop.position.x + 1.0)
+
+	# 4. Reduced Motion disables camera shake & tones down burst particle counts
+	Settings.set_value(&"camera_shake", 100, false)
+	Settings.set_value(&"reduced_motion", true, false)
+	main.state = main.State.MOWING
+	main.mower.velocity = Vector2(3.0, 0.0)
+	var shot_rm: Array = main._shot(false)
+	expect("Reduced Motion disables camera shake and speed FOV zoom",
+		is_equal_approx(Accessibility.camera_shake_factor(), 0.0)
+		and is_equal_approx(float(shot_rm[2]), 44.0)
+		and Accessibility.scaled_particle_amount(60, true) < 60)
+
+	# 5. Particle density scales pollen & bursts; High-Contrast Grass Finder toggles cleanly
+	Settings.set_value(&"particle_density", 1, false)
+	var reduced_ratio: float = main._pollen.amount_ratio
+	Settings.set_value(&"particle_density", 2, false)
+	var minimal_ratio: float = main._pollen.amount_ratio
+	expect("Weather & Particle Density scales pollen and particle ratios",
+		is_equal_approx(reduced_ratio, 0.55) and is_equal_approx(minimal_ratio, 0.20))
+
+	Settings.set_value(&"high_contrast_finder", true, false)
+	expect("High-Contrast Grass Finder state activates cleanly", main.grass_finder.is_high_contrast())
+	expect("Localization helper preserves default English strings",
+		Accessibility.t("Settings") == "Settings" and Accessibility.t("Accessibility") == "Accessibility")
+
+	# 6. Reset to Defaults restores all 4 accessibility settings
+	Settings.reset_defaults()
+	expect("Reset to Defaults restores all 4 accessibility settings",
+		int(Settings.get_value(&"ui_text_scale")) == 0
+		and bool(Settings.get_value(&"reduced_motion")) == false
+		and int(Settings.get_value(&"particle_density")) == 0
+		and bool(Settings.get_value(&"high_contrast_finder")) == false
+		and not main.grass_finder.is_high_contrast()
+		and is_equal_approx(main._pollen.amount_ratio, 1.0))
+
+	win.size = prev_size
+	win.content_scale_size = prev_scale_size
+	main.hud.apply_layout(Vector2(prev_scale_size))
 
 
 func _achievements() -> void:
