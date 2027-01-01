@@ -528,7 +528,7 @@ func _track_progress() -> void:
 		Game.find_treasure(def.id, def.reward)
 		trip.coins += def.reward
 		hud.announce(def.name, def.line, "+%d" % def.reward)
-		Sfx.play("find", -5)
+		Sfx.play_treasure_jingle()
 		mower.cheer()
 	var p := lawn.progress()
 	Game.sync_journal(Game.lawn_id, p)

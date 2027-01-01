@@ -511,8 +511,20 @@ func play_apple_squish(flow := 0.0) -> void:
 func play_upgrade_fanfare() -> void:
 	if _shutting_down: return
 	sfx_counts[&"upgrade_fanfare"] = sfx_counts.get(&"upgrade_fanfare", 0) + 1
-	_play_wav(_proc_streams[&"upgrade_fanfare"], -8.0, randf_range(0.98, 1.03))
-	play("upgrade", -12.0, randf_range(0.97, 1.04))
+	if ResourceLoader.exists(DIR + "upgrade_chime.ogg"):
+		play("upgrade_chime", -7.0, randf_range(0.98, 1.03))
+	else:
+		_play_wav(_proc_streams[&"upgrade_fanfare"], -8.0, randf_range(0.98, 1.03))
+		play("upgrade", -12.0, randf_range(0.97, 1.04))
+
+
+func play_treasure_jingle() -> void:
+	if _shutting_down: return
+	sfx_counts[&"treasure_jingle"] = sfx_counts.get(&"treasure_jingle", 0) + 1
+	if ResourceLoader.exists(DIR + "treasure_jingle.ogg"):
+		play("treasure_jingle", -5.0, randf_range(0.98, 1.02))
+	else:
+		play("find", -5.0)
 
 
 func set_ambient_state(lawn_id: String, restoration: float) -> void:

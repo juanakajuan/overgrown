@@ -35,6 +35,7 @@ TRACK_SPECS = [
         "id": "front_lawn",
         "filename": "front_lawn.ogg",
         "duration_ms": 32000,
+        "sound_gen_seconds": 9.5,
         "prompt": (
             "Cozy sunlit garden game background music loop, gentle fingerpicked "
             "acoustic guitar chords with soft wooden marimba and warm kalimba "
@@ -46,6 +47,7 @@ TRACK_SPECS = [
         "id": "orchard",
         "filename": "orchard.ogg",
         "duration_ms": 32000,
+        "sound_gen_seconds": 9.5,
         "prompt": (
             "Cozy autumn orchard game background music loop, warm pastoral wooden "
             "flute melody over gentle folk acoustic guitar and soft plucked strings, "
@@ -57,6 +59,7 @@ TRACK_SPECS = [
         "id": "pond",
         "filename": "pond.ogg",
         "duration_ms": 32000,
+        "sound_gen_seconds": 9.5,
         "prompt": (
             "Serene cozy wetland pond game background music loop, delicate harp "
             "arpeggios and soft kalimba ripples with airy warm ambient pad, "
@@ -410,6 +413,7 @@ def synth_fallback_track(track_id: str, dst_path: Path) -> None:
 def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool) -> int:
     MUSIC_DIR.mkdir(parents=True, exist_ok=True)
     generated = []
+    use_sound_gen_for_music = False
 
     for spec in TRACK_SPECS:
         dst = MUSIC_DIR / spec["filename"]
@@ -419,36 +423,76 @@ def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool) -> i
             generated.append(dst)
             continue
 
-        print(f"[elevenlabs] Generating {spec['id']} ({spec['duration_ms']} ms)...")
-        audio_bytes = call_elevenlabs(
-            "https://api.elevenlabs.io/v1/music",
-            api_key,
-            {
-                "prompt": spec["prompt"],
-                "music_length_ms": spec["duration_ms"],
-                "force_instrumental": True,
-            },
-        )
+        audio_bytes = None
+        if not use_sound_gen_for_music:
+            try:
+                print(f"[elevenlabs/music] Generating {spec['id']} ({spec['duration_ms']} ms)...")
+                audio_bytes = call_elevenlabs(
+                    "https://api.elevenlabs.io/v1/music",
+                    api_key,
+                    {
+                        "prompt": spec["prompt"],
+                        "music_length_ms": spec["duration_ms"],
+                        "force_instrumental": True,
+                    },
+                )
+            except RuntimeError as exc:
+                if "HTTP 402" in str(exc) or "paid_plan_required" in str(exc):
+                    print("[elevenlabs] /v1/music requires a paid plan; switching to /v1/sound-generation.")
+                    use_sound_gen_for_music = True
+                else:
+                    raise
+
+        if audio_bytes is None:
+            dur = float(spec.get("sound_gen_seconds", 9.5))
+            print(f"[elevenlabs/sound-generation] Generating {spec['id']} ({dur}s loop)...")
+            payload = {
+                "text": spec["prompt"],
+                "duration_seconds": dur,
+                "prompt_influence": 0.45,
+                "loop": True,
+            }
+            try:
+                audio_bytes = call_elevenlabs(
+                    "https://api.elevenlabs.io/v1/sound-generation",
+                    api_key,
+                    payload,
+                )
+            except RuntimeError as exc:
+                if "HTTP 422" in str(exc):
+                    payload.pop("loop", None)
+                    audio_bytes = call_elevenlabs(
+                        "https://api.elevenlabs.io/v1/sound-generation",
+                        api_key,
+                        payload,
+                    )
+                else:
+                    raise
+
         with tempfile.TemporaryDirectory() as tmp:
             raw_mp3 = Path(tmp) / f"{spec['id']}.mp3"
             raw_mp3.write_bytes(audio_bytes)
-            convert_to_loopable_ogg(raw_mp3, dst, crossfade_sec=1.6)
+            convert_to_loopable_ogg(raw_mp3, dst, crossfade_sec=1.2)
         print(f"[elevenlabs] Saved loopable Ogg -> {dst} ({dst.stat().st_size} bytes)")
         generated.append(dst)
 
     if include_sfx and api_key and not fallback:
         for spec in SFX_SPECS:
             dst = SFX_DIR / spec["filename"]
-            print(f"[elevenlabs] Generating SFX {spec['id']}...")
-            audio_bytes = call_elevenlabs(
-                "https://api.elevenlabs.io/v1/sound-generation",
-                api_key,
-                {
-                    "text": spec["prompt"],
-                    "duration_seconds": spec["duration_seconds"],
-                    "prompt_influence": 0.45,
-                },
-            )
+            print(f"[elevenlabs/sound-generation] Generating SFX {spec['id']}...")
+            try:
+                audio_bytes = call_elevenlabs(
+                    "https://api.elevenlabs.io/v1/sound-generation",
+                    api_key,
+                    {
+                        "text": spec["prompt"],
+                        "duration_seconds": spec["duration_seconds"],
+                        "prompt_influence": 0.45,
+                    },
+                )
+            except RuntimeError as exc:
+                print(f"[elevenlabs] Skipping optional SFX {spec['id']}: {exc}")
+                continue
             with tempfile.TemporaryDirectory() as tmp:
                 raw_mp3 = Path(tmp) / f"{spec['id']}.mp3"
                 raw_mp3.write_bytes(audio_bytes)
