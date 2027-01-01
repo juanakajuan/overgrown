@@ -20,13 +20,16 @@ func show_eco(enabled: bool) -> void:
 
 func _ready() -> void:
 	Game.upgraded.connect(_fit)
+	Game.cosmetics_changed.connect(_fit)
 	_fit()
 
 
 func _fit(id := &"") -> void:
 	if id == &"buddy": return
 	_eco_lamps.clear()
-	for part in get_children(): part.queue_free()
+	for part in get_children():
+		remove_child(part)
+		part.queue_free()
 	var power := Game.levels[&"battery"]
 	var motor := Game.levels[&"motor"]
 	for side in [-1.0, 1.0]:
@@ -94,6 +97,8 @@ func _fit(id := &"") -> void:
 			hmat.emission_enabled = true
 			hmat.emission = AQUA
 			hmat.emission_energy_multiplier = 1.8 + 0.6 * hydro
+	var model := get_parent() as Node3D
+	Cosmetics.apply_3d(self, model, model.get_parent() as Node3D if model else null)
 
 
 func _guard(side: float, level: int) -> void:

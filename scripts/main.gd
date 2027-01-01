@@ -76,6 +76,7 @@ func _ready() -> void:
 	hud.launch_pressed.connect(launch)
 	hud.buy_pressed.connect(_buy)
 	hud.perk_buy_pressed.connect(_buy_perk)
+	hud.cosmetic_selected.connect(_select_cosmetic)
 	hud.next_season_pressed.connect(_start_next_season)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
@@ -262,6 +263,19 @@ func _buy_perk(id: StringName) -> void:
 	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
 	if id == &"buddy_turbo":
 		for b in buddies: b.configure_buddy()
+	Game.save_game(lawn.cut_data)
+
+
+func _select_cosmetic(slot: StringName, id: StringName) -> void:
+	var result := Game.select_cosmetic(slot, id)
+	if result == 0:
+		Sfx.play("click", -6, 0.7)
+		return
+	Sfx.play("upgrade" if result == 2 else "click", -8, randf_range(0.98, 1.12))
+	mower.cheer()
+	if result == 2:
+		Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.82, 0.42), true)
+	hud.refresh_shop()
 	Game.save_game(lawn.cut_data)
 
 
