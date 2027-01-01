@@ -471,6 +471,11 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 		_pending += value
 		_grace = 0.55
 		Game.contracts.record_mowed(by.gold_area)
+		if area > 0.0005 and state == State.MOWING:
+			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
+				Sfx.play_bramble_crunch(maxf(mower.fresh(), 0.25))
+			else:
+				Sfx.snip(maxf(mower.fresh(), 0.22))
 	Game.add_coins(value)
 
 
@@ -653,7 +658,7 @@ func _process(dt: float) -> void:
 			_pending = 0
 			_pop_timer = 0.24
 			Sfx.coin(flow)
-		if mower.fresh() > 0.15:
+		if mower.fresh() > 0.02:
 			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
 				Sfx.play_bramble_crunch(mower.fresh())
 				if _bramble_fx_cd <= 0.0:

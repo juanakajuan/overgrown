@@ -614,7 +614,7 @@ func snip(intensity: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - _last_cut < 0.085: return
 	_last_cut = now
-	play("cut_%d" % randi_range(1, 3), lerpf(-22, -13, intensity), randf_range(0.85, 1.25))
+	play("cut_%d" % randi_range(1, 3), lerpf(-16.5, -9.5, clampf(intensity, 0.0, 1.0)), randf_range(0.88, 1.22))
 
 
 ## Quiet flat-pitched coin tick; flow state is signaled by milestone chimes instead.
