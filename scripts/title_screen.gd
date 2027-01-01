@@ -223,7 +223,7 @@ func _refresh_prompts(_gp: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible: return
+	if not is_visible_in_tree(): return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.physical_keycode == KEY_ESCAPE:
 		if _confirm_modal.visible:
 			close_confirm()
