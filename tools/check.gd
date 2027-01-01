@@ -232,6 +232,7 @@ func _run() -> void:
 	await _gamepad()
 	await _integration_audit()
 	await _buddy_personalities()
+	await _zen_mode()
 	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -1995,3 +1996,100 @@ func _integration_audit() -> void:
 		and is_equal_approx(float(Game.lawn_progress["pond"]), 0.0)
 		and main.mower._kit._eco_lamps.is_empty()
 		and is_equal_approx(wheel_l.scale.x, 1.0))
+
+
+func _zen_mode() -> void:
+	var prev_path := Game.save_path
+	var prev_persist := Game.persist
+	var zen_slot := "user://check_zen_slot.json"
+	Game.save_path = zen_slot
+	Game.persist = true
+	Game.clear_state()
+	Game.coins = 777.0
+	Game.runs = 5
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	var digest_before := FileAccess.get_sha256(zen_slot)
+
+	# 1. Enter Zen Mode from Title Screen button.
+	main.return_to_title()
+	await wait(0.05)
+	var zen_btn: Button = main.hud.title_screen._zen_btn
+	expect("Title Screen exposes Zen Mode button", zen_btn != null and zen_btn.visible)
+	zen_btn.pressed.emit()
+	await wait(0.05)
+	expect("Zen Mode activates cleanly with Game.persist disabled",
+		main.is_zen() and not Game.persist and main.state == main.State.MOWING
+		and main.zen_mode.visible and main.zen_mode.toolbar_open
+		and main.lawn.zen_template == &"meadow" and is_equal_approx(main.lawn.half, 18.0))
+	expect("Zen Mode hides campaign coins, battery, and journal HUD",
+		not main.hud._coin_label.visible and not main.hud._battery_bar.visible and not main.hud._journal_btn.visible)
+
+	# 2. Mowing in Zen Mode cuts grass with infinite battery and zero coins.
+	var coins_before := Game.coins
+	key(KEY_W, true)
+	await wait(1.25)
+	key(KEY_W, false)
+	await get_tree().process_frame
+	expect("Zen mowing cuts grass with infinite battery and zero coin mutation",
+		main.lawn.cut_cells > 0 and is_equal_approx(main._battery, 1.0) and is_equal_approx(Game.coins, coins_before))
+
+	# 3. Collapsible Zen toolbar toggles via Z key.
+	key(KEY_Z, true); key(KEY_Z, false)
+	await get_tree().process_frame
+	var collapsed_ok: bool = not main.zen_mode.toolbar_open and main.zen_mode._collapsed_btn.visible
+	key(KEY_Z, true); key(KEY_Z, false)
+	await get_tree().process_frame
+	expect("Zen toolbar collapses and reopens with Z key", collapsed_ok and main.zen_mode.toolbar_open and main.zen_mode._panel.visible)
+
+	# 4. All 3 templates build cleanly + Hedge Maze collision pushes out of hedges.
+	main.zen_mode.select_template(&"maze")
+	await get_tree().process_frame
+	var pushed := ZenMode.collide_point(&"maze", Vector2(-6.0, 10.0), Mower.BODY_RADIUS)
+	expect("Hedge Maze template builds cleanly and collides with hedges",
+		main.lawn.zen_template == &"maze" and is_equal_approx(main.lawn.half, 16.0)
+		and main.lawn.mowable_cells > 0 and not pushed.is_equal_approx(Vector2(-6.0, 10.0)))
+
+	main.zen_mode.select_template(&"stripes")
+	await get_tree().process_frame
+	expect("Stripe Canvas template builds cleanly with zero interior obstacles",
+		main.lawn.zen_template == &"stripes" and is_equal_approx(main.lawn.half, 15.0)
+		and main.lawn.obstacles.is_empty() and main.lawn.mowable_cells > 0)
+
+	# 5. Live Weather, Golden Hour, and Mower Size/Speed presets.
+	main.zen_mode.set_weather(Weather.State.RAIN)
+	main.zen_mode.set_golden(0.85)
+	main.zen_mode.set_preset(2)
+	expect("Zen toolbar updates weather, golden hour, and Turbo mower preset",
+		main.weather.state == Weather.State.RAIN
+		and is_equal_approx(main.weather.golden_progress, 0.85)
+		and main.mower.cut_scale > 2.0 and main.mower.speed_scale > 1.8)
+
+	# 6. Regrow Grass resets cut cells back to 0.
+	main.lawn.cut(Vector2(0.0, 0.0), 1.5, Vector2.UP, 1)
+	var cut_before: int = main.lawn.cut_cells
+	main.zen_mode.regrow_grass()
+	await get_tree().process_frame
+	expect("Regrow Grass resets cut cells and progress to zero",
+		cut_before > 0 and main.lawn.cut_cells == 0 and is_equal_approx(main.lawn.progress(), 0.0))
+
+	# 7. Photo Mode integration hides and restores Zen toolbar.
+	main.photo_mode.enter()
+	await get_tree().process_frame
+	var hidden_in_photo: bool = main.photo_mode.active and not main.zen_mode.visible
+	main.photo_mode.exit()
+	await get_tree().process_frame
+	expect("Photo Mode hides Zen toolbar on enter and restores it on exit",
+		hidden_in_photo and not main.photo_mode.active and main.zen_mode.visible)
+
+	# 8. Return to Title exits cleanly, restores Game.persist, and never mutates save slot.
+	main.return_to_title()
+	await wait(0.05)
+	var digest_after := FileAccess.get_sha256(zen_slot)
+	expect("Return to Title exits Zen Mode, restores Game.persist, and leaves save slot untouched",
+		not main.is_zen() and main.state == main.State.TITLE
+		and Game.persist and is_equal_approx(main.mower.cut_scale, 1.0) and is_equal_approx(main.mower.speed_scale, 1.0)
+		and digest_before == digest_after and is_equal_approx(Game.coins, 777.0) and Game.runs == 5)
+
+	SaveSlots.remove_files(zen_slot)
+	Game.save_path = prev_path
+	Game.persist = prev_persist

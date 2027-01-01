@@ -135,6 +135,8 @@ func _physics_process(dt: float) -> void:
 		at = lawn.pond.collide(self, at, dt)
 	if lawn.greenhouse:
 		at = lawn.greenhouse.collide(self, at, dt)
+	if lawn.is_zen():
+		at = lawn.zen_collide(at, BODY_RADIUS)
 	var lim := lawn.half - 0.42
 	at = at.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
 	var y := Pond.surface_height(at) if lawn.pond else 0.0
