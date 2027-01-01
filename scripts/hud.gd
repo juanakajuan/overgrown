@@ -15,6 +15,7 @@ const INK_SOFT := Color("6d6e56")
 const CORAL := Color("e2592e")
 const GOLD := Color("ffd069")
 const LEAF := Color("5f8a2c")
+const AQUA := Color("5be0c8")
 const NIGHT := Color(0.10, 0.12, 0.07, 0.62)
 
 var _display := FontVariation.new()
@@ -519,7 +520,7 @@ func _card(id: StringName) -> Button:
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for s: String in ["margin_left", "margin_right"]: m.add_theme_constant_override(s, 15)
-	for s: String in ["margin_top", "margin_bottom"]: m.add_theme_constant_override(s, 10)
+	for s: String in ["margin_top", "margin_bottom"]: m.add_theme_constant_override(s, 7)
 	b.add_child(m)
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -585,7 +586,15 @@ func refresh_shop() -> void:
 		(c.effect as Label).text = Game.effect_text(id)
 		(c.price as Label).text = "Max" if Game.maxed(id) else str(Game.cost(id))
 		(c.coin as Control).visible = not Game.maxed(id)
-		(c.badge as Control).visible = Game.is_tier2_next(id)
+		var tier := Game.next_tier(id)
+		var badge_lbl := c.badge as Label
+		badge_lbl.visible = tier >= 2
+		if tier >= 3:
+			badge_lbl.text = "T3"
+			badge_lbl.add_theme_stylebox_override("normal", _box(AQUA, 8, Vector2(7, 2)))
+		elif tier == 2:
+			badge_lbl.text = "T2"
+			badge_lbl.add_theme_stylebox_override("normal", _box(GOLD, 8, Vector2(7, 2)))
 		(c.content as Control).modulate.a = 1.0 if can else 0.52
 		var normal := _box(Color("fffaf0") if can else PAPER_DIM, 20, Vector2.ZERO, 7 if can else 0)
 		var hover := normal.duplicate() as StyleBoxFlat

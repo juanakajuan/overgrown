@@ -284,7 +284,7 @@ func _build_trees(lawn: Lawn) -> void:
 		pond.setup(lawn)
 		lawn.pond = pond
 		if headless: return
-		for p in [Vector2(-6.4, -11.4), Vector2(6.8, -11.0), Vector2(-7.6, 9.6), Vector2(7.4, 10.2)]:
+		for p in Pond.TREES:
 			var tree := _tree(Vector3(p.x, 0, p.y), p.x * 31 + p.y, 0.34, true)
 			tree.scale.y = 0.42
 		_blossom.set_shader_parameter(&"shade", Color("1f4d35"))

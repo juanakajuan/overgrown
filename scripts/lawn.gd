@@ -208,7 +208,7 @@ func _grow_field() -> PackedByteArray:
 		var z := (y + 0.5) * cell - map_size / 2.0
 		var center := path_x(z)
 		var width := path_scale(z)
-		var on_path := (z >= 3.4 and z <= half + 0.25) if Game.is_pond() else (z >= -half - 0.25 if Game.orchard else z < 9.7)
+		var on_path := (z >= 4.8 and z <= half + 0.25) if Game.is_pond() else (z >= -half - 0.25 if Game.orchard else z < 9.7)
 		for x in RES:
 			var p := Vector2((x + 0.5) * cell - map_size / 2.0, z)
 			var i := (y * RES + x) * 4
@@ -221,19 +221,16 @@ func _grow_field() -> PackedByteArray:
 				tough = maxf(tough, clampf(0.42 + weeds * 0.58, 0.0, 1.0))
 				height += 0.28 * weeds
 			elif Game.is_pond():
-				var marsh := smoothstep(0.05, 0.6, n + 0.35 * absf(cos(p.y * 0.6)))
-				tough = maxf(tough, 0.56 + marsh * 0.44)
-				height += 0.22 * marsh
-				if Pond.is_shallow(p):
-					tough = maxf(tough, 0.78)
-					height += 0.18
+				var grown_pond := Pond.field_growth(p, n, tough, height)
+				tough = grown_pond.x
+				height = grown_pond.y
 			var density := smoothstep(0.52, 0.80, absf(p.x - center) / width + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
 			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
 			if Game.is_pond():
 				if Pond.is_water(p) or Pond.on_crossing(p):
 					density = 0.0
 				else:
-					density *= smoothstep(0.0, 0.25, Pond.water_sdf(p))
+					density *= smoothstep(0.15, 0.40, Pond.water_sdf(p))
 			for o in obstacles:
 				density *= smoothstep(o.z * 0.72, o.z * 1.02, p.distance_to(Vector2(o.x, o.y)))
 			field[i] = int(clampf(height, 0, 1) * 255)
@@ -273,10 +270,13 @@ func required_passes_at(p: Vector2) -> int:
 
 
 func _required_passes(i: int) -> int:
-	if not Game.orchard: return 1
-	var t := field_data[i + 1]
-	if t >= BRAMBLE_TOUGH: return 3
-	if t >= WEEDS_TOUGH: return 2
+	if Game.orchard:
+		var t := field_data[i + 1]
+		if t >= BRAMBLE_TOUGH: return 3
+		if t >= WEEDS_TOUGH: return 2
+		return 1
+	if Game.is_pond():
+		return Pond.required_passes(field_data[i + 1])
 	return 1
 
 
@@ -370,6 +370,7 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 	var x_lo := maxi(ceili(cx - r), lo)
 	var x_hi := mini(floori(cx + r), hi)
 	var is_orchard := Game.orchard
+	var is_pond := Game.is_pond()
 	var inv_step := GUIDE_BINS / (half * 2.0)
 	var half_map := map_size * 0.5
 	var max_edge := RES - first
@@ -393,6 +394,8 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 				var t := field_data[i + 1]
 				if t >= BRAMBLE_TOUGH: req = 3
 				elif t >= WEEDS_TOUGH: req = 2
+			elif is_pond:
+				req = Pond.required_passes(field_data[i + 1])
 			if req <= power:
 				after = maxi(before, int(minf(amount, 1.0) * 255))
 			elif before < 200 and amount >= 0.5:
@@ -510,6 +513,7 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 	m.set_shader_parameter(&"map_size", map_size)
 	m.set_shader_parameter(&"max_height", MAX_HEIGHT)
 	m.set_shader_parameter(&"orchard", Game.orchard)
+	m.set_shader_parameter(&"pond", Game.is_pond())
 	for k: StringName in params:
 		m.set_shader_parameter(k, params[k])
 	_materials.append(m)
@@ -586,7 +590,7 @@ func _build_flowers() -> void:
 		var parts := Props.meshes(kind.path)
 		var lists: Array[Array] = []
 		for p in parts: lists.append([])
-		for c in kind.clumps * (3 if Game.orchard else (2 if Game.is_pond() else 1)):
+		for c in kind.clumps * (3 if (Game.orchard or Game.is_pond()) else 1):
 			var center := Vector2(rng.randf_range(-half + 1.0, half - 1.0), rng.randf_range(-half + 1.0, half - 2.0))
 			for i in kind.count / kind.clumps:
 				var at := center + Vector2.from_angle(rng.randf() * TAU) * absf(rng.randfn(0, 0.95))
