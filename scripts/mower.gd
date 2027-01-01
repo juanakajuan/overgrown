@@ -308,6 +308,8 @@ func _process(dt: float) -> void:
 			_leds[i].emission = Color(1.0, 0.22, 0.10) if low else Color(0.45, 1.0, 0.35)
 			_leds[i].emission_energy_multiplier = (2.2 * pulse) if on else 0.03
 
-	_clippings.amount_ratio = clampf(_fresh, 0.0, 1.0)
+	var density := Accessibility.particle_scale()
+	_clippings.amount_ratio = clampf(_fresh * density, 0.0, 1.0)
 	_clippings.emitting = active and _fresh > 0.04
+	_dust.amount_ratio = density
 	_dust.emitting = active and speed > 0.4 and _fresh > 0.2

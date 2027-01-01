@@ -161,7 +161,7 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 4)
 	header.add_child(title_col)
-	title_col.add_child(Ui.label("Garden Journal", Ui.display, Ui.TITLE, Ui.INK))
+	title_col.add_child(Ui.label(Accessibility.t("Garden Journal"), Ui.display, Ui.TITLE, Ui.INK))
 
 	var prog_row := HBoxContainer.new()
 	prog_row.add_theme_constant_override("separation", 12)
@@ -222,7 +222,7 @@ func _build() -> void:
 	tip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	footer.add_child(tip)
 	_footer_tip = tip
-	var done_btn := Ui.button("Close", Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
+	var done_btn := Ui.button(Accessibility.t("Close"), Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD)
 	done_btn.custom_minimum_size = Vector2(138, 44)
 	done_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
@@ -260,13 +260,13 @@ func refresh() -> void:
 	# Completion Rewards section for this tab
 	var rewards := Game.journal.rewards_for_category(_active_tab)
 	if not rewards.is_empty():
-		_content_box.add_child(Ui.label("Completion Rewards", Ui.strong, Ui.TEXT, Ui.INK))
+		_content_box.add_child(Ui.label(Accessibility.t("Completion Rewards"), Ui.strong, Ui.TEXT, Ui.INK))
 		for reward in rewards:
 			_content_box.add_child(_build_reward_row(reward))
 
 	# Entries Grid
 	var entries := Game.journal.entries_for_category(_active_tab)
-	_content_box.add_child(Ui.label("Discoveries", Ui.strong, Ui.TEXT, Ui.INK))
+	_content_box.add_child(Ui.label(Accessibility.t("Discoveries"), Ui.strong, Ui.TEXT, Ui.INK))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -275,6 +275,7 @@ func refresh() -> void:
 	_content_box.add_child(grid)
 	for entry in entries:
 		grid.add_child(_build_entry_card(entry))
+	Accessibility.apply_text_scale(self)
 	Gamepad.prepare_focus_tree(self)
 	if visible and Gamepad.using_gamepad():
 		Gamepad.ensure_focus(self)

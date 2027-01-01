@@ -701,6 +701,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_timelapse := false
 	var timelapse_at := -1
 	var show_completion_banner := false
+	var a11y_text_scale := -1
+	var a11y_reduced_motion := -1
+	var a11y_particle_density := -1
+	var a11y_high_contrast := -1
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -823,9 +827,17 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				else: gp_override = 0
 			"--settings" when arg == option:
 				open_settings = true
-			"--settings-tab" when value in ["video", "audio", "camera", "controls"]:
+			"--settings-tab" when value in ["video", "graphics", "audio", "camera", "controls", "accessibility"]:
 				settings_tab = StringName(value)
 				open_settings = true
+			"--text-scale" when value in ["100", "115", "130"]:
+				a11y_text_scale = ["100", "115", "130"].find(value)
+			"--reduced-motion" when arg == option or value in ["on", "off", "true", "false"]:
+				a11y_reduced_motion = 1 if (arg == option or value in ["on", "true"]) else 0
+			"--particle-density" when value in ["full", "reduced", "minimal"]:
+				a11y_particle_density = ["full", "reduced", "minimal"].find(value)
+			"--high-contrast-finder" when arg == option or value in ["on", "off", "true", "false"]:
+				a11y_high_contrast = 1 if (arg == option or value in ["on", "true"]) else 0
 			"--title" when arg == option:
 				open_title = true
 			"--grass-finder" when arg == option:
@@ -906,6 +918,14 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		if b_idx < main.buddies.size():
 			main.buddies[b_idx].place(buddy_pos_overrides[b_idx], 0.0)
 	main.hud.buddy_panel.refresh()
+	if a11y_text_scale >= 0:
+		Settings.set_value(&"ui_text_scale", a11y_text_scale, false)
+	if a11y_reduced_motion >= 0:
+		Settings.set_value(&"reduced_motion", a11y_reduced_motion == 1, false)
+	if a11y_particle_density >= 0:
+		Settings.set_value(&"particle_density", a11y_particle_density, false)
+	if a11y_high_contrast >= 0:
+		Settings.set_value(&"high_contrast_finder", a11y_high_contrast == 1, false)
 	if main.weather:
 		main.weather.set_override(weather_choice.selected - 1)
 		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
@@ -1100,6 +1120,8 @@ func _apply_configured() -> void:
 	main.mower.place(main.lawn.dock, 0)
 	main._pending = 0
 	main._grace = 0
+	main.hud.close_settings()
+	main.hud.close_journal()
 	main.hud._banner.modulate.a = 0
 	Game.upgraded.emit(&"blades")
 	for i in Game.levels[&"buddy"]: main._add_buddy()

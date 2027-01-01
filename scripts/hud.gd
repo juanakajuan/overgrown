@@ -211,24 +211,36 @@ class PatchPointer extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		var pulse := 0.5 + 0.5 * sin(_time * 4.2)
+		var hc := Accessibility.high_contrast_finder()
+		var rm := Accessibility.reduced_motion()
+		var pulse := 0.55 if rm else (0.5 + 0.5 * sin(_time * 4.2))
 		var accent := Ui.FINDER if finder_mode else Ui.CORAL
 		var outer := Color.WHITE if finder_mode else Ui.GOLD
 		if _on_screen:
-			var p := _screen_pos + Vector2(0, -18.0 - pulse * 5.0)
-			draw_arc(p, 15.0 + pulse * 3.5, 0.0, TAU, 28, Color(outer, 0.55 + 0.35 * pulse), 2.8, true)
-			draw_arc(p, 9.0, 0.0, TAU, 24, Color(accent, 0.95), 3.0, true)
-			var chev := PackedVector2Array([p + Vector2(-7, 13), p + Vector2(0, 21), p + Vector2(7, 13)])
-			draw_polyline(chev, Ui.INK, 4.5, true)
-			draw_polyline(chev, accent, 2.5, true)
+			var p := _screen_pos + Vector2(0, -18.0 - (0.0 if rm else pulse * 5.0))
+			if hc and finder_mode:
+				draw_arc(p, 21.0 + pulse * 3.5, 0.0, TAU, 32, Color(0.03, 0.05, 0.08, 0.92), 6.5, true)
+				draw_arc(p, 20.0 + pulse * 3.5, 0.0, TAU, 32, Color(outer, 0.96), 4.0, true)
+				draw_arc(p, 13.0, 0.0, TAU, 28, Color(accent, 1.0), 4.2, true)
+				var chev := PackedVector2Array([p + Vector2(-10, 17), p + Vector2(0, 28), p + Vector2(10, 17)])
+				draw_polyline(chev, Color(0.03, 0.05, 0.08, 0.96), 7.5, true)
+				draw_polyline(chev, accent, 4.2, true)
+			else:
+				draw_arc(p, 15.0 + pulse * 3.5, 0.0, TAU, 28, Color(outer, 0.55 + 0.35 * pulse), 2.8, true)
+				draw_arc(p, 9.0, 0.0, TAU, 24, Color(accent, 0.95), 3.0, true)
+				var chev := PackedVector2Array([p + Vector2(-7, 13), p + Vector2(0, 21), p + Vector2(7, 13)])
+				draw_polyline(chev, Ui.INK, 4.5, true)
+				draw_polyline(chev, accent, 2.5, true)
 			if finder_mode and font:
+				var fs := Accessibility.scaled_font_size(17 if hc else 14)
 				var text := "%d m" % maxi(1, roundi(_distance))
-				var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
-				var pill := Vector2(ts.x + 16.0, 24.0)
-				_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.86)
-				_badge_box.border_color = Ui.FINDER
-				draw_style_box(_badge_box, Rect2(p + Vector2(-pill.x * 0.5, -36.0), pill))
-				draw_string(font, p + Vector2(-ts.x * 0.5, -19.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+				var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+				var pill := Vector2(ts.x + (22.0 if hc else 16.0), float(fs) + 12.0)
+				_badge_box.bg_color = Color(0.04, 0.08, 0.11, 0.95) if hc else Color(0.08, 0.12, 0.14, 0.86)
+				_badge_box.border_color = Color.WHITE if hc else Ui.FINDER
+				_badge_box.set_border_width_all(3 if hc else 2)
+				draw_style_box(_badge_box, Rect2(p + Vector2(-pill.x * 0.5, -(pill.y + 18.0)), pill))
+				draw_string(font, p + Vector2(-ts.x * 0.5, -(18.0 + 7.0)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 			return
 		var vp := get_viewport_rect().size
 		var center := Vector2(vp.x * 0.5, (TOP_MARGIN + vp.y - BOTTOM_MARGIN) * 0.5)
@@ -239,18 +251,24 @@ class PatchPointer extends Control:
 		var sx := half.x / absf(dir.x) if absf(dir.x) > 0.0001 else INF
 		var sy := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
 		var pos := center + dir * minf(sx, sy)
-		var badge := Vector2(72, 34)
-		_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.90) if finder_mode else Ui.PAPER
-		_badge_box.border_color = accent
+		var badge := Vector2(96, 44) if (hc and finder_mode) else Vector2(72, 34)
+		_badge_box.bg_color = (Color(0.04, 0.08, 0.11, 0.96) if hc else Color(0.08, 0.12, 0.14, 0.90)) if finder_mode else Ui.PAPER
+		_badge_box.border_color = Color.WHITE if (hc and finder_mode) else accent
+		_badge_box.set_border_width_all(4 if (hc and finder_mode) else 2)
 		draw_style_box(_badge_box, Rect2(pos - badge * 0.5, badge))
-		var tip := pos + Vector2(dir.x * (badge.x * 0.5 + 14.0), dir.y * (badge.y * 0.5 + 14.0))
+		var arrow_scale := 1.45 if (hc and finder_mode) else 1.0
+		var tip := pos + Vector2(dir.x * (badge.x * 0.5 + 14.0 * arrow_scale), dir.y * (badge.y * 0.5 + 14.0 * arrow_scale))
 		var perp := Vector2(-dir.y, dir.x)
-		var arrow_pts := PackedVector2Array([tip, tip - dir * 11.0 + perp * 7.5, tip - dir * 11.0 - perp * 7.5])
+		var arrow_pts := PackedVector2Array([tip, tip - dir * (11.0 * arrow_scale) + perp * (7.5 * arrow_scale), tip - dir * (11.0 * arrow_scale) - perp * (7.5 * arrow_scale)])
+		if hc and finder_mode:
+			var outline_pts := PackedVector2Array([arrow_pts[0], arrow_pts[1], arrow_pts[2], arrow_pts[0]])
+			draw_polyline(outline_pts, Color(0.03, 0.05, 0.08, 0.96), 5.0, true)
 		draw_colored_polygon(arrow_pts, accent)
 		if font:
+			var fs := Accessibility.scaled_font_size(20 if (hc and finder_mode) else 16)
 			var text := "%d m" % maxi(1, roundi(_distance))
-			var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
-			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE if finder_mode else Ui.INK)
+			var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
+			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE if finder_mode else Ui.INK)
 
 
 func _ready() -> void:
@@ -499,7 +517,7 @@ func _build_banner() -> void:
 	_banner_reward = Ui.label("", Ui.display, Ui.TITLE, Ui.CORAL_TEXT)
 	row.add_child(_banner_reward)
 	_banner_timelapse_btn = Button.new()
-	_banner_timelapse_btn.text = "Watch Timelapse"
+	_banner_timelapse_btn.text = Accessibility.t("Watch Timelapse")
 	Ui.style_button(_banner_timelapse_btn, Ui.strong, Ui.TEXT, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(18, 10))
 	_banner_timelapse_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_timelapse_btn.visible = false
@@ -515,28 +533,32 @@ func announce(title: String, line: String, reward: String, show_timelapse := fal
 	_banner_reward.text = reward
 	_banner_timelapse_btn.visible = show_timelapse
 	_banner.mouse_filter = Control.MOUSE_FILTER_STOP if show_timelapse else Control.MOUSE_FILTER_IGNORE
-	_banner.scale = Vector2(0.85, 0.85)
+	var rm := Accessibility.reduced_motion()
+	_banner.scale = Vector2.ONE if rm else Vector2(0.85, 0.85)
 	if _banner_tween: _banner_tween.kill()
 	_banner_tween = create_tween()
-	_banner_tween.tween_property(_banner, "modulate:a", 1.0, 0.18)
-	_banner_tween.parallel().tween_property(_banner, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_banner_tween.tween_property(_banner, "modulate:a", 1.0, Accessibility.transition_duration(0.18))
+	if not rm:
+		_banner_tween.parallel().tween_property(_banner, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_banner_tween.tween_interval(6.0 if show_timelapse else 3.4)
-	_banner_tween.tween_property(_banner, "modulate:a", 0.0, 0.5)
+	_banner_tween.tween_property(_banner, "modulate:a", 0.0, Accessibility.transition_duration(0.5))
 	_banner_tween.tween_callback(func() -> void:
 		_banner_timelapse_btn.visible = false
 		_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE)
 
 
 func pop_coins(amount: float, at: Vector2) -> void:
-	var l := Ui.label("+%d" % maxi(1, roundi(amount)), Ui.display, Ui.SUBHEAD + mini(int(amount / 4), 16), Ui.GOLD, 7)
+	var l := Ui.label("+%d" % maxi(1, roundi(amount)), Ui.display, Accessibility.scaled_font_size(Ui.SUBHEAD + mini(int(amount / 4), 16)), Ui.GOLD, 7)
 	_play.add_child(l)
-	l.position = at + Vector2(randf_range(-46, 30), -46)
+	var rm := Accessibility.reduced_motion()
+	l.position = at + (Vector2(-12, -38) if rm else Vector2(randf_range(-46, 30), -46))
 	var t := create_tween()
-	t.tween_property(l, "position:y", l.position.y - 62, 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	t.parallel().tween_property(l, "modulate:a", 0.0, 0.35).set_delay(0.45)
+	t.tween_property(l, "position:y", l.position.y - (22 if rm else 62), 0.55 if rm else 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(l, "modulate:a", 0.0, 0.25 if rm else 0.35).set_delay(0.3 if rm else 0.45)
 	t.tween_callback(l.queue_free)
-	_coin_label.scale = Vector2.ONE * 1.09
-	_coin_icon.scale = Vector2.ONE * 1.16
+	if not rm:
+		_coin_label.scale = Vector2.ONE * 1.09
+		_coin_icon.scale = Vector2.ONE * 1.16
 
 
 func route_hint(message: String, dt: float) -> void:
@@ -639,9 +661,9 @@ func set_grass_finder_state(is_active: bool, progress: float, distance_m := 0.0)
 	_finder_distance = distance_m
 	if _finder_btn == null: return
 	if _finder_active:
-		_finder_btn.text = "Grass · %d m  [%s]" % [maxi(1, roundi(_finder_distance)), Gamepad.glyph(&"finder")]
+		_finder_btn.text = "%s · %d m  [%s]" % [Accessibility.t("Grass"), maxi(1, roundi(_finder_distance)), Gamepad.glyph(&"finder")]
 	else:
-		_finder_btn.text = "Find Grass  [%s]" % Gamepad.glyph(&"finder")
+		_finder_btn.text = "%s  [%s]" % [Accessibility.t("Find Grass"), Gamepad.glyph(&"finder")]
 
 
 func _style_finder_button(pulse: float) -> void:
@@ -679,7 +701,7 @@ func battery_dead() -> void:
 
 func fade(out: bool) -> void:
 	var t := create_tween()
-	t.tween_property(_fade, "modulate:a", 1.0 if out else 0.0, 0.45)
+	t.tween_property(_fade, "modulate:a", 1.0 if out else 0.0, Accessibility.transition_duration(0.45))
 	await t.finished
 
 
@@ -706,7 +728,7 @@ func _build_shop() -> void:
 	panel.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var title := Ui.label("Charging", Ui.display, Ui.TITLE, Ui.INK)
+	var title := Ui.label(Accessibility.t("Charging"), Ui.display, Ui.TITLE, Ui.INK)
 	_shop_title = title
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
@@ -727,22 +749,22 @@ func _build_shop() -> void:
 	col.add_child(_shop_tabs)
 	_shop_lb = Gamepad.make_bumper_badge("LB", Ui.strong)
 	_shop_tabs.add_child(_shop_lb)
-	_tab_upgrades = _tab_button("Upgrades")
+	_tab_upgrades = _tab_button(Accessibility.t("Upgrades"))
 	_tab_upgrades.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("upgrades"))
 	_shop_tabs.add_child(_tab_upgrades)
-	_tab_contracts = _tab_button("Contracts")
+	_tab_contracts = _tab_button(Accessibility.t("Contracts"))
 	_tab_contracts.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("contracts"))
 	_shop_tabs.add_child(_tab_contracts)
-	_tab_style = _tab_button("Paint & Style")
+	_tab_style = _tab_button(Accessibility.t("Paint & Style"))
 	_tab_style.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("style"))
 	_shop_tabs.add_child(_tab_style)
-	_tab_perks = _tab_button("Season Perks")
+	_tab_perks = _tab_button(Accessibility.t("Season Perks"))
 	_tab_perks.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("perks"))
@@ -802,7 +824,7 @@ func _build_shop() -> void:
 	buddy_panel.setup(self)
 	var go := Button.new()
 	_shop_go_btn = go
-	go.text = "Back to the grass"
+	go.text = Accessibility.t("Back to the grass")
 	go.custom_minimum_size.y = 60
 	Ui.style_button(go, Ui.display, Ui.SUBHEAD, Ui.CORAL, Ui.PAPER, Ui.R_CARD, Vector2(20, 8))
 	go.pressed.connect(launch_pressed.emit)
@@ -844,12 +866,12 @@ func _build_shop() -> void:
 	Ui.style_button(_prestige_btn, Ui.display, Ui.ACTION, Ui.GOLD, Ui.INK, Ui.R_CARD, Vector2(18, 8))
 	_prestige_btn.pressed.connect(open_prestige_prompt)
 	_prestige_btn.visible = false
-	_dock_timelapse_btn.text = "Watch Timelapse"
+	_dock_timelapse_btn.text = Accessibility.t("Watch Timelapse")
 	Ui.style_button(_dock_timelapse_btn, Ui.display, Ui.ACTION, Ui.INK, Ui.PAPER, Ui.R_CARD, Vector2(20, 10))
 	_dock_timelapse_btn.pressed.connect(timelapse_pressed.emit)
 	_dock_timelapse_btn.visible = false
 	var again := Button.new()
-	again.text = "Start over"
+	again.text = Accessibility.t("Start over")
 	again.flat = true
 	again.focus_mode = Control.FOCUS_NONE
 	again.add_theme_font_override("font", Ui.strong)
@@ -914,8 +936,9 @@ func _card(id: StringName) -> Button:
 	bottom.add_child(price)
 	b.pressed.connect(func() -> void:
 		buy_pressed.emit(id)
-		b.scale = Vector2.ONE * 0.95
-		create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if not Accessibility.reduced_motion():
+			b.scale = Vector2.ONE * 0.95
+			create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		refresh_shop())
 	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
 	m.minimum_size_changed.connect(_fit_card.bind(b, m))
@@ -984,8 +1007,9 @@ func _perk_card(id: StringName) -> Button:
 	bottom.add_child(price)
 	b.pressed.connect(func() -> void:
 		perk_buy_pressed.emit(id)
-		b.scale = Vector2.ONE * 0.95
-		create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if not Accessibility.reduced_motion():
+			b.scale = Vector2.ONE * 0.95
+			create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		refresh_shop())
 	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
 	_perk_cards[id] = {button = b, effect = effect, price = price, content = m}
@@ -1033,8 +1057,8 @@ func refresh_shop() -> void:
 	_shop_tabs.visible = true
 	_tab_perks.visible = show_perks
 	if not show_perks and _shop_tab == "perks": _shop_tab = "upgrades"
-	_tab_contracts.text = "Contracts •" if Game.contracts.has_active() else "Contracts"
-	_tab_perks.text = "Season Perks (%d)" % Game.prestige.tokens
+	_tab_contracts.text = (Accessibility.t("Contracts") + " •") if Game.contracts.has_active() else Accessibility.t("Contracts")
+	_tab_perks.text = "%s (%d)" % [Accessibility.t("Season Perks"), Game.prestige.tokens]
 	_style_tabs()
 	_upgrades_view.visible = _shop_tab == "upgrades"
 	(_contracts_ui.box as Control).visible = _shop_tab == "contracts"
@@ -1065,6 +1089,7 @@ func refresh_shop() -> void:
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
 	_prestige_btn.visible = Game.prestige.can_prestige()
 	_prestige_btn.text = "Next Season (+%d seeds)" % Game.prestige.next_season_reward()
+	Accessibility.apply_text_scale(_shop)
 	Gamepad.prepare_focus_tree(_shop)
 	if _shop.visible and Gamepad.using_gamepad():
 		Gamepad.ensure_focus(_shop)
@@ -1073,7 +1098,7 @@ func refresh_shop() -> void:
 func _style_tabs() -> void:
 	var tabs: Dictionary[String, Button] = {"upgrades": _tab_upgrades, "contracts": _tab_contracts, "style": _tab_style, "perks": _tab_perks}
 	for tab in tabs:
-		tabs[tab].add_theme_font_size_override("font_size", Ui.CAPTION if _compact else Ui.SMALL)
+		Accessibility.set_base_font_size(tabs[tab], Ui.CAPTION if _compact else Ui.SMALL)
 		Ui.style_choice(tabs[tab], tab == _shop_tab, Ui.PAPER_DIM, Vector2(8, 6) if _compact else Vector2(12, 7))
 
 
@@ -1239,7 +1264,7 @@ func _build_journal_button() -> void:
 func refresh_journal_button() -> void:
 	if _journal_btn == null: return
 	var prog := Game.journal.total_progress()
-	_journal_btn.text = "[%s] Journal %d/%d" % [Gamepad.glyph(&"journal"), prog.x, prog.y]
+	_journal_btn.text = "[%s] %s %d/%d" % [Gamepad.glyph(&"journal"), Accessibility.t("Journal"), prog.x, prog.y]
 	var claimable := Game.journal.claimable_count()
 	var unread := Game.journal.unread_count()
 	if claimable > 0:
@@ -1355,7 +1380,7 @@ func _refresh_input_prompts(_gp: bool) -> void:
 	var gp := Gamepad.using_gamepad()
 	if _shop_lb: _shop_lb.visible = gp
 	if _shop_rb: _shop_rb.visible = gp
-	if _settings_btn: _settings_btn.text = "[%s] Settings" % Gamepad.glyph(&"pause")
+	if _settings_btn: _settings_btn.text = "[%s] %s" % [Gamepad.glyph(&"pause"), Accessibility.t("Settings")]
 	set_grass_finder_state(_finder_active, _last_progress, _finder_distance)
 	refresh_journal_button()
 	if gp and active_ui_root() != null:
@@ -1363,8 +1388,13 @@ func _refresh_input_prompts(_gp: bool) -> void:
 
 
 func _on_setting_changed(key: StringName, value: Variant) -> void:
-	if key == &"show_fps":
-		_fps_label.visible = bool(value)
+	match key:
+		&"show_fps":
+			_fps_label.visible = bool(value)
+		&"ui_text_scale":
+			apply_layout(_root.get_viewport_rect().size)
+		&"high_contrast_finder":
+			if _patch_pointer: _patch_pointer.queue_redraw()
 
 
 func show_play(first: bool) -> void:
@@ -1436,14 +1466,14 @@ func apply_layout(vp: Vector2) -> void:
 		if _shop_col:
 			_shop_col.add_theme_constant_override("separation", 7 if _compact else 10)
 		if _shop_title:
-			_shop_title.label_settings.font_size = Ui.HEADING if _compact else Ui.TITLE
+			Accessibility.set_base_font_size(_shop_title, Ui.HEADING if _compact else Ui.TITLE)
 		if _shop_money:
-			_shop_money.label_settings.font_size = Ui.HEADING if _compact else Ui.TITLE
+			Accessibility.set_base_font_size(_shop_money, Ui.HEADING if _compact else Ui.TITLE)
 		if _summary:
-			_summary.label_settings.font_size = Ui.SMALL if _compact else Ui.TEXT
+			Accessibility.set_base_font_size(_summary, Ui.SMALL if _compact else Ui.TEXT)
 		if _shop_go_btn:
 			_shop_go_btn.custom_minimum_size.y = 50 if _compact else 60
-			_shop_go_btn.add_theme_font_size_override("font_size", Ui.ACTION if _compact else 26)
+			Accessibility.set_base_font_size(_shop_go_btn, Ui.ACTION if _compact else 26)
 		if _shop_tabs:
 			_shop_tabs.add_theme_constant_override("separation", 6 if _compact else 8)
 		_card_height = 104.0 if _compact else 112.0
@@ -1463,6 +1493,8 @@ func apply_layout(vp: Vector2) -> void:
 		_journal_panel.apply_layout(vp)
 	if _play_prompts: _play_prompts.offset_left = 20.0 if _compact else 36.0
 	_position_onboarding_hint()
+	Accessibility.apply_text_scale(_root)
+	Accessibility.fit_hud_layout(self, vp)
 
 
 func set_patch_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float, is_finder := false) -> void:
@@ -1489,13 +1521,14 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_flow_label.text = "Flow ×%.1f" % (1.0 + flow)
 	_battery_bar.value = battery
 	var low := battery < 0.25
+	var rm := Accessibility.reduced_motion()
 	_battery_bar.color = Ui.CORAL if low else Ui.PAPER
-	_battery_icon.modulate = Ui.CORAL if low and fmod(_time, 0.5) < 0.25 else Ui.PAPER
+	_battery_icon.modulate = Ui.CORAL if low and (rm or fmod(_time, 0.5) < 0.25) else Ui.PAPER
 	_progress_bar.value = progress
 	_last_progress = progress
 	if _finder_btn:
 		_finder_highlight = progress >= 0.80 and progress < 1.0
-		_style_finder_button(0.5 + 0.5 * sin(_time * 4.2))
+		_style_finder_button(0.5 if rm else (0.5 + 0.5 * sin(_time * 4.2)))
 	Contracts.update_hud_tracker(_contract_hud)
 	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
 	_season_label.text = "Season %d  ·  ×%.2f coins  ·  %d seeds" % [Game.prestige.season, Game.prestige.total_coin_multiplier(), Game.prestige.tokens]
@@ -1511,4 +1544,4 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 		if t.id in Game.found: count += 1
 	_found_label.text = "Lost things  %d / %d" % [count, Garden.treasures().size()]
 	_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
-	(_intro.get_node("Go") as Label).modulate.a = 0.65 + 0.35 * sin(_time * 2.6)
+	(_intro.get_node("Go") as Label).modulate.a = 0.9 if rm else (0.65 + 0.35 * sin(_time * 2.6))

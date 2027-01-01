@@ -79,6 +79,7 @@ func _ready() -> void:
 	_pollen = Effects.pollen()
 	_pollen.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_pollen.visible = bool(Settings.get_value(&"pollen"))
+	_pollen.amount_ratio = Accessibility.particle_scale()
 	add_child(_pollen)
 	_zoom = clampf(float(Settings.get_value(&"camera_zoom")) / 100.0, 0.6, 1.6)
 	hud = Hud.new()
@@ -507,6 +508,8 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 			_zoom = clampf(float(value) / 100.0, 0.6, 1.6)
 		&"pollen":
 			if _pollen: _pollen.visible = bool(value)
+		&"particle_density":
+			if _pollen: _pollen.amount_ratio = Accessibility.particle_scale()
 
 
 # ---------------------------------------------------------------- earning
@@ -948,7 +951,7 @@ func _update_guide(dt: float) -> void:
 ## [position, look-at, fov, depth-of-field focus distance or 0]
 func _shot(interpolated := true) -> Array:
 	var m := mower.get_global_transform_interpolated().origin if interpolated and state == State.MOWING else mower.position
-	var shake := float(Settings.get_value(&"camera_shake")) / 100.0
+	var shake := Accessibility.camera_shake_factor()
 	match state:
 		State.TITLE:
 			return TitleScreen.camera_shot(_time)
@@ -975,7 +978,8 @@ func _snap_camera() -> void:
 func _move_camera(dt: float) -> void:
 	var s := _shot()
 	_cam_blend = minf(_cam_blend + dt / 2.2, 1.0)
-	var k := 1.0 - exp(-dt * lerpf(0.9, 5.5, _cam_blend * _cam_blend))
+	var blend_rate := 3.4 if Accessibility.reduced_motion() else lerpf(0.9, 5.5, _cam_blend * _cam_blend)
+	var k := 1.0 - exp(-dt * blend_rate)
 	_cam_pos = _cam_pos.lerp(s[0], k)
 	_cam_look = _cam_look.lerp(s[1], k)
 	camera.fov = lerpf(camera.fov, s[2], k)

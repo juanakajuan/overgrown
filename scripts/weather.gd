@@ -195,8 +195,8 @@ func _snap_weights() -> void:
 
 func _update_hud() -> void:
 	if not _hud_label: return
-	var suffix := " · Golden" if golden_progress >= 0.45 else ""
-	_hud_label.text = state_name() + suffix
+	var suffix := (" · " + Accessibility.t("Golden")) if golden_progress >= 0.45 else ""
+	_hud_label.text = Accessibility.t(state_name()) + suffix
 	if _hud_icon:
 		_hud_icon.state = state
 		_hud_icon.golden = golden_progress
@@ -409,11 +409,13 @@ func _update_visuals(dt: float, lawn: Lawn, anchor: Vector3) -> void:
 				_beam_mats[i].albedo_color = Color(beam_col.r, beam_col.g, beam_col.b, alpha)
 
 	# 2. Morning Dew sparkles on uncut grass
+	var density := Accessibility.particle_scale()
 	var dew_on := _blend_weights.y > 0.15
 	if _dew_particles:
 		_dew_particles.position = focus
 		_dew_particles.emitting = dew_on
 		_dew_particles.visible = dew_on
+		_dew_particles.amount_ratio = density
 	if _dew_node:
 		_dew_node.visible = dew_on and lawn != null
 		if _dew_node.visible:
@@ -421,11 +423,12 @@ func _update_visuals(dt: float, lawn: Lawn, anchor: Vector3) -> void:
 			if _dew_refresh_cd <= 0.0 or _dew_spots.is_empty():
 				_dew_refresh_cd = 0.25
 				_refresh_dew_spots(lawn, Vector2(focus.x, focus.z))
-			var count := mini(_dew_spots.size(), _dew_mm.instance_count)
+			var max_dew := maxi(1, roundi(float(_dew_mm.instance_count) * density))
+			var count := mini(_dew_spots.size(), max_dew)
 			_dew_mm.visible_instance_count = count
 			for i in count:
 				var p := _dew_spots[i]
-				var twinkle := 0.35 + 0.65 * pow(0.5 + 0.5 * sin(_time * 3.8 + i * 2.37), 2.0)
+				var twinkle := 0.72 if Accessibility.reduced_motion() else (0.35 + 0.65 * pow(0.5 + 0.5 * sin(_time * 3.8 + i * 2.37), 2.0))
 				var s := twinkle * _blend_weights.y
 				_dew_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), p))
 
@@ -435,12 +438,12 @@ func _update_visuals(dt: float, lawn: Lawn, anchor: Vector3) -> void:
 		_rain_particles.position = focus
 		_rain_particles.emitting = rain_on
 		_rain_particles.visible = rain_on
-		_rain_particles.amount_ratio = clampf(rain_intensity, 0.0, 1.0)
+		_rain_particles.amount_ratio = clampf(rain_intensity * density, 0.0, 1.0)
 	if _rain_splashes:
 		_rain_splashes.position = focus
 		_rain_splashes.emitting = rain_on
 		_rain_splashes.visible = rain_on
-		_rain_splashes.amount_ratio = clampf(rain_intensity, 0.0, 1.0)
+		_rain_splashes.amount_ratio = clampf(rain_intensity * density, 0.0, 1.0)
 
 
 func _refresh_dew_spots(lawn: Lawn, center: Vector2) -> void:
