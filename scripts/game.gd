@@ -263,6 +263,7 @@ func start_next_season() -> int:
 	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
+	for id: String in lawn_progress: lawn_progress[id] = 0.0
 	found.clear()
 	hints_done.clear()
 	for id in UPGRADES:
@@ -272,6 +273,7 @@ func start_next_season() -> int:
 	coins_changed.emit(coins)
 	prestige_changed.emit()
 	contracts_changed.emit()
+	cosmetics_changed.emit()
 	return awarded
 
 
@@ -316,25 +318,21 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 		var mask: PackedByteArray = masks[id]
 		if not mask.is_empty():
 			lawns[id] = {mask = Marshalls.raw_to_base64(mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = mask.size()}
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
-	if f == null: return
-	f.store_string(JSON.stringify({
+	var payload := JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		hints_done = hints_done,
 		buddy_modes = buddy_modes, buddy_styles = BuddyRoles.styles_to_json(buddy_styles),
 		orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
 		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
-		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
+		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()})
+	SaveSlots.write_atomic(save_path, payload)
 
 
 func load_game() -> PackedByteArray:
 	if not persist: return PackedByteArray()
-	if not FileAccess.file_exists(save_path):
-		clear_state()
-		return PackedByteArray()
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
+	var data := SaveSlots.read_save_dict(save_path)
+	if data.is_empty():
 		clear_state()
 		return PackedByteArray()
 	prestige.from_dict(data.get("prestige", null))
@@ -449,5 +447,5 @@ func clear_state() -> void:
 
 func reset() -> void:
 	clear_state()
-	if persist and FileAccess.file_exists(save_path):
-		DirAccess.remove_absolute(save_path)
+	if persist:
+		SaveSlots.remove_files(save_path)
