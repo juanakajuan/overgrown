@@ -19,6 +19,7 @@ var _water_amb_player: AudioStreamPlayer
 var _proc_streams: Dictionary[StringName, AudioStreamWAV] = {}
 var _tweens: Array[Tween] = []
 var _shutting_down := false
+var _dummy_audio := false
 var _last_bramble := -1.0
 var _last_reed := -1.0
 var _last_splash := -1.0
@@ -38,6 +39,7 @@ var _amb_time := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_dummy_audio = AudioServer.get_driver_name() == "Dummy"
 	for i in 14:
 		var p := AudioStreamPlayer.new()
 		p.bus = &"SFX"
@@ -72,7 +74,7 @@ func _loop(file: String, db: float, bus := &"Master") -> AudioStreamPlayer:
 	p.volume_db = db
 	p.bus = bus
 	add_child(p)
-	p.play()
+	if not _dummy_audio: p.play()
 	return p
 
 
@@ -82,7 +84,7 @@ func _loop_wav(stream: AudioStreamWAV, db: float, bus: StringName) -> AudioStrea
 	p.volume_db = db
 	p.bus = bus
 	add_child(p)
-	p.play()
+	if not _dummy_audio: p.play()
 	return p
 
 
@@ -413,7 +415,7 @@ func _play_wav(stream: AudioStreamWAV, db: float, pitch: float) -> void:
 	p.stream = stream
 	p.volume_db = db
 	p.pitch_scale = pitch
-	p.play()
+	if not _dummy_audio: p.play()
 
 
 func _play_amb(stream: AudioStreamWAV, db: float, pitch: float) -> void:
@@ -424,7 +426,7 @@ func _play_amb(stream: AudioStreamWAV, db: float, pitch: float) -> void:
 	p.stream = stream
 	p.volume_db = db
 	p.pitch_scale = pitch
-	p.play()
+	if not _dummy_audio: p.play()
 
 
 func play_bramble_crunch(intensity := 1.0) -> void:
@@ -472,7 +474,7 @@ func play_upgrade_fanfare() -> void:
 
 func set_ambient_state(lawn_id: String, restoration: float) -> void:
 	ambient_lawn = lawn_id
-	ambient_restoration = clampf(restoration, 0.0, 1.0)
+	ambient_restoration = 0.0 if (is_nan(restoration) or is_inf(restoration)) else clampf(restoration, 0.0, 1.0)
 	ambient_breeze_db = lerpf(-26.0, -21.0, ambient_restoration)
 	if lawn_id == "pond":
 		ambient_water_db = lerpf(-22.0, -15.0, ambient_restoration)
@@ -523,7 +525,7 @@ func play(file: String, db := 0.0, pitch := 1.0) -> void:
 	p.stream = load(DIR + file + ".ogg")
 	p.volume_db = db
 	p.pitch_scale = pitch
-	p.play()
+	if not _dummy_audio: p.play()
 
 
 func snip(intensity: float) -> void:
@@ -584,6 +586,12 @@ func shutdown() -> void:
 		if p:
 			p.stop()
 			p.stream = null
+	var bus := AudioServer.get_bus_index("Music")
+	if bus != -1 and _music_filter:
+		for i in range(AudioServer.get_bus_effect_count(bus) - 1, -1, -1):
+			if AudioServer.get_bus_effect(bus, i) == _music_filter:
+				AudioServer.remove_bus_effect(bus, i)
+	_music_filter = null
 	_proc_streams.clear()
 
 

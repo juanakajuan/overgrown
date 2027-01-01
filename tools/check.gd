@@ -280,10 +280,11 @@ func _orchard() -> void:
 	Game.coins = wallet
 	expect("buying Bramble Mulcher raises cut power to 2", bought_t2)
 	var apple: Vector2 = main.garden.orchard._fallen.keys()[0]
+	var before_squish: int = Sfx.sfx_counts.get(&"apple_squish", 0)
 	main.lawn.cut(apple, 0.25, Vector2.UP, 3)
 	await wait(0.1)
 	expect("apple pays and boosts flow", Game.coins >= wallet + 35 and main.flow >= 0.17)
-	expect("harvesting an apple plays the squish sfx", Sfx.sfx_counts.get(&"apple_squish", 0) > 0)
+	expect("harvesting an apple plays the squish sfx", Sfx.sfx_counts.get(&"apple_squish", 0) > before_squish)
 	main.lawn.cut(Orchard.FINDS[0].spot, 0.5, Vector2.UP, 3)
 	await wait(0.1)
 	await main._power_down()
@@ -370,10 +371,11 @@ func _pond() -> void:
 	main._buy(&"reed_cutter")
 	expect("Reed Cutter improves marsh speed", Game.shallow_speed() > slow_before and Game.levels[&"reed_cutter"] == 1)
 	wallet = Game.coins
+	var before_slice: int = Sfx.sfx_counts.get(&"reed_slice", 0)
 	main.lawn.cut(reed_pos, 0.35, Vector2.UP)
 	await wait(0.1)
 	expect("harvesting a reed pays bonus coins and boosts flow", not main.garden.pond.reeds.has(reed_pos) and Game.coins >= wallet + Game.reed_reward() and main.flow >= 0.13)
-	expect("harvesting a reed plays the slice sfx", Sfx.sfx_counts.get(&"reed_slice", 0) > 0)
+	expect("harvesting a reed plays the slice sfx", Sfx.sfx_counts.get(&"reed_slice", 0) > before_slice)
 	var splash_spot := Vector2.INF
 	for z in range(-16, 16):
 		for x in range(-16, 16):
@@ -384,11 +386,13 @@ func _pond() -> void:
 		if splash_spot != Vector2.INF: break
 	expect("Pond has a shallow water edge to splash at", splash_spot != Vector2.INF)
 	if splash_spot != Vector2.INF:
+		var before_splash: int = Sfx.sfx_counts.get(&"water_splash", 0)
 		main.mower.place(splash_spot, 0)
 		main.mower.velocity = Vector2(1.5, 0)
 		main._splash_fx_cd = 0.0
+		Sfx._last_splash = -1.0
 		main._process(0.016)
-		expect("driving through the shallow edge plays the water splash sfx", Sfx.sfx_counts.get(&"water_splash", 0) > 0)
+		expect("driving through the shallow edge plays the water splash sfx", Sfx.sfx_counts.get(&"water_splash", 0) > before_splash)
 	# Pond treasure and restoration.
 	main.lawn.cut(Pond.FINDS[0].spot, 0.45, Vector2.UP)
 	await wait(0.1)
