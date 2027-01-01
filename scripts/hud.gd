@@ -6,6 +6,7 @@ signal travel_pressed(target: String)
 signal launch_pressed
 signal buy_pressed(id: StringName)
 signal perk_buy_pressed(id: StringName)
+signal cosmetic_selected(slot: StringName, id: StringName)
 signal next_season_pressed
 signal journal_claim_pressed(reward_id: StringName)
 signal reset_pressed
@@ -66,9 +67,11 @@ var _season_badge: PanelContainer
 var _season_label: Label
 var _shop_tabs: HBoxContainer
 var _tab_upgrades: Button
+var _tab_style: Button
 var _tab_perks: Button
 var _shop_tab := "upgrades"
 var _upgrades_grid: GridContainer
+var _style_ui: Dictionary = {}
 var _perks_box: VBoxContainer
 var _perks_summary: Label
 var _perk_cards: Dictionary[StringName, Dictionary] = {}
@@ -336,6 +339,7 @@ func _build_play() -> void:
 
 	_progress_label = _label("Front lawn", _strong, 19, PAPER, 8)
 	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_progress_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_progress_label, _play, Vector2(0.5, 0), Vector2(-200, 32), Vector2(400, 28))
 	_progress_bar = Bar.new()
 	_progress_bar.color = Color("a9cf4e")
@@ -359,6 +363,7 @@ func _build_play() -> void:
 	_route_hint = _label("", _strong, 21, GOLD, 5)
 	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 19, Vector2(14, 7)))
 	_route_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_route_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_route_hint, _play, Vector2(0.5, 1), Vector2(-160, -134), Vector2(320, 40))
 	_patch_pointer = PatchPointer.new()
 	_patch_pointer.font = _strong
@@ -366,6 +371,7 @@ func _build_play() -> void:
 	_season_badge = PanelContainer.new()
 	_season_badge.add_theme_stylebox_override("panel", _box(Color(0.14, 0.17, 0.09, 0.78), 14, Vector2(14, 3)))
 	_season_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_season_badge, _play, Vector2(0.5, 0), Vector2(-170, 88), Vector2(340, 28))
 	_season_label = _label("", _strong, 15, GOLD)
 	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -399,6 +405,7 @@ func _build_intro() -> void:
 func _build_banner() -> void:
 	_banner = PanelContainer.new()
 	_banner.add_theme_stylebox_override("panel", _box(PAPER, 26, Vector2(34, 20), 22))
+	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_banner, _root, Vector2(0.5, 1), Vector2(-310, -238), Vector2(620, 118))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 24)
@@ -509,6 +516,11 @@ func _build_shop() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("upgrades"))
 	_shop_tabs.add_child(_tab_upgrades)
+	_tab_style = _tab_button("Paint & Style")
+	_tab_style.pressed.connect(func() -> void:
+		Sfx.play("click", -16, 1.1)
+		set_shop_tab("style"))
+	_shop_tabs.add_child(_tab_style)
 	_tab_perks = _tab_button("Season Perks")
 	_tab_perks.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
@@ -522,6 +534,8 @@ func _build_shop() -> void:
 	col.add_child(_upgrades_grid)
 	for id in Game.UPGRADES:
 		if id not in Game.BUDDY_PARTS: _upgrades_grid.add_child(_card(id))
+	_style_ui = Cosmetics.build_shop_ui(self, func(slot: StringName, id: StringName) -> void: cosmetic_selected.emit(slot, id))
+	col.add_child(_style_ui.root)
 	_perks_box = VBoxContainer.new()
 	_perks_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_perks_box.add_theme_constant_override("separation", 12)
@@ -748,13 +762,16 @@ func refresh_shop() -> void:
 		b.add_theme_stylebox_override("hover", hover)
 		b.add_theme_stylebox_override("pressed", hover)
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
-	var show_tabs := Game.prestige.is_perks_tab_visible()
-	_shop_tabs.visible = show_tabs
-	if not show_tabs: _shop_tab = "upgrades"
+	var show_perks := Game.prestige.is_perks_tab_visible()
+	_shop_tabs.visible = true
+	_tab_perks.visible = show_perks
+	if not show_perks and _shop_tab == "perks": _shop_tab = "upgrades"
 	_tab_perks.text = "Season Perks (%d)" % Game.prestige.tokens
 	_style_tabs()
 	_upgrades_grid.visible = _shop_tab == "upgrades"
+	(_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
+	Cosmetics.refresh_shop_ui(self, _style_ui)
 	_perks_summary.text = "Season %d  ·  %d Season Seeds  ·  Grass +%d%% tough  ·  ×%.2f coins" % [Game.prestige.season, Game.prestige.tokens, roundi(Game.prestige.toughness_bonus() * 100.0), Game.prestige.total_coin_multiplier()]
 	for id in _perk_cards:
 		var c := _perk_cards[id]
@@ -781,7 +798,7 @@ func refresh_shop() -> void:
 
 
 func _style_tabs() -> void:
-	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_perks, "perks"]]:
+	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_style, "style"], [_tab_perks, "perks"]]:
 		var btn: Button = pair[0]
 		var active: bool = _shop_tab == pair[1]
 		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
@@ -792,8 +809,9 @@ func _style_tabs() -> void:
 
 
 func set_shop_tab(tab: String) -> void:
-	_shop_tab = "perks" if tab == "perks" else "upgrades"
+	_shop_tab = tab if tab in ["upgrades", "style", "perks"] else "upgrades"
 	_upgrades_grid.visible = _shop_tab == "upgrades"
+	if not _style_ui.is_empty(): (_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
 	_style_tabs()
 

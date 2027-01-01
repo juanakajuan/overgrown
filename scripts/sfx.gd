@@ -18,6 +18,7 @@ var _amb_next := 0
 var _ambience_base: AudioStreamPlayer
 var _breeze_player: AudioStreamPlayer
 var _water_amb_player: AudioStreamPlayer
+var _rain_player: AudioStreamPlayer
 var _proc_streams: Dictionary[StringName, AudioStreamWAV] = {}
 var _tweens: Array[Tween] = []
 var _shutting_down := false
@@ -35,6 +36,8 @@ var ambient_bird_gain := 0.0
 var ambient_frog_gain := 0.0
 var ambient_water_db := -60.0
 var ambient_breeze_db := -26.0
+var ambient_rain_db := -60.0
+var _weather_rain := 0.0
 var sfx_counts: Dictionary[StringName, int] = {}
 var _bird_timer := 2.4
 var _frog_timer := 3.2
@@ -67,6 +70,7 @@ func _ready() -> void:
 	_build_procedural_streams()
 	_breeze_player = _loop_wav(_proc_streams[&"breeze"], -26.0, &"Ambience")
 	_water_amb_player = _loop_wav(_proc_streams[&"water_lap"], -60.0, &"Ambience")
+	_rain_player = _loop_wav(_proc_streams[&"rain"], -60.0, &"Ambience")
 	set_ambient_state("front", 0.0)
 
 
@@ -144,6 +148,7 @@ func _build_procedural_streams() -> void:
 	_proc_streams[&"flow_drop"] = _make_wav(_synth_flow_chime([392.00, 293.66], 0.060, 0.32), false)
 	_proc_streams[&"breeze"] = _make_wav(_synth_breeze(3.0), true)
 	_proc_streams[&"water_lap"] = _make_wav(_synth_water_lap(3.0), true)
+	_proc_streams[&"rain"] = _make_wav(_synth_rain(3.0), true)
 	_proc_streams[&"bird_0"] = _make_wav(_synth_bird(0.28, 0, [[0.0, 0.08, 3900.0, 3200.0], [0.10, 0.12, 2900.0, 3600.0]]), false)
 	_proc_streams[&"bird_1"] = _make_wav(_synth_bird(0.34, 1, [[0.0, 0.07, 3200.0, 4100.0], [0.09, 0.08, 4100.0, 3000.0], [0.19, 0.11, 2800.0, 3400.0]]), false)
 	_proc_streams[&"bird_2"] = _make_wav(_synth_bird(0.38, 2, [[0.0, 0.09, 2700.0, 3400.0], [0.11, 0.09, 3500.0, 4100.0], [0.22, 0.12, 3900.0, 2800.0]]), false)
@@ -387,6 +392,28 @@ func _synth_water_lap(duration: float) -> PackedFloat32Array:
 	return _normalize(buf, 0.32)
 
 
+func _synth_rain(duration: float) -> PackedFloat32Array:
+	var n := int(SAMPLE_RATE * duration)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1660
+	var lp1 := 0.0
+	var lp2 := 0.0
+	var hp := 0.0
+	var prev := 0.0
+	for i in n:
+		var x := rng.randf_range(-1.0, 1.0)
+		lp1 += (x - lp1) * 0.22
+		lp2 += (lp1 - lp2) * 0.16
+		hp = 0.78 * (hp + x - prev)
+		prev = x
+		var patter := hp * (0.28 if rng.randf() < 0.015 else 0.05)
+		buf[i] = lp2 * 0.85 + patter
+	_crossfade_loop(buf, 0.12)
+	return _normalize(buf, 0.30)
+
+
 func _synth_bird(duration: float, seed_val: int, syllables: Array) -> PackedFloat32Array:
 	var n := int(SAMPLE_RATE * duration)
 	var buf := PackedFloat32Array()
@@ -512,6 +539,11 @@ func set_ambient_state(lawn_id: String, restoration: float) -> void:
 		ambient_bird_gain = clampf(remap(ambient_restoration, 0.10, 0.95, 0.05, 1.0), 0.0, 1.0)
 
 
+func set_weather_rain(intensity: float) -> void:
+	_weather_rain = clampf(intensity, 0.0, 1.0)
+	ambient_rain_db = -60.0 if _weather_rain <= 0.01 else lerpf(-34.0, -15.5, _weather_rain)
+
+
 func _process(dt: float) -> void:
 	if _shutting_down: return
 	_amb_time += dt
@@ -519,6 +551,8 @@ func _process(dt: float) -> void:
 		_breeze_player.volume_db = lerpf(_breeze_player.volume_db, ambient_breeze_db + sin(_amb_time * 0.45) * 1.4, 1.0 - exp(-dt * 2.5))
 	if _water_amb_player:
 		_water_amb_player.volume_db = lerpf(_water_amb_player.volume_db, ambient_water_db, 1.0 - exp(-dt * 3.0))
+	if _rain_player:
+		_rain_player.volume_db = lerpf(_rain_player.volume_db, ambient_rain_db, 1.0 - exp(-dt * 2.8))
 	if ambient_bird_gain > 0.02:
 		_bird_timer -= dt
 		if _bird_timer <= 0.0:
@@ -637,7 +671,7 @@ func shutdown() -> void:
 		if p:
 			p.stop()
 			p.stream = null
-	for p in [_motor, _music, _ambience_base, _breeze_player, _water_amb_player]:
+	for p in [_motor, _music, _ambience_base, _breeze_player, _water_amb_player, _rain_player]:
 		if p:
 			p.stop()
 			p.stream = null

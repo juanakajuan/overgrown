@@ -86,6 +86,13 @@ func _run_standalone() -> void:
 	assert(main._battery < 1)
 	menu.season_slider.value = 2
 	menu.tokens_slider.value = 5
+	menu.weather_choice.select(3)
+	menu._on_weather_selected(3)
+	menu.golden_slider.value = 80
+	assert(main.weather.state == Weather.State.RAIN and is_equal_approx(main.weather.golden_progress, 0.8))
+	menu.weather_choice.select(0)
+	menu._on_weather_selected(0)
+	menu.golden_slider.value = -1
 	var battery_before := Game.battery_seconds()
 	menu.perks[&"head_start_battery"].value = 2
 	assert(Game.prestige.season == 2 and Game.prestige.tokens == 5 and Game.prestige.perk_level(&"head_start_battery") == 2)
@@ -94,6 +101,10 @@ func _run_standalone() -> void:
 	assert(Game.journal.total_progress().x == Game.journal.total_progress().y)
 	menu._on_journal_reset()
 	assert(Game.journal.total_progress().x == 0)
+	menu.cosmetic_choices[&"paint"].select(2)
+	menu.cosmetic_choices[&"paint"].item_selected.emit(2)
+	menu.unlock_cosmetics.button_pressed = true
+	assert(Game.cosmetics.equipped_id(&"paint") == &"orchard_red" and Game.cosmetics.unlock_all)
 	assert(not menu.dirty and not Game.persist and not Settings.persist)
 	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
 	Settings.save_settings()
@@ -135,13 +146,24 @@ func _run_inplace() -> void:
 	var season_before := Game.prestige.season
 	var harvest_before := Game.prestige.perk_level(&"harvest_multiplier")
 	var journal_before := Game.journal.total_progress().x
+	var weather_override_before: int = main.weather.override_state
+	var golden_override_before: float = main.weather.golden_override
 	var test_season := 3 if season_before != 3 else 2
 	var test_harvest := 2 if harvest_before != 2 else 1
 	menu.season_slider.value = test_season
 	menu.perks[&"harvest_multiplier"].value = test_harvest
 	menu._on_journal_fill()
 	assert(Game.journal.total_progress().x == Game.journal.total_progress().y)
+	menu.weather_choice.select(2)
+	menu._on_weather_selected(2)
+	menu.golden_slider.value = 75
+	assert(main.weather.state == Weather.State.DEW and is_equal_approx(main.weather.golden_progress, 0.75))
 	assert(Game.prestige.season == test_season and Game.prestige.perk_level(&"harvest_multiplier") == test_harvest and menu.dirty and Game.prestige.toughness_bonus() > 0 and Game.prestige.harvest_coin_multiplier() > 1.0)
+	var paint_before := Game.cosmetics.equipped_id(&"paint")
+	menu.cosmetic_choices[&"paint"].select(3)
+	menu.cosmetic_choices[&"paint"].item_selected.emit(3)
+	menu.unlock_cosmetics.button_pressed = true
+	assert(Game.cosmetics.equipped_id(&"paint") == &"pond_teal" and Game.cosmetics.unlock_all)
 	menu.battery.button_pressed = true
 	assert(main._battery == 1.0)
 	menu._apply()
@@ -158,6 +180,8 @@ func _run_inplace() -> void:
 	assert(Game.levels[&"blades"] == blades_before and main.buddies.size() == buddies_before and not menu.badge.visible)
 	assert(Game.prestige.season == season_before and Game.prestige.perk_level(&"harvest_multiplier") == harvest_before and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk())
 	assert(Game.journal.total_progress().x == journal_before)
+	assert(Game.cosmetics.equipped_id(&"paint") == paint_before and not Game.cosmetics.unlock_all)
+	assert(main.weather.override_state == weather_override_before and is_equal_approx(main.weather.golden_override, golden_override_before))
 	assert(main.mower.ground().is_equal_approx(pos_before) and is_equal_approx(Game.coins, coins_before))
 	assert(main.lawn.cut_cells == cells_before and is_equal_approx(main._battery, bat_before))
 	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
