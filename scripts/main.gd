@@ -198,6 +198,7 @@ func launch() -> void:
 	state = State.MOWING
 	_battery = 1.0
 	flow = 0.0
+	Sfx.reset_flow()
 	trip = {coins = 0.0, start = lawn.progress(), flow = 0.0}
 	mower.charge = 1.0
 	mower.active = true
@@ -278,6 +279,7 @@ func _start_next_season() -> void:
 	_pending = 0
 	_grace = 0
 	flow = 0.0
+	Sfx.reset_flow()
 	_battery = 1.0
 	mower.charge = 1.0
 	trip = {coins = 0.0, start = 0.0, flow = 0.0}
@@ -476,6 +478,7 @@ func _process(dt: float) -> void:
 		_grace -= dt
 		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
+		Sfx.update_flow(flow, Game.max_flow())
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
 			hud.pop_coins(_pending, camera.unproject_position(mower.position + Vector3.UP * 0.35))
@@ -512,6 +515,7 @@ func _process(dt: float) -> void:
 	else:
 		mower.want = Vector2.ZERO
 		flow = 0.0
+		Sfx.reset_flow()
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
 	Sfx.set_ambient_state(Game.lawn_id, lawn.progress())
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())

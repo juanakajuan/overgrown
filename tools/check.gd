@@ -197,6 +197,25 @@ func _check_audio_and_feel() -> void:
 	expect("reed slice sfx records a play", Sfx.sfx_counts.get(&"reed_slice", 0) >= 1)
 	expect("water splash sfx records a play", Sfx.sfx_counts.get(&"water_splash", 0) >= 1)
 	expect("apple squish sfx records a play", Sfx.sfx_counts.get(&"apple_squish", 0) >= 1)
+	Sfx.reset_flow()
+	Sfx._last_flow_chime = -1.0
+	var tier_before: int = Sfx.sfx_counts.get(&"flow_tier", 0)
+	var drop_before: int = Sfx.sfx_counts.get(&"flow_drop", 0)
+	Sfx.update_flow(0.30, 1.0)
+	expect("crossing first flow tier chimes once", Sfx.flow_tier == 1 and Sfx.sfx_counts.get(&"flow_tier", 0) == tier_before + 1)
+	Sfx._last_flow_chime = -1.0
+	Sfx.update_flow(1.0, 1.0)
+	var max_count: int = Sfx.sfx_counts.get(&"flow_tier", 0)
+	expect("reaching max flow chimes once", Sfx.flow_tier == 4 and max_count == tier_before + 2)
+	Sfx._last_flow_chime = -1.0
+	Sfx.update_flow(1.0, 1.0)
+	Sfx.update_flow(0.95, 1.0)
+	Sfx.update_flow(1.0, 1.0)
+	expect("staying near max flow does not re-chime", Sfx.flow_tier == 4 and Sfx.sfx_counts.get(&"flow_tier", 0) == max_count)
+	Sfx.update_flow(0.0, 1.0)
+	expect("losing flow plays the drop cue once", Sfx.flow_tier == 0 and Sfx.sfx_counts.get(&"flow_drop", 0) == drop_before + 1)
+	Sfx.update_flow(0.0, 1.0)
+	expect("staying at zero flow does not replay drop cue", Sfx.sfx_counts.get(&"flow_drop", 0) == drop_before + 1)
 	for fx in [Effects.bramble_debris(main, Vector3.ZERO), Effects.reed_debris(main, Vector3.ZERO), Effects.water_splash(main, Vector3.ZERO), Effects.apple_squish(main, Vector3.ZERO)]:
 		expect("debris effect emits particles", fx is GPUParticles3D and (fx as GPUParticles3D).emitting)
 		fx.queue_free()

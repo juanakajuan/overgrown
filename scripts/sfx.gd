@@ -3,6 +3,8 @@ extends Node
 
 const DIR := "res://assets/audio/"
 const SAMPLE_RATE := 22050
+const FLOW_TIERS: Array[float] = [0.25, 0.50, 0.75, 0.99]
+const FLOW_HYSTERESIS := 0.08
 
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
@@ -24,7 +26,9 @@ var _last_bramble := -1.0
 var _last_reed := -1.0
 var _last_splash := -1.0
 var _last_apple := -1.0
+var _last_flow_chime := -1.0
 
+var flow_tier := 0
 var ambient_lawn := "front"
 var ambient_restoration := 0.0
 var ambient_bird_gain := 0.0
@@ -133,6 +137,11 @@ func _build_procedural_streams() -> void:
 	_proc_streams[&"water_splash"] = _make_wav(_synth_splash(0.26), false)
 	_proc_streams[&"apple_squish"] = _make_wav(_synth_apple(0.19), false)
 	_proc_streams[&"upgrade_fanfare"] = _make_wav(_synth_fanfare(0.62), false)
+	_proc_streams[&"flow_tier_1"] = _make_wav(_synth_flow_chime([261.63, 392.00], 0.045, 0.34), false)
+	_proc_streams[&"flow_tier_2"] = _make_wav(_synth_flow_chime([293.66, 440.00, 587.33], 0.045, 0.40), false)
+	_proc_streams[&"flow_tier_3"] = _make_wav(_synth_flow_chime([329.63, 493.88, 659.25], 0.042, 0.44), false)
+	_proc_streams[&"flow_tier_4"] = _make_wav(_synth_flow_chime([392.00, 493.88, 587.33, 783.99], 0.040, 0.56), false)
+	_proc_streams[&"flow_drop"] = _make_wav(_synth_flow_chime([392.00, 293.66], 0.060, 0.32), false)
 	_proc_streams[&"breeze"] = _make_wav(_synth_breeze(3.0), true)
 	_proc_streams[&"water_lap"] = _make_wav(_synth_water_lap(3.0), true)
 	_proc_streams[&"bird_0"] = _make_wav(_synth_bird(0.28, 0, [[0.0, 0.08, 3900.0, 3200.0], [0.10, 0.12, 2900.0, 3600.0]]), false)
@@ -309,6 +318,23 @@ func _synth_fanfare(duration: float) -> PackedFloat32Array:
 			var s := sin(ph) + 0.28 * sin(2.0 * ph) + 0.12 * sin(3.0 * ph)
 			buf[i] += s * env
 	return _normalize(buf, 0.80)
+
+
+func _synth_flow_chime(notes: Array[float], step_delay: float, duration: float) -> PackedFloat32Array:
+	var n := int(SAMPLE_RATE * duration)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for k in notes.size():
+		var start_i := int(k * step_delay * SAMPLE_RATE)
+		var f := notes[k]
+		var end_i := mini(start_i + int(0.36 * SAMPLE_RATE), n)
+		for i in range(start_i, end_i):
+			var lt := float(i - start_i) / SAMPLE_RATE
+			var env := minf(lt / 0.016, 1.0) * exp(-lt * 7.2)
+			var ph := TAU * f * lt
+			var s := sin(ph) + 0.14 * sin(2.0 * ph)
+			buf[i] += s * env
+	return _normalize(buf, 0.72)
 
 
 func _synth_breeze(duration: float) -> PackedFloat32Array:
@@ -536,12 +562,41 @@ func snip(intensity: float) -> void:
 	play("cut_%d" % randi_range(1, 3), lerpf(-22, -13, intensity), randf_range(0.85, 1.25))
 
 
-## Climbs a pentatonic scale as the flow builds.
-func coin(flow: float) -> void:
+## Quiet flat-pitched coin tick; flow state is signaled by milestone chimes instead.
+func coin(_flow := 0.0) -> void:
 	if _shutting_down: return
-	const SCALE := [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
-	var step: int = SCALE[clampi(int(flow * SCALE.size()), 0, SCALE.size() - 1)]
-	play("coin", -17, 0.75 * pow(2.0, step / 12.0))
+	play("coin", -24.0, randf_range(0.78, 0.86))
+
+
+func update_flow(flow: float, max_flow := 1.0) -> void:
+	if _shutting_down: return
+	var frac := clampf(flow / maxf(max_flow, 0.001), 0.0, 1.0)
+	if frac <= 0.01:
+		if flow_tier >= 1:
+			flow_tier = 0
+			sfx_counts[&"flow_drop"] = sfx_counts.get(&"flow_drop", 0) + 1
+			_play_wav(_proc_streams[&"flow_drop"], -20.0, 1.0)
+		return
+	var target := 0
+	for i in FLOW_TIERS.size():
+		if frac >= FLOW_TIERS[i]:
+			target = i + 1
+	if target > flow_tier:
+		flow_tier = target
+		var now := Time.get_ticks_msec() / 1000.0
+		if _last_flow_chime < 0.0 or now - _last_flow_chime >= 0.30:
+			_last_flow_chime = now
+			sfx_counts[&"flow_tier"] = sfx_counts.get(&"flow_tier", 0) + 1
+			var stream: AudioStreamWAV = _proc_streams.get(StringName("flow_tier_%d" % flow_tier))
+			if stream:
+				_play_wav(stream, lerpf(-15.5, -12.5, float(flow_tier - 1) / 3.0), 1.0)
+	elif target < flow_tier:
+		while flow_tier > target and frac < FLOW_TIERS[flow_tier - 1] - FLOW_HYSTERESIS:
+			flow_tier -= 1
+
+
+func reset_flow() -> void:
+	flow_tier = 0
 
 
 func motor(throttle: float, load_: float) -> void:
@@ -593,6 +648,7 @@ func shutdown() -> void:
 				AudioServer.remove_bus_effect(bus, i)
 	_music_filter = null
 	_proc_streams.clear()
+	flow_tier = 0
 
 
 func _exit_tree() -> void:
