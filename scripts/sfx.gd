@@ -37,7 +37,7 @@ var ambient_breeze_db := -26.0
 var ambient_rain_db := -60.0
 var _weather_rain := 0.0
 var sfx_counts: Dictionary[StringName, int] = {}
-var _bird_timer := 2.4
+var _bird_timer := 8.5
 var _frog_timer := 3.2
 var _amb_time := 0.0
 
@@ -56,7 +56,7 @@ func _ready() -> void:
 		add_child(ap)
 		_amb_pool.append(ap)
 	_motor = _loop("motor_loop", -60, &"SFX")
-	_ambience_base = _loop("ambience", -13, &"Ambience")
+	_ambience_base = _loop("ambience", -15.5, &"Ambience")
 	_build_procedural_streams()
 	_breeze_player = _loop_wav(_proc_streams[&"breeze"], -26.0, &"Ambience")
 	_water_amb_player = _loop_wav(_proc_streams[&"water_lap"], -60.0, &"Ambience")
@@ -579,8 +579,8 @@ func _process(dt: float) -> void:
 		if _bird_timer <= 0.0:
 			var stream: AudioStreamWAV = _proc_streams.get(StringName("bird_%d" % randi_range(0, 2)))
 			if stream:
-				_play_amb(stream, lerpf(-28.0, -15.0, ambient_bird_gain), randf_range(0.92, 1.12))
-			_bird_timer = lerpf(8.5, 2.6, ambient_bird_gain) * randf_range(0.75, 1.35)
+				_play_amb(stream, lerpf(-30.0, -19.0, ambient_bird_gain), randf_range(0.92, 1.12))
+			_bird_timer = lerpf(20.0, 10.0, ambient_bird_gain) * randf_range(0.85, 1.45)
 	if ambient_frog_gain > 0.02:
 		_frog_timer -= dt
 		if _frog_timer <= 0.0:

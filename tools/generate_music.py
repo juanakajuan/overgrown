@@ -47,12 +47,14 @@ TRACK_SPECS = [
         "id": "orchard",
         "filename": "orchard.ogg",
         "duration_ms": 32000,
-        "sound_gen_seconds": 9.5,
+        "sound_gen_seconds": 8.5,
         "prompt": (
-            "Cozy autumn orchard game background music loop, warm pastoral wooden "
-            "flute melody over gentle folk acoustic guitar and soft plucked strings, "
-            "golden afternoon harvest feel, 92 BPM, G major, warm intimate mix, "
-            "seamless loopable instrumental, no vocals, no heavy percussion"
+            "Cozy subtle autumn orchard game background music loop, slow gentle "
+            "nylon acoustic guitar fingerpicking with warm soft cello pad and "
+            "mellow plucked chords, relaxed unhurried golden afternoon mood, "
+            "very soft understated mix that stays in the background, 78 BPM, "
+            "G major, seamless loopable instrumental, no flute, no wind instruments, "
+            "no vocals, no percussion"
         ),
     },
     {
@@ -568,7 +570,13 @@ def generate_sfx_list(api_key: str, specs: list[dict]) -> int:
     return count
 
 
-def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool, all_sfx_only: bool = False) -> int:
+def generate_tracks(
+    api_key: str | None,
+    fallback: bool,
+    include_sfx: bool,
+    all_sfx_only: bool = False,
+    track_filter: str | None = None,
+) -> int:
     if all_sfx_only:
         if not api_key:
             print("Error: --all-sfx requires an ElevenLabs API key.", file=sys.stderr)
@@ -580,8 +588,12 @@ def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool, all_
     MUSIC_DIR.mkdir(parents=True, exist_ok=True)
     generated = []
     use_sound_gen_for_music = False
+    specs = [s for s in TRACK_SPECS if not track_filter or s["id"] == track_filter]
+    if track_filter and not specs:
+        print(f"Error: unknown track '{track_filter}'.", file=sys.stderr)
+        return 1
 
-    for spec in TRACK_SPECS:
+    for spec in specs:
         dst = MUSIC_DIR / spec["filename"]
         if fallback or not api_key:
             print(f"[fallback] Synthesizing {spec['id']} -> {dst}")
@@ -655,6 +667,7 @@ def main() -> int:
     parser.add_argument("--fallback", action="store_true", help="Synthesize cozy tracks offline without calling ElevenLabs")
     parser.add_argument("--sfx", action="store_true", help="Also generate hero SFX via ElevenLabs /v1/sound-generation")
     parser.add_argument("--all-sfx", action="store_true", help="Regenerate all game SFX, motor loop, and ambience via ElevenLabs")
+    parser.add_argument("--track", help="Generate only one specific track id (front_lawn, orchard, pond)")
     args = parser.parse_args()
 
     api_key = None if args.fallback else load_api_key(args.key_file)
@@ -663,7 +676,7 @@ def main() -> int:
         return 1
 
     try:
-        return generate_tracks(api_key, args.fallback, args.sfx, args.all_sfx)
+        return generate_tracks(api_key, args.fallback, args.sfx, args.all_sfx, args.track)
     except Exception as exc:
         print(f"Generation failed: {exc}", file=sys.stderr)
         return 1
