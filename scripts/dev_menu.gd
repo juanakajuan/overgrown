@@ -14,6 +14,17 @@ var season_slider := HSlider.new()
 var tokens_slider := HSlider.new()
 var perks: Dictionary[StringName, HSlider] = {}
 var unlock_prestige_btn := Button.new()
+var contract_choice := OptionButton.new()
+var contract_complete_btn := Button.new()
+var contract_rotate_btn := Button.new()
+var journal_status: Label
+var journal_open_btn := Button.new()
+var journal_fill_btn := Button.new()
+var journal_reset_btn := Button.new()
+var cosmetic_choices: Dictionary[StringName, OptionButton] = {}
+var unlock_cosmetics := CheckBox.new()
+var weather_choice := OptionButton.new()
+var golden_slider := HSlider.new()
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var badge: Label
@@ -50,15 +61,19 @@ func _ready() -> void:
 	_status = hud._label("", hud._strong, 19, Hud.LEAF)
 	box.add_child(_status)
 	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 28)
+	body.add_theme_constant_override("separation", 24)
 	box.add_child(body)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 420
-	left.add_theme_constant_override("separation", 8)
+	left.custom_minimum_size.x = 390
+	left.add_theme_constant_override("separation", 7)
 	body.add_child(left)
+	var mid := VBoxContainer.new()
+	mid.custom_minimum_size.x = 370
+	mid.add_theme_constant_override("separation", 9)
+	body.add_child(mid)
 	var right := VBoxContainer.new()
-	right.custom_minimum_size.x = 400
-	right.add_theme_constant_override("separation", 11)
+	right.custom_minimum_size.x = 370
+	right.add_theme_constant_override("separation", 9)
 	body.add_child(right)
 	lawn_choice.add_item("Front lawn")
 	lawn_choice.add_item("Orchard")
@@ -78,27 +93,99 @@ func _ready() -> void:
 		upgrades[id] = slider
 		_slider(left, Game.UPGRADES[id].name, slider, Game.max_cap(id))
 		slider.value_changed.connect(_on_upgrade_changed.bind(id))
-	right.add_child(hud._label("Seasonal Prestige", hud._strong, 21, Hud.INK))
-	_slider(right, "Season", season_slider, 10)
+	left.add_child(HSeparator.new())
+	left.add_child(hud._label("Garden Journal", hud._strong, 21, Hud.INK))
+	journal_status = hud._label("", hud._body, 17, Hud.INK_SOFT)
+	left.add_child(journal_status)
+	var j_row := HBoxContainer.new()
+	j_row.add_theme_constant_override("separation", 8)
+	left.add_child(j_row)
+	for spec: Array in [[journal_open_btn, "Open", Hud.LEAF], [journal_fill_btn, "Discover All", Hud.GOLD.darkened(0.18)], [journal_reset_btn, "Reset", Hud.INK_SOFT]]:
+		var btn: Button = spec[0]
+		var col: Color = spec[2]
+		btn.text = spec[1]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", hud._strong)
+		btn.add_theme_font_size_override("font_size", 17)
+		for st: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(st, Hud.PAPER)
+		for style: String in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, hud._box(col if style == "normal" else col.lightened(0.12), 14, Vector2(10, 8)))
+		j_row.add_child(btn)
+	journal_open_btn.pressed.connect(_on_journal_open)
+	journal_fill_btn.pressed.connect(_on_journal_fill)
+	journal_reset_btn.pressed.connect(_on_journal_reset)
+	mid.add_child(hud._label("Seasonal Prestige", hud._strong, 21, Hud.INK))
+	_slider(mid, "Season", season_slider, 10)
 	season_slider.min_value = 1
 	season_slider.value_changed.connect(_on_season_changed)
-	_slider(right, "Season Seeds", tokens_slider, 30)
+	_slider(mid, "Season Seeds", tokens_slider, 30)
 	tokens_slider.value_changed.connect(_on_tokens_changed)
 	for id in Prestige.PERKS:
 		var perk := HSlider.new()
 		perks[id] = perk
-		_slider(right, Prestige.PERKS[id].name, perk, int(Prestige.PERKS[id].cap))
+		_slider(mid, Prestige.PERKS[id].name, perk, int(Prestige.PERKS[id].cap))
 		perk.value_changed.connect(_on_perk_changed.bind(id))
 	unlock_prestige_btn.text = "Unlock Next Season"
 	unlock_prestige_btn.focus_mode = Control.FOCUS_NONE
 	unlock_prestige_btn.add_theme_font_override("font", hud._strong)
-	unlock_prestige_btn.add_theme_font_size_override("font_size", 21)
+	unlock_prestige_btn.add_theme_font_size_override("font_size", 20)
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		unlock_prestige_btn.add_theme_color_override(state, Hud.PAPER)
 	for style in ["normal", "hover", "pressed"]:
-		unlock_prestige_btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 16, Vector2(14, 10)))
+		unlock_prestige_btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 16, Vector2(14, 9)))
 	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
-	right.add_child(unlock_prestige_btn)
+	mid.add_child(unlock_prestige_btn)
+	mid.add_child(HSeparator.new())
+	mid.add_child(hud._label("Mowing Contracts", hud._strong, 21, Hud.INK))
+	contract_choice.item_selected.connect(_on_contract_selected)
+	mid.add_child(contract_choice)
+	var contract_row := HBoxContainer.new()
+	contract_row.add_theme_constant_override("separation", 8)
+	mid.add_child(contract_row)
+	for pair: Array in [[contract_complete_btn, "Complete active", _on_contract_complete], [contract_rotate_btn, "Rotate board", _on_contract_rotate]]:
+		var btn: Button = pair[0]
+		btn.text = pair[1]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", hud._strong)
+		btn.add_theme_font_size_override("font_size", 17)
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(state, Hud.PAPER)
+		for style in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 14, Vector2(10, 7)))
+		btn.pressed.connect(pair[2])
+		contract_row.add_child(btn)
+	right.add_child(hud._label("Mower Cosmetics", hud._strong, 21, Hud.INK))
+	var cos_grid := GridContainer.new()
+	cos_grid.columns = 2
+	cos_grid.add_theme_constant_override("h_separation", 8)
+	cos_grid.add_theme_constant_override("v_separation", 6)
+	right.add_child(cos_grid)
+	for slot in Cosmetics.SLOTS:
+		var opt := OptionButton.new()
+		opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for id in Game.cosmetics.slot_ids(slot):
+			opt.add_item("%s: %s" % [Cosmetics.SLOT_NAMES[slot], str(Cosmetics.CATALOG[slot][id].name)])
+		opt.item_selected.connect(_on_cosmetic_selected.bind(slot))
+		cos_grid.add_child(opt)
+		cosmetic_choices[slot] = opt
+	unlock_cosmetics.text = "Unlock all cosmetics"
+	unlock_cosmetics.add_theme_font_override("font", hud._strong)
+	unlock_cosmetics.add_theme_font_size_override("font_size", 19)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		unlock_cosmetics.add_theme_color_override(state, Hud.INK)
+	unlock_cosmetics.toggled.connect(_on_unlock_cosmetics_toggled)
+	right.add_child(unlock_cosmetics)
+	right.add_child(HSeparator.new())
+	right.add_child(hud._label("Weather & Time of Day", hud._strong, 21, Hud.INK))
+	for item in ["Auto (Cycle)", "Clear / Sunbeams", "Morning Dew", "Gentle Rain"]:
+		weather_choice.add_item(item)
+	weather_choice.item_selected.connect(_on_weather_selected)
+	right.add_child(weather_choice)
+	_slider_auto(right, "Golden Hour", golden_slider)
+	golden_slider.value_changed.connect(_on_golden_changed)
 	right.add_child(HSeparator.new())
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
@@ -165,6 +252,10 @@ func _capture_snapshot() -> void:
 		runs = Game.runs,
 		buddy_modes = Game.buddy_modes.duplicate(),
 		prestige = Game.prestige.to_dict(),
+		contracts = Game.contracts.to_dict(),
+		journal = Game.journal.to_dict(),
+		cosmetics = Game.cosmetics.to_dict(),
+		cosmetics_unlock_all = Game.cosmetics.unlock_all,
 		game_persist = Game.persist,
 		settings_persist = Settings.persist,
 		state = main.state,
@@ -177,6 +268,9 @@ func _capture_snapshot() -> void:
 		mower_heading = main.mower._heading,
 		mower_active = main.mower.active,
 		buddies = buddy_states,
+		weather_override = main.weather.override_state,
+		weather_golden = main.weather.golden_override,
+		weather_state = main.weather.state,
 	}
 
 
@@ -298,6 +392,125 @@ func _on_unlock_prestige() -> void:
 		main.hud.refresh_shop()
 
 
+func _sync_contract_controls() -> void:
+	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
+	contract_choice.clear()
+	contract_choice.add_item("Contract: None")
+	var selected := 0
+	for i in Game.contracts.board.size():
+		var c: Dictionary = Game.contracts.board[i]
+		var tag := " ✓" if bool(c.get("completed", false)) else ""
+		contract_choice.add_item("%d. %s%s" % [i + 1, str(c.get("title", "")), tag])
+		if str(c.get("id", "")) == Game.contracts.active_id:
+			selected = i + 1
+	contract_choice.selected = selected
+
+
+func _on_contract_selected(idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	if idx <= 0:
+		Game.contracts.clear_active()
+	else:
+		Game.contracts.accept_index(idx - 1)
+	Game.contracts_changed.emit()
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_contract_complete() -> void:
+	_mark_dirty()
+	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
+	if not Game.contracts.has_active():
+		for i in Game.contracts.board.size():
+			if not bool(Game.contracts.board[i].get("completed", false)):
+				Game.contracts.accept_index(i)
+				break
+	var done := Game.contracts.complete_active()
+	if not done.is_empty():
+		main._on_contract_completed(done)
+	_syncing = true
+	_sync_contract_controls()
+	_syncing = false
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_contract_rotate() -> void:
+	_mark_dirty()
+	Game.contracts.rotate_board(Game.lawn_id, main.lawn.progress())
+	Game.contracts_changed.emit()
+	_syncing = true
+	_sync_contract_controls()
+	_syncing = false
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _refresh_journal_status() -> void:
+	if journal_status == null: return
+	var p := Game.journal.total_progress()
+	journal_status.text = "Discovered %d / %d  ·  %d reward%s ready" % [p.x, p.y, Game.journal.claimable_count(), "" if Game.journal.claimable_count() == 1 else "s"]
+
+
+func _on_journal_open() -> void:
+	_toggle(false)
+	main.hud.open_journal()
+
+
+func _on_journal_fill() -> void:
+	_mark_dirty()
+	Game.journal.discover_all(false)
+	Game.journal_changed.emit()
+	_refresh_journal_status()
+
+
+func _on_journal_reset() -> void:
+	_mark_dirty()
+	Game.journal.reset()
+	Game.journal_changed.emit()
+	_refresh_journal_status()
+
+
+func _on_cosmetic_selected(idx: int, slot: StringName) -> void:
+	if _syncing: return
+	var ids := Game.cosmetics.slot_ids(slot)
+	if idx < 0 or idx >= ids.size(): return
+	var id := ids[idx]
+	if Game.cosmetics.equipped_id(slot) == id: return
+	_mark_dirty()
+	Game.cosmetics.equipped[slot] = id
+	Game.cosmetics_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_unlock_cosmetics_toggled(on: bool) -> void:
+	if _syncing: return
+	_mark_dirty()
+	Game.cosmetics.unlock_all = on
+	Game.cosmetics_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_weather_selected(idx: int) -> void:
+	if _syncing or not main.weather: return
+	_mark_dirty()
+	main.weather.set_override(idx - 1)
+	main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+
+
+func _on_golden_changed(val: float) -> void:
+	if _syncing or not main.weather: return
+	_mark_dirty()
+	var g := -1.0 if int(val) < 0 else clampf(val / 100.0, 0.0, 1.0)
+	main.weather.set_golden_override(g)
+	main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+
+
 func _on_battery_toggled(on: bool) -> void:
 	if _syncing: return
 	_mark_dirty()
@@ -327,6 +540,15 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_dock := false
 	var shop_tab := "upgrades"
 	var open_prompt := false
+	var contract_idx := -1
+	var contract_progress := -1
+	var contract_complete := false
+	var open_journal := false
+	var journal_tab := &""
+	var journal_discover := ""
+	var journal_claim := &""
+	var cos_overrides: Dictionary[StringName, StringName] = {}
+	var unlock_all_cos := false
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -334,6 +556,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	season_slider.value = 1
 	tokens_slider.value = 0
 	for slider in perks.values(): slider.value = 0
+	weather_choice.selected = 0
+	golden_slider.value = -1
 	fly.button_pressed = false
 	battery.button_pressed = false
 	if "--max-upgrades" in args:
@@ -366,11 +590,39 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				unlock_prestige = true
 			"--dock" when arg == option:
 				open_dock = true
-			"--shop-tab" when value in ["upgrades", "perks"]:
+			"--shop-tab" when value in ["upgrades", "contracts", "style", "perks"]:
 				shop_tab = value
+			"--contract" when value.is_valid_int() and int(value) >= 0 and int(value) < Contracts.BOARD_SIZE:
+				contract_idx = int(value)
+			"--contract-progress" when value.is_valid_int() and int(value) >= 0 and int(value) <= 100:
+				contract_progress = int(value)
+			"--contract-complete" when arg == option:
+				contract_complete = true
+			"--unlock-cosmetics" when arg == option:
+				unlock_all_cos = true
+			"--paint" when Cosmetics.CATALOG[&"paint"].has(StringName(value)):
+				cos_overrides[&"paint"] = StringName(value)
+			"--decal" when Cosmetics.CATALOG[&"decal"].has(StringName(value)):
+				cos_overrides[&"decal"] = StringName(value)
+			"--headlight" when Cosmetics.CATALOG[&"headlight"].has(StringName(value)):
+				cos_overrides[&"headlight"] = StringName(value)
+			"--topper" when Cosmetics.CATALOG[&"topper"].has(StringName(value)):
+				cos_overrides[&"topper"] = StringName(value)
+			"--weather" when value == "auto" or value in Weather.IDS:
+				weather_choice.selected = 0 if value == "auto" else Weather.IDS.find(value) + 1
+			"--golden" when value == "auto" or (value.is_valid_int() and int(value) >= 0 and int(value) <= 100):
+				golden_slider.value = -1 if value == "auto" else int(value)
 			"--prestige-prompt" when arg == option:
 				open_prompt = true
 				open_dock = true
+			"--journal" when arg == option:
+				open_journal = true
+			"--journal-tab" when value in ["treasures", "wildlife", "botanicals", "milestones"]:
+				journal_tab = StringName(value)
+			"--journal-discover" when value in ["all", "partial"]:
+				journal_discover = value
+			"--journal-claim" when not value.is_empty():
+				journal_claim = StringName(value)
 			"--wait" when value.is_valid_float() and float(value) >= 0.0:
 				wait_sec = float(value)
 			"--camera" when value.split(",").size() == 6:
@@ -399,8 +651,39 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	for id in perks:
 		Game.prestige.perks[id] = int(perks[id].value)
 	if unlock_prestige: Game.prestige.unlock_all_for_prestige()
+	if journal_discover == "all":
+		Game.journal.discover_all(true)
+	elif journal_discover == "partial":
+		for id: StringName in [&"gnome", &"duck", &"boombox", &"can", &"ball", &"cat", &"chest", &"pail", &"wildlife_front_butterfly", &"wildlife_front_songbird", &"wildlife_orchard_butterfly", &"wildlife_pond_dragonfly", &"botanical_front_daisy", &"botanical_jacaranda", &"botanical_pond_lily_pad", &"milestone_first_cut", &"milestone_front_restored"]:
+			Game.journal.discover(id, true)
+	Game.journal_changed.emit()
 	Game.prestige_changed.emit()
+	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
+	if contract_idx >= 0:
+		Game.contracts.accept_index(contract_idx)
+	if contract_progress >= 0:
+		Game.contracts.force_preview_progress(contract_progress)
+		main.hud._play.modulate.a = 1.0
+		main.hud._hint.visible = false
+	if contract_complete:
+		if not Game.contracts.has_active(): Game.contracts.accept_index(0)
+		var done := Game.contracts.complete_active()
+		if not done.is_empty(): main._on_contract_completed(done)
+		main.hud._play.modulate.a = 1.0
+		main.hud._hint.visible = false
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	Game.cosmetics.unlock_all = unlock_all_cos
+	for slot in cos_overrides:
+		Game.cosmetics.equipped[slot] = cos_overrides[slot]
+	if unlock_all_cos or not cos_overrides.is_empty():
+		Game.cosmetics_changed.emit()
+	if main.weather:
+		main.weather.set_override(weather_choice.selected - 1)
+		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
+		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
 	if open_dock:
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
 		main.mower.place(main.lawn.dock, 0)
 		main.state = main.State.DOCKED
 		main.mower.active = false
@@ -413,7 +696,16 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
 	if open_menu:
+		if not contract_complete:
+			if main.hud._banner_tween: main.hud._banner_tween.kill()
+			main.hud._banner.modulate.a = 0.0
 		_toggle(true)
+	elif open_journal:
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
+		main.hud.open_journal(journal_tab)
+		if journal_claim != &"":
+			main._claim_journal_reward(journal_claim)
 	elif open_shop:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
 		main.hud._banner.modulate.a = 0.0
@@ -537,6 +829,30 @@ func _slider(box: VBoxContainer, title: String, slider: HSlider, cap: int) -> vo
 	update.call(0)
 
 
+func _slider_auto(box: VBoxContainer, title: String, slider: HSlider) -> void:
+	var hud: Hud = main.hud
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var label := hud._label(title, hud._strong, 21, Hud.INK)
+	label.custom_minimum_size.x = 176
+	row.add_child(label)
+	slider.min_value = -1
+	slider.max_value = 100
+	slider.value = -1
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.add_theme_stylebox_override("slider", hud._box(Color("c9bea7"), 4, Vector2(0, 4)))
+	slider.add_theme_stylebox_override("grabber_area", hud._box(Hud.LEAF, 4, Vector2(0, 4)))
+	row.add_child(slider)
+	var value := hud._label("Auto", hud._strong, 20, Hud.INK)
+	value.custom_minimum_size.x = 56
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value)
+	var update := func(n: float) -> void: value.text = "Auto" if int(n) < 0 else ("%d%%" % int(n))
+	slider.value_changed.connect(update)
+	update.call(-1)
+
+
 func _toggle(open: bool) -> void:
 	panel.get_parent().visible = open
 	badge.visible = not open and (standalone or dirty)
@@ -556,9 +872,18 @@ func _toggle(open: bool) -> void:
 	season_slider.value = Game.prestige.season
 	tokens_slider.value = Game.prestige.tokens
 	for id in perks: perks[id].value = Game.prestige.perk_level(id)
+	_sync_contract_controls()
+	for slot in Cosmetics.SLOTS:
+		var ids := Game.cosmetics.slot_ids(slot)
+		cosmetic_choices[slot].selected = maxi(0, ids.find(Game.cosmetics.equipped_id(slot)))
+	unlock_cosmetics.button_pressed = Game.cosmetics.unlock_all
+	if main.weather:
+		weather_choice.selected = main.weather.override_state + 1
+		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
 	_syncing = false
+	_refresh_journal_status()
 	_update_status()
 
 
@@ -596,7 +921,15 @@ func _restore_run() -> void:
 	Game.runs = _snapshot.runs
 	Game.buddy_modes.assign(_snapshot.buddy_modes)
 	Game.prestige.from_dict(_snapshot.prestige)
+	Game.journal.from_dict(_snapshot.get("journal", null))
+	Game.journal_changed.emit()
 	Game.prestige_changed.emit()
+	Game.contracts.from_dict(_snapshot.contracts)
+	Game.contracts_changed.emit()
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	Game.cosmetics.from_dict(_snapshot.cosmetics)
+	Game.cosmetics.unlock_all = _snapshot.cosmetics_unlock_all
+	Game.cosmetics_changed.emit()
 	Game.persist = _snapshot.game_persist
 	Settings.persist = _snapshot.settings_persist
 	for buddy in main.buddies: buddy.free()
@@ -633,6 +966,12 @@ func _restore_run() -> void:
 			main.hud._play.modulate.a = 1.0
 	main._snap_camera()
 	main._move_camera(0.0)
+	if main.weather:
+		main.weather.override_state = _snapshot.weather_override
+		main.weather.golden_override = _snapshot.weather_golden
+		main.weather.state = _snapshot.weather_state
+		main.weather._snap_weights()
+		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
 	_snapshot.clear()
 	dirty = false
 	_update_status()
@@ -640,7 +979,7 @@ func _restore_run() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if main.hud.is_settings_open() or main.state in [main.State.DYING, main.State.TRAVEL]: return
+	if main.hud.is_settings_open() or main.hud.is_journal_open() or main.state in [main.State.DYING, main.State.TRAVEL]: return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var open: bool = panel.get_parent().visible
 		if event.physical_keycode == KEY_F3 or (open and event.physical_keycode == KEY_ESCAPE):
