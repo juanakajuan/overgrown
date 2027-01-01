@@ -10,7 +10,7 @@ Developer preview lets a developer or verification agent jump straight to any la
 
 ## How to get to it (user POV)
 
-- Press `F3` while mowing or docked in a debug build to open the in-place `Developer menu`; adjust controls and click `Apply` (or `Restore run` to undo).
+- Press `F3` while mowing or docked in a debug build to open the in-place `Developer menu`; changes apply immediately, and you can click `Close` or press `F3`/`Esc` to resume (or `Restore run` to undo).
 - Launch standalone interactive preview with `godot --audio-driver Dummy --path . -- --preview`.
 - Use F3 or Esc to close the menu. In free camera, fly with WASD, change height with Q/E and look around by dragging with the right mouse button.
 - Pass these options after the wrapper's `--` separator for a configured preview.

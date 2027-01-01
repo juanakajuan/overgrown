@@ -200,19 +200,19 @@ func _ready() -> void:
 	var actions := HBoxContainer.new()
 	right.add_child(actions)
 	var secondary_title := "Exit preview" if standalone else "Restore run"
-	for title in ["Apply", secondary_title]:
+	for title in ["Close", secondary_title]:
 		var button := Button.new()
 		button.text = title
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_font_override("font", hud._strong)
 		button.add_theme_font_size_override("font_size", 21)
-		var color := Hud.CORAL if title == "Apply" else Hud.INK
+		var color := Hud.CORAL if title == "Close" else Hud.INK
 		for style in ["normal", "hover", "pressed"]:
 			button.add_theme_stylebox_override(style, hud._box(color if style == "normal" else color.lightened(0.14), 16, Vector2(14, 12)))
 		button.add_theme_stylebox_override("disabled", hud._box(Hud.INK_SOFT, 16, Vector2(14, 12)))
 		actions.add_child(button)
-		if title == "Apply":
-			button.pressed.connect(_apply)
+		if title == "Close":
+			button.pressed.connect(_toggle.bind(false))
 		else:
 			_secondary_btn = button
 			button.pressed.connect(main._quit if standalone else _restore_run)
@@ -854,6 +854,9 @@ func _slider_auto(box: VBoxContainer, title: String, slider: HSlider) -> void:
 
 
 func _toggle(open: bool) -> void:
+	if not open and _dragging_progress:
+		_dragging_progress = false
+		_apply_progress(int(progress.value))
 	panel.get_parent().visible = open
 	badge.visible = not open and (standalone or dirty)
 	get_tree().paused = open
@@ -885,22 +888,6 @@ func _toggle(open: bool) -> void:
 	_syncing = false
 	_refresh_journal_status()
 	_update_status()
-
-
-func _apply() -> void:
-	var target_pct := int(progress.value)
-	var chosen: String = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
-	if Game.lawn_id != chosen:
-		_on_lawn_selected(lawn_choice.selected)
-		if int(progress.value) != target_pct:
-			_syncing = true
-			progress.value = target_pct
-			_syncing = false
-			_apply_progress(target_pct)
-	elif _dragging_progress:
-		_dragging_progress = false
-		_apply_progress(target_pct)
-	_toggle(false)
 
 
 func _restore_run() -> void:

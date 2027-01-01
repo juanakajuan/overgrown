@@ -41,7 +41,8 @@ func _run_standalone() -> void:
 	menu.battery.button_pressed = true
 	menu.fly.button_pressed = true
 	assert(Game.levels[&"blades"] == 4 and absf(main.lawn.progress() - 0.55) < 0.0001 and not main._won)
-	menu._apply()
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
 	var origin: Vector3 = main.camera.position
 	_press_key(KEY_E, true)
 	await get_tree().create_timer(0.25).timeout
@@ -52,25 +53,29 @@ func _run_standalone() -> void:
 	_press_key(KEY_F3, true)
 	await get_tree().process_frame
 	assert(get_tree().paused and menu.panel.is_visible_in_tree())
-	menu.lawn_choice.selected = 1
+	menu.lawn_choice.select(1)
+	menu.lawn_choice.item_selected.emit(1)
 	menu.progress.value = 100
 	for slider in menu.upgrades.values(): slider.value = slider.max_value
 	menu.fly.button_pressed = false
-	await get_tree().process_frame
-	await _snap("menu")
-	menu._apply()
 	assert(Game.orchard and main._won and main.lawn.progress() == 1 and main.buddies.size() == 2)
 	assert(main.buddies[0].speed_scale == Game.buddy_scale(&"buddy_motor"))
+	await get_tree().process_frame
+	await _snap("menu")
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
 	await get_tree().create_timer(0.3).timeout
 	await _snap("orchard")
 	_press_key(KEY_F3, true)
 	await get_tree().process_frame
-	menu.lawn_choice.selected = 2
+	menu.lawn_choice.select(2)
+	menu.lawn_choice.item_selected.emit(2)
 	menu.progress.value = 100
 	menu.upgrades[&"reed_cutter"].value = 3
 	menu.upgrades[&"hydro_turbine"].value = 3
-	menu._apply()
 	assert(Game.is_pond() and main._won and main.lawn.progress() == 1 and Game.levels[&"reed_cutter"] == 3 and Game.levels[&"hydro_turbine"] == 3 and Game.pond_unlocked and main.garden.pond._lotus.visible_instance_count > 0)
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
 	await get_tree().create_timer(0.2).timeout
 	await _snap("pond")
 	await main._power_down()
@@ -79,8 +84,9 @@ func _run_standalone() -> void:
 	menu.progress.value = 0
 	menu.upgrades[&"buddy"].value = 0
 	menu.battery.button_pressed = false
-	menu._apply()
 	assert(main.state == main.State.DOCKED and main.lawn.progress() == 0 and not main._won and main.buddies.is_empty())
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
 	main.launch()
 	await get_tree().create_timer(0.5).timeout
 	assert(main._battery < 1)
@@ -166,7 +172,9 @@ func _run_inplace() -> void:
 	assert(Game.cosmetics.equipped_id(&"paint") == &"pond_teal" and Game.cosmetics.unlock_all)
 	menu.battery.button_pressed = true
 	assert(main._battery == 1.0)
-	menu._apply()
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
+	Input.flush_buffered_events()
 	assert(not get_tree().paused and main.state == main.State.MOWING and main.mower.ground().is_equal_approx(pos_before))
 	await get_tree().create_timer(0.4).timeout
 	assert(main._battery == 1.0 and menu.badge.visible)
