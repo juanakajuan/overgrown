@@ -5,6 +5,7 @@ signal coins_changed(total: float)
 signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
 signal prestige_changed
+signal contracts_changed
 
 
 const BUDDY_MODES := ["Roam", "Edges", "Pause"]
@@ -45,6 +46,7 @@ var runs := 0
 var persist := true
 var save_path := "user://overgrown.json"
 var prestige := Prestige.new()
+var contracts := Contracts.new()
 
 
 func _ready() -> void:
@@ -216,8 +218,10 @@ func start_next_season() -> int:
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
+	contracts.on_season_changed()
 	coins_changed.emit(coins)
 	prestige_changed.emit()
+	contracts_changed.emit()
 	return awarded
 
 
@@ -244,7 +248,8 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
-		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns, prestige = prestige.to_dict()}))
+		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
+		prestige = prestige.to_dict(), contracts = contracts.to_dict()}))
 
 
 func load_game() -> PackedByteArray:
@@ -253,6 +258,7 @@ func load_game() -> PackedByteArray:
 	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
 		return PackedByteArray()
 	prestige.from_dict(data.get("prestige", null))
+	contracts.from_dict(data.get("contracts", null))
 	# Original saves stored the front lawn directly on the root object.
 	var lawns: Dictionary = data.get("lawns", {"front": data})
 	for id: String in masks:
@@ -317,5 +323,6 @@ func reset() -> void:
 	for id in UPGRADES:
 		levels[id] = 0
 	prestige.reset()
+	contracts.reset()
 	if persist and FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)

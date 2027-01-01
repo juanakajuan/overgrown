@@ -14,6 +14,9 @@ var season_slider := HSlider.new()
 var tokens_slider := HSlider.new()
 var perks: Dictionary[StringName, HSlider] = {}
 var unlock_prestige_btn := Button.new()
+var contract_choice := OptionButton.new()
+var contract_complete_btn := Button.new()
+var contract_rotate_btn := Button.new()
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var badge: Label
@@ -100,6 +103,26 @@ func _ready() -> void:
 	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
 	right.add_child(unlock_prestige_btn)
 	right.add_child(HSeparator.new())
+	right.add_child(hud._label("Mowing Contracts", hud._strong, 21, Hud.INK))
+	contract_choice.item_selected.connect(_on_contract_selected)
+	right.add_child(contract_choice)
+	var contract_row := HBoxContainer.new()
+	contract_row.add_theme_constant_override("separation", 8)
+	right.add_child(contract_row)
+	for pair: Array in [[contract_complete_btn, "Complete active", _on_contract_complete], [contract_rotate_btn, "Rotate board", _on_contract_rotate]]:
+		var btn: Button = pair[0]
+		btn.text = pair[1]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", hud._strong)
+		btn.add_theme_font_size_override("font_size", 18)
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(state, Hud.PAPER)
+		for style in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, hud._box(Hud.LEAF if style == "normal" else Hud.LEAF.lightened(0.14), 14, Vector2(10, 7)))
+		btn.pressed.connect(pair[2])
+		contract_row.add_child(btn)
+	right.add_child(HSeparator.new())
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
 		toggle.add_theme_font_override("font", hud._strong)
@@ -165,6 +188,7 @@ func _capture_snapshot() -> void:
 		runs = Game.runs,
 		buddy_modes = Game.buddy_modes.duplicate(),
 		prestige = Game.prestige.to_dict(),
+		contracts = Game.contracts.to_dict(),
 		game_persist = Game.persist,
 		settings_persist = Settings.persist,
 		state = main.state,
@@ -298,6 +322,63 @@ func _on_unlock_prestige() -> void:
 		main.hud.refresh_shop()
 
 
+func _sync_contract_controls() -> void:
+	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
+	contract_choice.clear()
+	contract_choice.add_item("Contract: None")
+	var selected := 0
+	for i in Game.contracts.board.size():
+		var c: Dictionary = Game.contracts.board[i]
+		var tag := " ✓" if bool(c.get("completed", false)) else ""
+		contract_choice.add_item("%d. %s%s" % [i + 1, str(c.get("title", "")), tag])
+		if str(c.get("id", "")) == Game.contracts.active_id:
+			selected = i + 1
+	contract_choice.selected = selected
+
+
+func _on_contract_selected(idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	if idx <= 0:
+		Game.contracts.clear_active()
+	else:
+		Game.contracts.accept_index(idx - 1)
+	Game.contracts_changed.emit()
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_contract_complete() -> void:
+	_mark_dirty()
+	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
+	if not Game.contracts.has_active():
+		for i in Game.contracts.board.size():
+			if not bool(Game.contracts.board[i].get("completed", false)):
+				Game.contracts.accept_index(i)
+				break
+	var done := Game.contracts.complete_active()
+	if not done.is_empty():
+		main._on_contract_completed(done)
+	_syncing = true
+	_sync_contract_controls()
+	_syncing = false
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_contract_rotate() -> void:
+	_mark_dirty()
+	Game.contracts.rotate_board(Game.lawn_id, main.lawn.progress())
+	Game.contracts_changed.emit()
+	_syncing = true
+	_sync_contract_controls()
+	_syncing = false
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
 func _on_battery_toggled(on: bool) -> void:
 	if _syncing: return
 	_mark_dirty()
@@ -327,6 +408,9 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_dock := false
 	var shop_tab := "upgrades"
 	var open_prompt := false
+	var contract_idx := -1
+	var contract_progress := -1
+	var contract_complete := false
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -366,8 +450,14 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				unlock_prestige = true
 			"--dock" when arg == option:
 				open_dock = true
-			"--shop-tab" when value in ["upgrades", "perks"]:
+			"--shop-tab" when value in ["upgrades", "contracts", "perks"]:
 				shop_tab = value
+			"--contract" when value.is_valid_int() and int(value) >= 0 and int(value) < Contracts.BOARD_SIZE:
+				contract_idx = int(value)
+			"--contract-progress" when value.is_valid_int() and int(value) >= 0 and int(value) <= 100:
+				contract_progress = int(value)
+			"--contract-complete" when arg == option:
+				contract_complete = true
 			"--prestige-prompt" when arg == option:
 				open_prompt = true
 				open_dock = true
@@ -400,7 +490,23 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		Game.prestige.perks[id] = int(perks[id].value)
 	if unlock_prestige: Game.prestige.unlock_all_for_prestige()
 	Game.prestige_changed.emit()
+	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
+	if contract_idx >= 0:
+		Game.contracts.accept_index(contract_idx)
+	if contract_progress >= 0:
+		Game.contracts.force_preview_progress(contract_progress)
+		main.hud._play.modulate.a = 1.0
+		main.hud._hint.visible = false
+	if contract_complete:
+		if not Game.contracts.has_active(): Game.contracts.accept_index(0)
+		var done := Game.contracts.complete_active()
+		if not done.is_empty(): main._on_contract_completed(done)
+		main.hud._play.modulate.a = 1.0
+		main.hud._hint.visible = false
+	Contracts.update_hud_tracker(main.hud._contract_hud)
 	if open_dock:
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
 		main.mower.place(main.lawn.dock, 0)
 		main.state = main.State.DOCKED
 		main.mower.active = false
@@ -413,6 +519,9 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
 	if open_menu:
+		if not contract_complete:
+			if main.hud._banner_tween: main.hud._banner_tween.kill()
+			main.hud._banner.modulate.a = 0.0
 		_toggle(true)
 	elif open_shop:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
@@ -556,6 +665,7 @@ func _toggle(open: bool) -> void:
 	season_slider.value = Game.prestige.season
 	tokens_slider.value = Game.prestige.tokens
 	for id in perks: perks[id].value = Game.prestige.perk_level(id)
+	_sync_contract_controls()
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
 	_syncing = false
@@ -597,6 +707,9 @@ func _restore_run() -> void:
 	Game.buddy_modes.assign(_snapshot.buddy_modes)
 	Game.prestige.from_dict(_snapshot.prestige)
 	Game.prestige_changed.emit()
+	Game.contracts.from_dict(_snapshot.contracts)
+	Game.contracts_changed.emit()
+	Contracts.update_hud_tracker(main.hud._contract_hud)
 	Game.persist = _snapshot.game_persist
 	Settings.persist = _snapshot.settings_persist
 	for buddy in main.buddies: buddy.free()
