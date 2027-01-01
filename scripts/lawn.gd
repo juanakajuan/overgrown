@@ -15,7 +15,7 @@ const ORCHARD_HALF := 20.0   ## expanded 40x40 m Orchard fence line
 const ORCHARD_SIZE := 46.0   ## metres covered by Orchard maps (3 m margin per side)
 const MAX_HEIGHT := 0.6
 const CHUNK := 3.0
-const BLADES_PER_ROW := [40, 54, 64]        ## per chunk edge; coverage is a jittered square grid
+const BLADES_PER_ROW := [40, 54, 64, 76]        ## per chunk edge; coverage is a jittered square grid
 const DOCK := Vector2(0.0, 9.6)
 const FRONT_GATE := Vector2(-5.0, -11.0)
 const ORCHARD_GATE := Vector2(0.0, 19.0)
@@ -535,7 +535,7 @@ func _apply_grass_detail(detail: int) -> void:
 		for i in 4:
 			grids.append(_blade_multimesh(mesh, BLADES_PER_ROW[detail], rng))
 		_blade_near_sets[detail] = grids
-	_near_material.set_shader_parameter(&"width_scale", [2.25, 1.42, 1.15][detail])
+	_near_material.set_shader_parameter(&"width_scale", [2.25, 1.42, 1.15, 0.95][detail])
 	for chunk in _near_chunks:
 		chunk.multimesh = _blade_near_sets[detail][_near_chunks[chunk]]
 
