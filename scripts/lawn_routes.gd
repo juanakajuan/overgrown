@@ -54,8 +54,8 @@ func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
 			pile.scale.y = 1.0 - 0.7 * minf(_work[center], 1.0)
 			if _work[center] >= 1.0:
 				mower.lawn.cut_data[mower.lawn._index(center) + 3] |= 1
-				Effects.burst(self, pile.position + Vector3.UP * 0.2, Color("c48a43"), false)
-				Sfx.play("cut_4", -9, 0.7)
+				Effects.bramble_debris(self, pile.position + Vector3.UP * 0.2)
+				Sfx.play_bramble_crunch(1.0)
 				pile.queue_free()
 				piles.erase(center)
 				_work.erase(center)
