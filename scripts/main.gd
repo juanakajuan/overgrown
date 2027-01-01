@@ -109,6 +109,7 @@ func _build_lawn(percent := 0) -> void:
 	_milestone = int(lawn.progress() * 4)
 	_won = lawn.progress() >= Game.GOAL
 	if Game.orchard: Game.unlock_orchard()
+	if Game.is_pond(): Game.unlock_pond()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	_guide_patches.clear()
@@ -201,7 +202,7 @@ func launch() -> void:
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
 	if Game.is_pond():
-		hud.announce("The Pond", "Golden lotus earned." if _won else "Cross the bridges, slice tall reeds, and restore the pond.", "")
+		hud.announce("The Pond", "Golden lotus earned." if _won else "Thick marsh reeds and deep bog take multiple passes. Tier III upgrades unlocked!", "")
 	elif Game.orchard:
 		hud.announce("The Orchard", "The Pond is open to the north." if _won else "Thick weeds and brambles take multiple passes. Tier II upgrades unlocked!", "")
 	elif _won:
@@ -422,7 +423,7 @@ func _process(dt: float) -> void:
 			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
-		flow = clampf(flow + (dt * 0.11 * mower.fresh() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
+		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
