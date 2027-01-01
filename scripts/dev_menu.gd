@@ -14,6 +14,8 @@ var season_slider := HSlider.new()
 var tokens_slider := HSlider.new()
 var perks: Dictionary[StringName, HSlider] = {}
 var unlock_prestige_btn := Button.new()
+var cosmetic_choices: Dictionary[StringName, OptionButton] = {}
+var unlock_cosmetics := CheckBox.new()
 var weather_choice := OptionButton.new()
 var golden_slider := HSlider.new()
 var battery := CheckBox.new()
@@ -102,6 +104,28 @@ func _ready() -> void:
 	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
 	right.add_child(unlock_prestige_btn)
 	right.add_child(HSeparator.new())
+	right.add_child(hud._label("Mower Cosmetics", hud._strong, 21, Hud.INK))
+	var cos_grid := GridContainer.new()
+	cos_grid.columns = 2
+	cos_grid.add_theme_constant_override("h_separation", 8)
+	cos_grid.add_theme_constant_override("v_separation", 6)
+	right.add_child(cos_grid)
+	for slot in Cosmetics.SLOTS:
+		var opt := OptionButton.new()
+		opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for id in Game.cosmetics.slot_ids(slot):
+			opt.add_item("%s: %s" % [Cosmetics.SLOT_NAMES[slot], str(Cosmetics.CATALOG[slot][id].name)])
+		opt.item_selected.connect(_on_cosmetic_selected.bind(slot))
+		cos_grid.add_child(opt)
+		cosmetic_choices[slot] = opt
+	unlock_cosmetics.text = "Unlock all cosmetics"
+	unlock_cosmetics.add_theme_font_override("font", hud._strong)
+	unlock_cosmetics.add_theme_font_size_override("font_size", 19)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		unlock_cosmetics.add_theme_color_override(state, Hud.INK)
+	unlock_cosmetics.toggled.connect(_on_unlock_cosmetics_toggled)
+	right.add_child(unlock_cosmetics)
+	right.add_child(HSeparator.new())
 	right.add_child(hud._label("Weather & Time of Day", hud._strong, 21, Hud.INK))
 	for item in ["Auto (Cycle)", "Clear / Sunbeams", "Morning Dew", "Gentle Rain"]:
 		weather_choice.add_item(item)
@@ -175,6 +199,8 @@ func _capture_snapshot() -> void:
 		runs = Game.runs,
 		buddy_modes = Game.buddy_modes.duplicate(),
 		prestige = Game.prestige.to_dict(),
+		cosmetics = Game.cosmetics.to_dict(),
+		cosmetics_unlock_all = Game.cosmetics.unlock_all,
 		game_persist = Game.persist,
 		settings_persist = Settings.persist,
 		state = main.state,
@@ -311,6 +337,28 @@ func _on_unlock_prestige() -> void:
 		main.hud.refresh_shop()
 
 
+func _on_cosmetic_selected(idx: int, slot: StringName) -> void:
+	if _syncing: return
+	var ids := Game.cosmetics.slot_ids(slot)
+	if idx < 0 or idx >= ids.size(): return
+	var id := ids[idx]
+	if Game.cosmetics.equipped_id(slot) == id: return
+	_mark_dirty()
+	Game.cosmetics.equipped[slot] = id
+	Game.cosmetics_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
+func _on_unlock_cosmetics_toggled(on: bool) -> void:
+	if _syncing: return
+	_mark_dirty()
+	Game.cosmetics.unlock_all = on
+	Game.cosmetics_changed.emit()
+	if main.state == main.State.DOCKED:
+		main.hud.refresh_shop()
+
+
 func _on_weather_selected(idx: int) -> void:
 	if _syncing or not main.weather: return
 	_mark_dirty()
@@ -355,6 +403,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_dock := false
 	var shop_tab := "upgrades"
 	var open_prompt := false
+	var cos_overrides: Dictionary[StringName, StringName] = {}
+	var unlock_all_cos := false
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -396,8 +446,18 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				unlock_prestige = true
 			"--dock" when arg == option:
 				open_dock = true
-			"--shop-tab" when value in ["upgrades", "perks"]:
+			"--shop-tab" when value in ["upgrades", "style", "perks"]:
 				shop_tab = value
+			"--unlock-cosmetics" when arg == option:
+				unlock_all_cos = true
+			"--paint" when Cosmetics.CATALOG[&"paint"].has(StringName(value)):
+				cos_overrides[&"paint"] = StringName(value)
+			"--decal" when Cosmetics.CATALOG[&"decal"].has(StringName(value)):
+				cos_overrides[&"decal"] = StringName(value)
+			"--headlight" when Cosmetics.CATALOG[&"headlight"].has(StringName(value)):
+				cos_overrides[&"headlight"] = StringName(value)
+			"--topper" when Cosmetics.CATALOG[&"topper"].has(StringName(value)):
+				cos_overrides[&"topper"] = StringName(value)
 			"--weather" when value == "auto" or value in Weather.IDS:
 				weather_choice.selected = 0 if value == "auto" else Weather.IDS.find(value) + 1
 			"--golden" when value == "auto" or (value.is_valid_int() and int(value) >= 0 and int(value) <= 100):
@@ -434,6 +494,11 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		Game.prestige.perks[id] = int(perks[id].value)
 	if unlock_prestige: Game.prestige.unlock_all_for_prestige()
 	Game.prestige_changed.emit()
+	Game.cosmetics.unlock_all = unlock_all_cos
+	for slot in cos_overrides:
+		Game.cosmetics.equipped[slot] = cos_overrides[slot]
+	if unlock_all_cos or not cos_overrides.is_empty():
+		Game.cosmetics_changed.emit()
 	if main.weather:
 		main.weather.set_override(weather_choice.selected - 1)
 		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
@@ -618,6 +683,10 @@ func _toggle(open: bool) -> void:
 	season_slider.value = Game.prestige.season
 	tokens_slider.value = Game.prestige.tokens
 	for id in perks: perks[id].value = Game.prestige.perk_level(id)
+	for slot in Cosmetics.SLOTS:
+		var ids := Game.cosmetics.slot_ids(slot)
+		cosmetic_choices[slot].selected = maxi(0, ids.find(Game.cosmetics.equipped_id(slot)))
+	unlock_cosmetics.button_pressed = Game.cosmetics.unlock_all
 	if main.weather:
 		weather_choice.selected = main.weather.override_state + 1
 		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
@@ -662,6 +731,9 @@ func _restore_run() -> void:
 	Game.buddy_modes.assign(_snapshot.buddy_modes)
 	Game.prestige.from_dict(_snapshot.prestige)
 	Game.prestige_changed.emit()
+	Game.cosmetics.from_dict(_snapshot.cosmetics)
+	Game.cosmetics.unlock_all = _snapshot.cosmetics_unlock_all
+	Game.cosmetics_changed.emit()
 	Game.persist = _snapshot.game_persist
 	Settings.persist = _snapshot.settings_persist
 	for buddy in main.buddies: buddy.free()

@@ -5,6 +5,7 @@ signal coins_changed(total: float)
 signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
 signal prestige_changed
+signal cosmetics_changed
 
 
 const BUDDY_MODES := ["Roam", "Edges", "Pause"]
@@ -45,6 +46,7 @@ var runs := 0
 var persist := true
 var save_path := "user://overgrown.json"
 var prestige := Prestige.new()
+var cosmetics := Cosmetics.new()
 
 
 func _ready() -> void:
@@ -201,8 +203,23 @@ func buy_perk(id: StringName) -> bool:
 	return true
 
 
+## Returns 0 if locked/unaffordable, 1 if equipped, 2 if bought and equipped.
+func select_cosmetic(slot: StringName, id: StringName) -> int:
+	if cosmetics.is_unlocked(slot, id):
+		if cosmetics.equip(slot, id):
+			cosmetics_changed.emit()
+			return 1
+		return 0
+	if cosmetics.buy(slot, id):
+		cosmetics.equip(slot, id)
+		cosmetics_changed.emit()
+		return 2
+	return 0
+
+
 ## Spend a completed season. Standard progress resets; perks and seeds stay.
 func start_next_season() -> int:
+	cosmetics.record_milestones()
 	var awarded := prestige.advance_season()
 	if awarded <= 0: return 0
 	buddy_modes.fill("Roam")
@@ -244,7 +261,8 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 	f.store_string(JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
-		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns, prestige = prestige.to_dict()}))
+		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
+		prestige = prestige.to_dict(), cosmetics = cosmetics.to_dict()}))
 
 
 func load_game() -> PackedByteArray:
@@ -300,6 +318,8 @@ func load_game() -> PackedByteArray:
 		for i in mini(modes.size(), levels[&"buddy"]):
 			if modes[i] in BUDDY_MODES: buddy_modes[i] = modes[i]
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
+	cosmetics.from_dict(data.get("cosmetics", null))
+	cosmetics_changed.emit()
 	return current_mask()
 
 
@@ -317,5 +337,7 @@ func reset() -> void:
 	for id in UPGRADES:
 		levels[id] = 0
 	prestige.reset()
+	cosmetics.reset()
+	cosmetics_changed.emit()
 	if persist and FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)

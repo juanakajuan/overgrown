@@ -179,6 +179,7 @@ func _run() -> void:
 	await _orchard()
 	await _pond()
 	await _prestige()
+	await _cosmetics()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -621,3 +622,68 @@ func _prestige() -> void:
 	expect("Season 2 to 3 awards 5 seeds and keeps permanent perks",
 		Game.prestige.season == 3 and Game.prestige.tokens == tokens_after + 5 and Game.prestige.perk_level(&"head_start_battery") == 1 and Game.prestige.perk_level(&"golden_grass_rate") == 1 and Game.prestige.perk_level(&"buddy_turbo") == 1 and Game.prestige.perk_level(&"harvest_multiplier") == 1)
 	expect("Season 3 resets standard upgrades and coins", Game.levels[&"blades"] == 0 and is_zero_approx(Game.coins) and Game.lawn_id == "front" and main.lawn.progress() == 0)
+
+
+func _cosmetics() -> void:
+	# 1. Legacy save without cosmetics loads with defaults.
+	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({coins = 100, levels = Game.levels, runs = 1, found = []}))
+	legacy.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy save without cosmetics loads defaults",
+		Game.cosmetics.equipped_id(&"paint") == &"classic_cream" and Game.cosmetics.equipped_id(&"decal") == &"none" and Game.cosmetics.equipped_id(&"headlight") == &"standard" and Game.cosmetics.equipped_id(&"topper") == &"none")
+	expect("milestone cosmetics stay locked on fresh save",
+		not Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and not Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and not Game.cosmetics.is_unlocked(&"paint", &"midnight_gold") and not Game.cosmetics.is_unlocked(&"decal", &"daisy_trim"))
+	# 2. Paint & Style tab in dock shop + coin purchase + 3D application.
+	Game.coins = 1500.0
+	Game.levels[&"blades"] = 3
+	Game.levels[&"battery"] = 3
+	Game.upgraded.emit(&"blades")
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud._tab_style.emit_signal("pressed")
+	await wait(0.05)
+	expect("Paint & Style tab opens in dock shop", main.hud.get_shop_tab() == "style" and (main.hud._style_ui.root as Control).visible)
+	var before_coins := Game.coins
+	(main.hud._style_ui.cards[&"paint"][&"meadow_sage"].button as Button).emit_signal("pressed")
+	await wait(0.05)
+	var body := main.mower._model.find_child("Body", true, false) as MeshInstance3D
+	expect("buying Meadow Sage deducts 250 coins, equips paint, and tints Body",
+		Game.cosmetics.equipped_id(&"paint") == &"meadow_sage" and is_equal_approx(Game.coins, before_coins - 250.0) and body.material_override != null)
+	# Buy decal, headlight, topper and check 3D attachments alongside upgrades.
+	main._select_cosmetic(&"decal", &"racing_stripe")
+	main._select_cosmetic(&"headlight", &"warm_lantern")
+	main._select_cosmetic(&"topper", &"sprout_leaf")
+	await wait(0.05)
+	var kit: MowerKit = main.mower._kit
+	var antenna := main.mower._model.find_child("Antenna", true, false) as Node3D
+	expect("cosmetic 3D meshes attach cleanly alongside upgrade parts",
+		kit.get_node_or_null("CosmeticDecal") != null and kit.get_node_or_null("CosmeticHeadlights") != null and antenna.get_node_or_null("CosmeticTopper") != null and kit._eco_lamps.size() == 2)
+	# 3. Progression milestones & Season Seed purchase.
+	Game.found.assign([&"gnome", &"ball", &"teapot", &"boots"])
+	Game.unlock_pond()
+	Game.prestige.season = 2
+	Game.prestige.tokens = 2
+	expect("milestones unlock Orchard Red, Pond Teal, Midnight Gold, Daisy Trim, Twin Rally, Tiny Flag, Golden Apple",
+		Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and Game.cosmetics.is_unlocked(&"paint", &"midnight_gold") and Game.cosmetics.is_unlocked(&"decal", &"daisy_trim") and Game.cosmetics.is_unlocked(&"headlight", &"twin_rally") and Game.cosmetics.is_unlocked(&"topper", &"tiny_flag") and Game.cosmetics.is_unlocked(&"topper", &"golden_apple"))
+	main._select_cosmetic(&"decal", &"golden_leaf")
+	main._select_cosmetic(&"paint", &"midnight_gold")
+	main._select_cosmetic(&"headlight", &"twin_rally")
+	main._select_cosmetic(&"topper", &"golden_apple")
+	await wait(0.05)
+	expect("Season Seed buys Golden Leaf and equips Midnight Gold + Twin Rally + Golden Apple",
+		Game.prestige.tokens == 1 and Game.cosmetics.equipped_id(&"decal") == &"golden_leaf" and Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.equipped_id(&"headlight") == &"twin_rally" and Game.cosmetics.equipped_id(&"topper") == &"golden_apple" and is_equal_approx(main.mower._headlight.spot_range, 4.8))
+	# 4. Save and reload persistence.
+	Game.save_game(main.lawn.cut_data)
+	Game.cosmetics.reset()
+	Game.cosmetics_changed.emit()
+	expect("cosmetics reset returns to defaults", Game.cosmetics.equipped_id(&"paint") == &"classic_cream" and Game.cosmetics.equipped_id(&"topper") == &"none")
+	Game.load_game()
+	await wait(0.05)
+	expect("save restores equipped and purchased cosmetics",
+		Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.equipped_id(&"decal") == &"golden_leaf" and Game.cosmetics.equipped_id(&"headlight") == &"twin_rally" and Game.cosmetics.equipped_id(&"topper") == &"golden_apple" and Game.cosmetics.is_unlocked(&"paint", &"meadow_sage"))
+	# 5. Prestige keeps cosmetics and recorded milestones.
+	Game.prestige.unlock_all_for_prestige()
+	await main._start_next_season()
+	expect("Next Season keeps equipped cosmetics and earned Orchard/Pond milestones",
+		Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and Game.cosmetics.is_unlocked(&"topper", &"golden_apple"))
