@@ -12,6 +12,7 @@ uniform sampler2D stone_n : hint_normal, repeat_enable, filter_linear_mipmap_ani
 uniform sampler2D stone_r : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec4 pushers[3];
 uniform bool ambient_occlusion;
+uniform bool ground_detail;
 uniform bool orchard;
 uniform bool pond = false;
 uniform vec2 dock;
@@ -96,6 +97,13 @@ void fragment() {
 	vec3 lawn = mix(soil * vec3(0.42, 0.62, 0.26), vec3(0.055, 0.105, 0.022), 0.55);
 	vec3 under = mix(vec3(0.020, 0.030, 0.010), lawn, cut) * (0.8 + 0.5 * n);
 	under = mix(soil * vec3(0.36, 0.38, 0.20), under, smoothstep(0.05, 0.6, field.a));
+	if (ground_detail) {
+		float flecks = texture(noise_tex, wp.xz * 2.3).r;
+		float wear = smoothstep(0.64, 0.85, n * 0.68 + flecks * 0.32 + 0.14 * (1.0 - field.a));
+		vec3 earth = vec3(0.165, 0.078, 0.028) * (0.45 + soil.r + flecks);
+		under *= mix(vec3(0.56, 0.82, 0.68), vec3(1.3, 1.13, 0.72), n);
+		under = mix(under, earth, wear * max(cut, 1.0 - field.a));
+	}
 	vec3 col = mix(under, stone, k);
 	// fallen blossom under the jacaranda
 	float litter = smoothstep(0.60, 0.72, texture(noise_tex, wp.xz * 1.7).r + 0.32 * smoothstep(5.2, 1.0, distance(wp.xz, tree_at)) - 0.14);

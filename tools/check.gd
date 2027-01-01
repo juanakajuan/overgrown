@@ -202,7 +202,7 @@ func _run() -> void:
 	var graphics: Vector2 = menu._tab_buttons[&"graphics"].get_global_rect().get_center()
 	click(graphics, true); await wait(0.05); click(graphics, false)
 	await wait(0.1)
-	expect("Graphics exposes grass, shadow detail and contact shading", menu._widgets.has_all([&"grass_detail", &"shadow_quality", &"ambient_occlusion"]))
+	expect("Graphics exposes grass, shadow, ground, sunlight, wind and contact shading", menu._widgets.has_all([&"grass_detail", &"shadow_quality", &"ambient_occlusion", &"ground_detail", &"sunlight", &"layered_wind"]))
 	if menu._widgets.has(&"ambient_occlusion"):
 		var toggle: Vector2 = menu._widgets[&"ambient_occlusion"].button.get_global_rect().get_center()
 		click(toggle, true); await wait(0.05); click(toggle, false)
