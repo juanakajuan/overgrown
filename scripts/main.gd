@@ -13,6 +13,7 @@ var state := State.INTRO
 var lawn: Lawn
 var garden: Garden
 var weather: Weather
+var grass_finder: GrassFinder
 var hud: Hud
 var mower: Mower
 var buddies: Array[Mower] = []
@@ -83,9 +84,13 @@ func _ready() -> void:
 	weather = Weather.new()
 	add_child(weather)
 	weather.attach_hud(hud)
+	hud.register_weather_pill(weather._hud_pill)
 	weather.sync_trip(Game.runs)
 	weather.update(0.0, garden, lawn, _cam_look)
+	grass_finder = GrassFinder.new()
+	add_child(grass_finder)
 	hud.launch_pressed.connect(launch)
+	hud.grass_finder_pressed.connect(trigger_grass_finder)
 	hud.buy_pressed.connect(_buy)
 	hud.perk_buy_pressed.connect(_buy_perk)
 	hud.cosmetic_selected.connect(_select_cosmetic)
@@ -142,6 +147,7 @@ func _build_lawn(percent := 0) -> void:
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	_guide_patches.clear()
+	if grass_finder: grass_finder.clear()
 	if _won:
 		_open_reward()
 		Game.prestige.mark_lawn_completed(Game.lawn_id)
@@ -252,6 +258,8 @@ func launch() -> void:
 func _power_down() -> void:
 	state = State.DYING
 	mower.active = false
+	if grass_finder: grass_finder.clear()
+	hud.complete_onboarding_hint(&"low_battery")
 	Game.runs += 1
 	Sfx.play("power_down", -8)
 	hud.battery_dead()
@@ -277,6 +285,7 @@ func _buy(id: StringName) -> void:
 	if not Game.buy(id):
 		Sfx.play("click", -6, 0.7)
 		return
+	hud.complete_onboarding_hint(&"first_upgrade")
 	Sfx.play_upgrade_fanfare()
 	mower.celebrate_upgrade()
 	Effects.upgrade_celebration(self, mower.position + Vector3.UP * 0.25)
@@ -414,6 +423,7 @@ func return_to_title() -> void:
 		Game.save_game(lawn.cut_data, lawn.progress())
 	mower.active = false
 	mower.want = Vector2.ZERO
+	if grass_finder: grass_finder.clear()
 	for b in buddies: b.active = false
 	flow = 0.0
 	Sfx.reset_flow()
@@ -577,6 +587,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if state == State.MOWING: _power_down()
 				return
+			KEY_G:
+				if state == State.MOWING and not hud.is_settings_open() and not hud.is_journal_open() and not (preview and preview.panel.is_visible_in_tree()):
+					trigger_grass_finder()
+					get_viewport().set_input_as_handled()
+				return
 	if state == State.TITLE: return
 	if state == State.INTRO and _time > 0.6: launch()
 	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
@@ -683,36 +698,82 @@ func _process(dt: float) -> void:
 		weather.update(dt, garden, lawn, _cam_look)
 	if Game.orchard and garden.orchard: garden.orchard.clear_view(camera.position, mower.position)
 	_update_guide(dt)
+	_update_onboarding_hints()
+
+
+func trigger_grass_finder() -> bool:
+	if state != State.MOWING or grass_finder == null or lawn == null:
+		return false
+	var ok := grass_finder.trigger(lawn, mower.ground())
+	if ok:
+		Sfx.play("find", -12, 1.35)
+		hud.complete_onboarding_hint(&"grass_finder")
+		hud.set_grass_finder_state(true, lawn.progress(), grass_finder.distance_m)
+	else:
+		Sfx.play("click", -12, 1.15)
+	return ok
+
+
+func _total_upgrades() -> int:
+	var total := 0
+	for id in Game.UPGRADES:
+		total += int(Game.levels[id])
+	return total
+
+
+func _can_afford_any_upgrade() -> bool:
+	for id in Game.UPGRADES:
+		if id not in Game.BUDDY_PARTS and Game.can_buy(id):
+			return true
+	return false
+
+
+func _update_onboarding_hints() -> void:
+	if state == State.MOWING:
+		if _battery <= 0.25 and not hud.is_onboarding_hint_done(&"low_battery") and hud.is_onboarding_hint_done(&"move"):
+			hud.show_onboarding_hint(&"low_battery", "Battery low · press R to return to dock early", false)
+		elif lawn.progress() >= 0.88 and lawn.cut_cells < lawn.mowable_cells and not hud.is_onboarding_hint_done(&"grass_finder"):
+			hud.show_onboarding_hint(&"grass_finder", "Almost spotless · press G to pulse the Grass Finder", false)
+	elif state == State.DOCKED:
+		if not hud.is_onboarding_hint_done(&"first_upgrade") and _total_upgrades() == 0 and _can_afford_any_upgrade():
+			hud.show_onboarding_hint(&"first_upgrade", "Pick an upgrade on the right, then press Space to mow again", true)
 
 
 func _update_guide(dt: float) -> void:
+	if grass_finder:
+		grass_finder.tick(dt, lawn, mower.ground(), state == State.MOWING)
+		hud.set_grass_finder_state(grass_finder.is_active(), lawn.progress(), grass_finder.distance_m)
 	var active := state == State.MOWING and lawn.progress() >= GUIDE_THRESHOLD and lawn.cut_cells < lawn.mowable_cells
 	if not active:
 		for b in _beacons: b.visible = false
-		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0)
-		return
-	if not _guide_announced:
-		_guide_announced = true
-		hud.announce("Almost spotless", "The last patches are glowing in the grass.", "")
-	_guide_timer -= dt
-	if _guide_timer <= 0.0 or _guide_patches.is_empty():
-		_guide_timer = 0.2
-		_guide_patches = lawn.uncut_patches(mower.ground(), _beacons.size(), 1.8)
-	for i in _beacons.size():
-		if i < _guide_patches.size():
-			var p := _guide_patches[i]
-			_beacons[i].position = Vector3(p.x, 0.0, p.y)
-			_beacons[i].visible = true
-		else:
-			_beacons[i].visible = false
-	if _guide_patches.is_empty():
-		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0)
 	else:
+		if not _guide_announced:
+			_guide_announced = true
+			hud.announce("Almost spotless", "The last patches are glowing in the grass.", "")
+		_guide_timer -= dt
+		if _guide_timer <= 0.0 or _guide_patches.is_empty():
+			_guide_timer = 0.2
+			_guide_patches = lawn.uncut_patches(mower.ground(), _beacons.size(), 1.8)
+		for i in _beacons.size():
+			if i < _guide_patches.size():
+				var p := _guide_patches[i]
+				_beacons[i].position = Vector3(p.x, 0.0, p.y)
+				_beacons[i].visible = true
+			else:
+				_beacons[i].visible = false
+	if grass_finder and grass_finder.is_active():
+		var world_pos := Vector3(grass_finder.target.x, 0.45, grass_finder.target.y)
+		var in_front := not camera.is_position_behind(world_pos)
+		var screen_pos := camera.unproject_position(world_pos)
+		hud.set_patch_guide(true, screen_pos, in_front, grass_finder.distance_m, true)
+	elif active and not _guide_patches.is_empty():
 		var world_pos := Vector3(_guide_patches[0].x, 0.35, _guide_patches[0].y)
 		var in_front := not camera.is_position_behind(world_pos)
 		var screen_pos := camera.unproject_position(world_pos)
 		var dist := mower.ground().distance_to(_guide_patches[0])
-		hud.set_patch_guide(true, screen_pos, in_front, dist)
+		hud.set_patch_guide(true, screen_pos, in_front, dist, false)
+	else:
+		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0, false)
 
 
 # ---------------------------------------------------------------- camera
