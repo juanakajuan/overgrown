@@ -27,6 +27,7 @@ const CORAL := Color("e2592e")
 const GOLD := Color("ffd069")
 const LEAF := Color("5f8a2c")
 const AQUA := Color("5be0c8")
+const SHADOW_ROOM := 9
 const NIGHT := Color(0.10, 0.12, 0.07, 0.62)
 
 var _display := FontVariation.new()
@@ -92,8 +93,7 @@ var _shop_col: VBoxContainer
 var _shop_title: Label
 var _shop_money: Label
 var _shop_go_btn: Button
-var _again_btn: Button
-var _upgrades_scroll: ScrollContainer
+var _upgrades_view: Control
 var _cards: Dictionary[StringName, Dictionary] = {}
 var _summary: Label
 var _season_badge: PanelContainer
@@ -113,10 +113,12 @@ var _perks_box: VBoxContainer
 var _perks_summary: Label
 var _perk_cards: Dictionary[StringName, Dictionary] = {}
 var _prestige_btn := Button.new()
-var _prestige_modal: Control
-var _prestige_title: Label
-var _prestige_body: Label
-var _prestige_confirm: Button
+var _prompt: Control
+var _prompt_title: Label
+var _prompt_body: Label
+var _prompt_cancel: Button
+var _prompt_confirm: Button
+var _prompt_action: Callable
 var _next_price := INF
 var _shown_coins := 0.0
 var _time := 0.0
@@ -276,13 +278,13 @@ func _ready() -> void:
 	_build_intro()
 	_build_shop()
 	_build_banner()
-	_build_prestige_modal()
 	_fps_label = _label("", _strong, 16, PAPER, 6)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_label.visible = bool(Settings.get_value(&"show_fps"))
 	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-416, 14), Vector2(102, 24))
 	_build_journal_button()
 	_build_settings_button()
+	_build_prompt()
 	title_screen = TitleScreen.new()
 	_root.add_child(title_screen)
 	title_screen.setup(_display, _body, _strong)
@@ -527,7 +529,8 @@ func _build_banner() -> void:
 	_banner = PanelContainer.new()
 	_banner.add_theme_stylebox_override("panel", _box(PAPER, 26, Vector2(34, 20), 22))
 	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_pin(_banner, _root, Vector2(0.5, 1), Vector2(-310, -238), Vector2(620, 118))
+	_banner.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_pin(_banner, _root, Vector2(0.5, 1), Vector2(-310, -246), Vector2(620, 118))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 24)
 	_banner.add_child(row)
@@ -596,7 +599,7 @@ func route_hint(message: String, dt: float) -> void:
 	if message != "":
 		_route_hint.text = message
 		_hint_time = 0.45
-	_route_hint.visible = _hint_time > 0 and (not _hint.visible or _hint.modulate.a < 0.1)
+	_route_hint.visible = _hint_time > 0 and _banner.modulate.a < 0.1 and (not _hint.visible or _hint.modulate.a < 0.1)
 
 
 func hint_done() -> void:
@@ -801,18 +804,32 @@ func _build_shop() -> void:
 	_shop_tabs.add_child(_tab_perks)
 	_shop_rb = Gamepad.make_bumper_badge("RB", _strong)
 	_shop_tabs.add_child(_shop_rb)
-	_upgrades_scroll = ScrollContainer.new()
-	_upgrades_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_upgrades_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_upgrades_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	col.add_child(_upgrades_scroll)
+	_upgrades_view = Control.new()
+	_upgrades_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_upgrades_view)
+	# The scroll area is larger than its slot so it does not clip card shadows.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	_upgrades_view.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_left = -SHADOW_ROOM
+	scroll.offset_top = -SHADOW_ROOM
+	scroll.offset_right = SHADOW_ROOM + 8
+	scroll.offset_bottom = SHADOW_ROOM
+	var room := MarginContainer.new()
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for side: String in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+		room.add_theme_constant_override(side, SHADOW_ROOM)
+	scroll.add_child(room)
 	_upgrades_grid = GridContainer.new()
 	_upgrades_grid.columns = 2
 	_upgrades_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upgrades_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_upgrades_grid.add_theme_constant_override("h_separation", 10)
 	_upgrades_grid.add_theme_constant_override("v_separation", 8)
-	_upgrades_scroll.add_child(_upgrades_grid)
+	room.add_child(_upgrades_grid)
 	for id in Game.UPGRADES:
 		if id not in Game.BUDDY_PARTS: _upgrades_grid.add_child(_card(id))
 	_style_ui = Cosmetics.build_shop_ui(self, func(slot: StringName, id: StringName) -> void: cosmetic_selected.emit(slot, id))
@@ -861,8 +878,15 @@ func _build_shop() -> void:
 			btn.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 20, Vector2(20, 10)))
 	_travel.pressed.connect(func() -> void: travel_pressed.emit(_travel_target))
 	_travel_alt.pressed.connect(func() -> void: travel_pressed.emit(_travel_alt_target))
-	_pin(_travel, _shop, Vector2(0, 1), Vector2(24, -108), Vector2(310, 52))
-	_pin(_travel_alt, _shop, Vector2(0, 1), Vector2(24, -168), Vector2(310, 52))
+	var actions := VBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_theme_constant_override("separation", 8)
+	_pin(actions, _shop, Vector2(0, 1), Vector2(24, -56), Vector2(310, 0))
+	for btn: Button in [_dock_timelapse_btn, _prestige_btn, _travel_alt, _travel]:
+		btn.custom_minimum_size.y = 52
+		actions.add_child(btn)
 	_travel_alt.visible = false
 	_prestige_btn.focus_mode = Control.FOCUS_NONE
 	_prestige_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -874,23 +898,20 @@ func _build_shop() -> void:
 	_prestige_btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.1), 20, Vector2(18, 8)))
 	_prestige_btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 20, Vector2(18, 8)))
 	_prestige_btn.pressed.connect(open_prestige_prompt)
-	_pin(_prestige_btn, _shop, Vector2(0, 1), Vector2(24, -228), Vector2(310, 52))
 	_prestige_btn.visible = false
 	_dock_timelapse_btn.text = "Watch Timelapse"
 	_dock_timelapse_btn.focus_mode = Control.FOCUS_NONE
 	_dock_timelapse_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_dock_timelapse_btn.add_theme_font_override("font", _display)
-	_dock_timelapse_btn.add_theme_font_size_override("font_size", 24)
+	_dock_timelapse_btn.add_theme_font_size_override("font_size", 23)
 	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_dock_timelapse_btn.add_theme_color_override(s, PAPER)
 	_dock_timelapse_btn.add_theme_stylebox_override("normal", _box(INK, 24, Vector2(20, 10)))
 	_dock_timelapse_btn.add_theme_stylebox_override("hover", _box(INK.lightened(0.14), 24, Vector2(20, 10)))
 	_dock_timelapse_btn.add_theme_stylebox_override("pressed", _box(INK.darkened(0.10), 24, Vector2(20, 10)))
 	_dock_timelapse_btn.pressed.connect(timelapse_pressed.emit)
-	_pin(_dock_timelapse_btn, _shop, Vector2(0, 1), Vector2(48, -376), Vector2(320, 58))
 	_dock_timelapse_btn.visible = false
 	var again := Button.new()
-	_again_btn = again
 	again.text = "Start over"
 	again.flat = true
 	again.focus_mode = Control.FOCUS_NONE
@@ -899,9 +920,7 @@ func _build_shop() -> void:
 	again.add_theme_color_override("font_color", PAPER)
 	again.add_theme_color_override("font_hover_color", GOLD)
 	_pin(again, _shop, Vector2(0, 1), Vector2(24, -46), Vector2(160, 32))
-	again.pressed.connect(func() -> void:
-		if again.text == "Start over": again.text = "Erase everything?"
-		else: reset_pressed.emit())
+	again.pressed.connect(open_reset_prompt)
 
 
 func _card(id: StringName) -> Button:
@@ -1073,7 +1092,7 @@ func refresh_shop() -> void:
 	_tab_contracts.text = "Contracts •" if Game.contracts.has_active() else "Contracts"
 	_tab_perks.text = "Season Perks (%d)" % Game.prestige.tokens
 	_style_tabs()
-	_upgrades_scroll.visible = _shop_tab == "upgrades"
+	_upgrades_view.visible = _shop_tab == "upgrades"
 	(_contracts_ui.box as Control).visible = _shop_tab == "contracts"
 	(_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
@@ -1125,7 +1144,7 @@ func set_shop_tab(tab: String) -> void:
 	_shop_tab = tab if tab in ["upgrades", "contracts", "style", "perks"] else "upgrades"
 	if _shop_tab == "perks" and not Game.prestige.is_perks_tab_visible():
 		_shop_tab = "upgrades"
-	_upgrades_scroll.visible = _shop_tab == "upgrades"
+	_upgrades_view.visible = _shop_tab == "upgrades"
 	if not _contracts_ui.is_empty(): (_contracts_ui.box as Control).visible = _shop_tab == "contracts"
 	if not _style_ui.is_empty(): (_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
@@ -1149,33 +1168,34 @@ func get_shop_tab() -> String:
 	return _shop_tab
 
 
-func _build_prestige_modal() -> void:
-	_prestige_modal = Control.new()
-	_prestige_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_prestige_modal.mouse_filter = Control.MOUSE_FILTER_STOP
-	_root.add_child(_prestige_modal)
+func _build_prompt() -> void:
+	_prompt = Control.new()
+	_prompt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_prompt.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_prompt)
 	var dim := ColorRect.new()
 	dim.color = Color(0.06, 0.07, 0.04, 0.68)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prestige_modal.add_child(dim)
+	_prompt.add_child(dim)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(PAPER, 30, Vector2(36, 30), 28))
-	_pin(panel, _prestige_modal, Vector2(0.5, 0.5), Vector2(-320, -215), Vector2(640, 430))
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_pin(panel, _prompt, Vector2(0.5, 0.5), Vector2(-320, -140), Vector2(640, 280))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 16)
 	panel.add_child(col)
-	_prestige_title = _label("", _display, 40, INK)
-	col.add_child(_prestige_title)
-	_prestige_body = _label("", _body, 20, INK_SOFT)
-	_prestige_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_prestige_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(_prestige_body)
+	_prompt_title = _label("", _display, 40, INK)
+	col.add_child(_prompt_title)
+	_prompt_body = _label("", _body, 20, INK_SOFT)
+	_prompt_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prompt_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_prompt_body)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	col.add_child(row)
 	var cancel := Button.new()
-	cancel.text = "Not yet"
+	_prompt_cancel = cancel
 	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.custom_minimum_size.y = 62
 	cancel.focus_mode = Control.FOCUS_NONE
@@ -1186,47 +1206,60 @@ func _build_prestige_modal() -> void:
 	cancel.add_theme_stylebox_override("normal", _box(PAPER_DIM, 22, Vector2(20, 10)))
 	cancel.add_theme_stylebox_override("hover", _box(PAPER_DIM.lightened(0.08), 22, Vector2(20, 10)))
 	cancel.add_theme_stylebox_override("pressed", _box(PAPER_DIM.darkened(0.08), 22, Vector2(20, 10)))
-	cancel.pressed.connect(close_prestige_prompt)
+	cancel.pressed.connect(close_prompt)
 	row.add_child(cancel)
-	_prestige_confirm = Button.new()
-	_prestige_confirm.text = "Next Season"
-	_prestige_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_prestige_confirm.custom_minimum_size.y = 62
-	_prestige_confirm.focus_mode = Control.FOCUS_NONE
-	_prestige_confirm.add_theme_font_override("font", _display)
-	_prestige_confirm.add_theme_font_size_override("font_size", 25)
+	_prompt_confirm = Button.new()
+	_prompt_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prompt_confirm.custom_minimum_size.y = 62
+	_prompt_confirm.focus_mode = Control.FOCUS_NONE
+	_prompt_confirm.add_theme_font_override("font", _display)
+	_prompt_confirm.add_theme_font_size_override("font_size", 25)
 	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		_prestige_confirm.add_theme_color_override(s, PAPER)
-	_prestige_confirm.add_theme_stylebox_override("normal", _box(CORAL, 22, Vector2(20, 10)))
-	_prestige_confirm.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 22, Vector2(20, 10)))
-	_prestige_confirm.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 22, Vector2(20, 10)))
-	_prestige_confirm.pressed.connect(next_season_pressed.emit)
-	row.add_child(_prestige_confirm)
-	_prestige_modal.visible = false
+		_prompt_confirm.add_theme_color_override(s, PAPER)
+	_prompt_confirm.add_theme_stylebox_override("normal", _box(CORAL, 22, Vector2(20, 10)))
+	_prompt_confirm.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 22, Vector2(20, 10)))
+	_prompt_confirm.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 22, Vector2(20, 10)))
+	_prompt_confirm.pressed.connect(func() -> void:
+		var action := _prompt_action
+		close_prompt()
+		action.call())
+	row.add_child(_prompt_confirm)
+	_prompt.visible = false
 
 
 func open_prestige_prompt() -> void:
-	if _prestige_modal == null: return
 	var next := Game.prestige.season + 1
 	var tough := minf(0.45, float(next - 1) * 0.12)
 	var coins := 1.0 + float(next - 1) * 0.35
-	_prestige_title.text = "Begin Season %d?" % next
-	_prestige_confirm.text = "Start Season %d" % next
-	_prestige_body.text = "The lawns regrow and every coin and upgrade resets. Your permanent perks stay, and you bank +%d Season Seeds.\n\nGrass grows %d%% tougher and every coin pays ×%.2f. Three restored lawns unlock the season again." % [Game.prestige.next_season_reward(), roundi(tough * 100.0), coins]
-	_prestige_modal.visible = true
-	Gamepad.prepare_focus_tree(_prestige_modal)
+	var body := "The lawns regrow and every coin and upgrade resets. Your permanent perks stay, and you bank +%d Season Seeds.\n\nGrass grows %d%% tougher and every coin pays ×%.2f. Three restored lawns unlock the season again." % [Game.prestige.next_season_reward(), roundi(tough * 100.0), coins]
+	_open_prompt("Begin Season %d?" % next, body, "Not yet", "Start Season %d" % next, next_season_pressed.emit, _prompt_confirm)
+
+
+func open_reset_prompt() -> void:
+	var body := "This permanently erases the current garden, including every lawn, coin, upgrade, season and journal entry."
+	_open_prompt("Start over?", body, "Keep my garden", "Erase everything", reset_pressed.emit, _prompt_cancel)
+
+
+func _open_prompt(title: String, body: String, cancel: String, confirm: String, action: Callable, focus: Button) -> void:
+	_prompt_title.text = title
+	_prompt_body.text = body
+	_prompt_cancel.text = cancel
+	_prompt_confirm.text = confirm
+	_prompt_action = action
+	_prompt.visible = true
+	Gamepad.prepare_focus_tree(_prompt)
 	if Gamepad.using_gamepad():
-		Gamepad.ensure_focus(_prestige_modal, _prestige_confirm)
+		Gamepad.ensure_focus(_prompt, focus)
 
 
-func close_prestige_prompt() -> void:
-	if _prestige_modal: _prestige_modal.visible = false
+func close_prompt() -> void:
+	if _prompt: _prompt.visible = false
 	if _shop and _shop.visible and Gamepad.using_gamepad():
 		Gamepad.ensure_focus(_shop)
 
 
-func is_prestige_prompt_open() -> bool:
-	return _prestige_modal != null and _prestige_modal.visible
+func is_prompt_open() -> bool:
+	return _prompt != null and _prompt.visible
 
 
 func show_intro(returning: bool) -> void:
@@ -1387,7 +1420,7 @@ func _on_settings_closed() -> void:
 func active_ui_root() -> Control:
 	if is_settings_open(): return _settings_menu
 	if is_journal_open(): return _journal_panel
-	if is_prestige_prompt_open(): return _prestige_modal
+	if is_prompt_open(): return _prompt
 	if title_screen and title_screen.is_open(): return title_screen.active_focus_root()
 	if _shop and _shop.visible: return _shop
 	return null
@@ -1398,11 +1431,11 @@ func _process(dt: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_prestige_prompt_open():
+	if is_prompt_open():
 		if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.physical_keycode == KEY_ESCAPE:
-			close_prestige_prompt()
+			close_prompt()
 			get_viewport().set_input_as_handled()
-		elif Gamepad.handle_ui_button(event, _prestige_modal, close_prestige_prompt):
+		elif Gamepad.handle_ui_button(event, _prompt, close_prompt):
 			get_viewport().set_input_as_handled()
 
 

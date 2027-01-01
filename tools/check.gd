@@ -670,9 +670,17 @@ func _prestige() -> void:
 	expect("Season Perks tab appears once prestige is available", main.hud._shop_tabs.visible and Game.prestige.is_perks_tab_visible())
 	# 3. Prompt opens and closes.
 	main.hud.open_prestige_prompt()
-	expect("Next Season prompt opens with Season 2 details", main.hud.is_prestige_prompt_open() and "2" in main.hud._prestige_title.text and "3" in main.hud._prestige_body.text)
-	main.hud.close_prestige_prompt()
-	expect("Next Season prompt closes", not main.hud.is_prestige_prompt_open())
+	expect("Next Season prompt opens with Season 2 details", main.hud.is_prompt_open() and "2" in main.hud._prompt_title.text and "3" in main.hud._prompt_body.text)
+	var prev_state: int = main.state
+	main.state = main.State.DOCKED
+	for code: Key in [KEY_SPACE, KEY_J, KEY_P]:
+		key(code, true); key(code, false)
+	await wait(0.05)
+	expect("game shortcuts do nothing behind the Next Season prompt",
+		main.state == main.State.DOCKED and main.hud.is_prompt_open() and not main.hud.is_journal_open() and not main.photo_mode.active)
+	main.state = prev_state
+	main.hud.close_prompt()
+	expect("Next Season prompt closes", not main.hud.is_prompt_open())
 	# 4. Starting the next season advances and resets the run.
 	Game.coins = 1234.0
 	Game.runs = 5
@@ -1305,10 +1313,10 @@ func _gamepad() -> void:
 	expect("Dock Shop D-pad traversal has zero dead-end focus traps", shop_ok)
 	main.hud.open_prestige_prompt()
 	await wait(0.05)
-	expect("Next Season prompt focuses cleanly on gamepad", Gamepad.is_focus_inside(main.hud._prestige_modal))
+	expect("Next Season prompt focuses cleanly on gamepad", Gamepad.is_focus_inside(main.hud._prompt))
 	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
 	await wait(0.05)
-	expect("B closes Next Season prompt and restores Dock Shop focus", not main.hud.is_prestige_prompt_open() and Gamepad.is_focus_inside(main.hud._shop))
+	expect("B closes Next Season prompt and restores Dock Shop focus", not main.hud.is_prompt_open() and Gamepad.is_focus_inside(main.hud._shop))
 
 	# 5. Garden Journal X toggle + LB/RB tab cycling + B close.
 	joy_btn(JOY_BUTTON_X, true); joy_btn(JOY_BUTTON_X, false)
