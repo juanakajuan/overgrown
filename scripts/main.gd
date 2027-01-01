@@ -84,6 +84,7 @@ func _ready() -> void:
 	hud.perk_buy_pressed.connect(_buy_perk)
 	hud.cosmetic_selected.connect(_select_cosmetic)
 	hud.next_season_pressed.connect(_start_next_season)
+	hud.journal_claim_pressed.connect(_claim_journal_reward)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
 	hud.quit_pressed.connect(_quit)
@@ -127,6 +128,9 @@ func _build_lawn(percent := 0) -> void:
 	if _won:
 		_open_reward()
 		Game.prestige.mark_lawn_completed(Game.lawn_id)
+	if percent > 0:
+		Game.journal.backfill_from_game(Game)
+	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
 	if mower: mower.lawn = lawn
 	if weather: weather.update(0.0, garden, lawn, _cam_look)
 	for i in buddies.size():
@@ -274,6 +278,18 @@ func _buy_perk(id: StringName) -> void:
 	Game.save_game(lawn.cut_data)
 
 
+func _claim_journal_reward(reward_id: StringName) -> void:
+	var res := Game.claim_journal_reward(reward_id)
+	if not res.get("ok", false): return
+	Sfx.play("find", -5, 1.08)
+	var parts: Array[String] = []
+	if int(res.coins) > 0: parts.append("+%d" % int(res.coins))
+	if int(res.seeds) > 0: parts.append("+%d %s" % [int(res.seeds), "seed" if int(res.seeds) == 1 else "seeds"])
+	hud.announce(res.name, res.desc, " · ".join(parts))
+	if state == State.DOCKED: hud.refresh_shop()
+	Game.save_game(lawn.cut_data)
+
+
 func _select_cosmetic(slot: StringName, id: StringName) -> void:
 	var result := Game.select_cosmetic(slot, id)
 	if result == 0:
@@ -389,6 +405,7 @@ func _complete() -> void:
 	_won = true
 	_open_reward()
 	Game.prestige.mark_lawn_completed(Game.lawn_id)
+	Game.sync_journal(Game.lawn_id, lawn.progress())
 	if Game.is_pond():
 		Game.add_coins(3000)
 		trip.coins += 3000
@@ -414,6 +431,7 @@ func _track_progress() -> void:
 		Sfx.play("find", -5)
 		mower.cheer()
 	var p := lawn.progress()
+	Game.sync_journal(Game.lawn_id, p)
 	if not _won and p >= Game.GOAL:
 		_complete()
 	elif int(p * 4) > _milestone and p < Game.GOAL:
@@ -441,11 +459,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_ESCAPE:
-				hud.toggle_settings()
+				if hud.is_journal_open():
+					hud.close_journal()
+				else:
+					hud.toggle_settings()
 				get_viewport().set_input_as_handled()
 				return
+			KEY_J:
+				if state in [State.MOWING, State.DOCKED] and not hud.is_settings_open() and not (preview and preview.panel.is_visible_in_tree()):
+					hud.toggle_journal()
+					get_viewport().set_input_as_handled()
+				return
 			KEY_F3:
-				if OS.is_debug_build() and not preview and not hud.is_settings_open() and state not in [State.DYING, State.TRAVEL]:
+				if OS.is_debug_build() and not preview and not hud.is_settings_open() and not hud.is_journal_open() and state not in [State.DYING, State.TRAVEL]:
 					preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
 					add_child(preview)
 					get_viewport().set_input_as_handled()

@@ -97,6 +97,10 @@ func _run_standalone() -> void:
 	menu.perks[&"head_start_battery"].value = 2
 	assert(Game.prestige.season == 2 and Game.prestige.tokens == 5 and Game.prestige.perk_level(&"head_start_battery") == 2)
 	assert(is_equal_approx(Game.battery_seconds() - battery_before, 12.0) and Game.prestige.toughness_bonus() > 0)
+	menu._on_journal_fill()
+	assert(Game.journal.total_progress().x == Game.journal.total_progress().y)
+	menu._on_journal_reset()
+	assert(Game.journal.total_progress().x == 0)
 	menu.cosmetic_choices[&"paint"].select(2)
 	menu.cosmetic_choices[&"paint"].item_selected.emit(2)
 	menu.unlock_cosmetics.button_pressed = true
@@ -141,12 +145,15 @@ func _run_inplace() -> void:
 	assert(main.buddies.size() == test_buddies)
 	var season_before := Game.prestige.season
 	var harvest_before := Game.prestige.perk_level(&"harvest_multiplier")
+	var journal_before := Game.journal.total_progress().x
 	var weather_override_before: int = main.weather.override_state
 	var golden_override_before: float = main.weather.golden_override
 	var test_season := 3 if season_before != 3 else 2
 	var test_harvest := 2 if harvest_before != 2 else 1
 	menu.season_slider.value = test_season
 	menu.perks[&"harvest_multiplier"].value = test_harvest
+	menu._on_journal_fill()
+	assert(Game.journal.total_progress().x == Game.journal.total_progress().y)
 	menu.weather_choice.select(2)
 	menu._on_weather_selected(2)
 	menu.golden_slider.value = 75
@@ -172,6 +179,7 @@ func _run_inplace() -> void:
 	assert(not get_tree().paused and not menu.dirty and Game.persist and Settings.persist)
 	assert(Game.levels[&"blades"] == blades_before and main.buddies.size() == buddies_before and not menu.badge.visible)
 	assert(Game.prestige.season == season_before and Game.prestige.perk_level(&"harvest_multiplier") == harvest_before and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk())
+	assert(Game.journal.total_progress().x == journal_before)
 	assert(Game.cosmetics.equipped_id(&"paint") == paint_before and not Game.cosmetics.unlock_all)
 	assert(main.weather.override_state == weather_override_before and is_equal_approx(main.weather.golden_override, golden_override_before))
 	assert(main.mower.ground().is_equal_approx(pos_before) and is_equal_approx(Game.coins, coins_before))

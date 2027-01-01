@@ -5,6 +5,7 @@ signal coins_changed(total: float)
 signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
 signal prestige_changed
+signal journal_changed
 signal cosmetics_changed
 
 
@@ -46,6 +47,7 @@ var runs := 0
 var persist := true
 var save_path := "user://overgrown.json"
 var prestige := Prestige.new()
+var journal := Journal.new()
 var cosmetics := Cosmetics.new()
 
 
@@ -199,6 +201,7 @@ func buy(id: StringName) -> bool:
 
 func buy_perk(id: StringName) -> bool:
 	if not prestige.buy_perk(id): return false
+	if journal.sync_milestones(prestige).size() > 0: journal_changed.emit()
 	prestige_changed.emit()
 	return true
 
@@ -233,6 +236,7 @@ func start_next_season() -> int:
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
+	if journal.sync_milestones(prestige).size() > 0: journal_changed.emit()
 	coins_changed.emit(coins)
 	prestige_changed.emit()
 	return awarded
@@ -241,8 +245,28 @@ func start_next_season() -> int:
 func find_treasure(id: StringName, reward: int) -> void:
 	if id in found: return
 	found.append(id)
+	if journal.discover(id): journal_changed.emit()
 	add_coins(reward)
 	treasure_found.emit(id, reward)
+
+
+func sync_journal(lawn: String, progress: float, silent := false) -> Array[StringName]:
+	var added := journal.sync_lawn_progress(lawn, progress, silent)
+	added.append_array(journal.sync_milestones(prestige, silent))
+	if not added.is_empty(): journal_changed.emit()
+	return added
+
+
+func claim_journal_reward(reward_id: StringName) -> Dictionary:
+	var res := journal.claim_reward(reward_id)
+	if not res.get("ok", false): return res
+	if int(res.coins) > 0: add_coins(float(res.coins))
+	if int(res.seeds) > 0:
+		prestige.tokens += int(res.seeds)
+		prestige.total_tokens_earned += int(res.seeds)
+		prestige_changed.emit()
+	journal_changed.emit()
+	return res
 
 
 func current_mask() -> PackedByteArray:
@@ -262,7 +286,7 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
-		prestige = prestige.to_dict(), cosmetics = cosmetics.to_dict()}))
+		prestige = prestige.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
 
 
 func load_game() -> PackedByteArray:
@@ -318,6 +342,9 @@ func load_game() -> PackedByteArray:
 		for i in mini(modes.size(), levels[&"buddy"]):
 			if modes[i] in BUDDY_MODES: buddy_modes[i] = modes[i]
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
+	journal.from_dict(data.get("journal", null))
+	journal.backfill_from_game(self)
+	journal_changed.emit()
 	cosmetics.from_dict(data.get("cosmetics", null))
 	cosmetics_changed.emit()
 	return current_mask()
@@ -331,12 +358,13 @@ func reset() -> void:
 	unlocked = ["front"]
 	orchard_unlocked = false
 	pond_unlocked = false
-	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
 	prestige.reset()
+	journal.reset()
+	journal_changed.emit()
 	cosmetics.reset()
 	cosmetics_changed.emit()
 	if persist and FileAccess.file_exists(save_path):
