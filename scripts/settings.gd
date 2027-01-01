@@ -31,6 +31,22 @@ const SCHEMA: Array[Dictionary] = [
 	{key = &"mouse_drive", tab = &"controls", label = "Hold Mouse to Drive", desc = "Steer toward the cursor while holding left click", kind = &"toggle", default = true},
 	{key = &"invert_zoom", tab = &"controls", label = "Invert Scroll Zoom", desc = "Reverse mouse wheel zoom direction", kind = &"toggle", default = false},
 	{key = &"rumble", tab = &"controls", label = "Controller Rumble", desc = "Subtle vibration pulses on brush, reeds, treasures, and upgrades", kind = &"toggle", default = true},
+	{key = &"cursor", tab = &"controls", label = "Cursor", desc = "Custom mouse pointer style", kind = &"choice", options = ["Paper Pointer", "Leaf Tip", "Mini Mower", "Garden Trowel", "Pruning Shears", "System"], default = 0},
+	{key = &"cursor_size", tab = &"controls", label = "Cursor Size", desc = "Scale the custom cursor relative to screen resolution", kind = &"slider", min = 50, max = 200, step = 10, suffix = "%", default = 100},
+]
+
+const CURSOR_BASE_PX := 32.0
+const CURSOR_REF_WIDTH := 1600.0
+const CURSOR_REF_HEIGHT := 900.0
+const CURSOR_MIN_PX := 16
+const CURSOR_MAX_PX := 256
+
+const CURSORS: Array[Dictionary] = [
+	{id = "paper_pointer", hotspot = Vector2(4, 3)},
+	{id = "leaf_tip", hotspot = Vector2(4, 4)},
+	{id = "mini_mower", hotspot = Vector2(7, 7)},
+	{id = "garden_trowel", hotspot = Vector2(4, 4)},
+	{id = "pruning_shears", hotspot = Vector2(4, 4)},
 ]
 
 const FPS_LIMITS: Array[int] = [0, 60, 120, 144, 240]
@@ -49,6 +65,10 @@ var persist := true
 
 var _by_key: Dictionary[StringName, Dictionary] = {}
 var _values: Dictionary[StringName, Variant] = {}
+var _cursor_sources: Dictionary[String, Texture2D] = {}
+var _cursor_cache: Dictionary[String, Texture2D] = {}
+var _applied_cursor_px := -1
+var _applied_cursor_idx := -1
 
 
 func _ready() -> void:
@@ -62,6 +82,8 @@ func _ready() -> void:
 		DirAccess.remove_absolute(config_path)
 	load_settings()
 	apply_all()
+	if get_tree() != null and get_tree().root != null:
+		get_tree().root.size_changed.connect(_on_window_resized)
 
 
 func _notification(what: int) -> void:
@@ -164,6 +186,7 @@ func _apply_key(key: StringName) -> void:
 				2:
 					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 					DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+			call_deferred(&"_on_window_resized")
 		&"vsync":
 			if headless: return
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(val) else DisplayServer.VSYNC_DISABLED)
@@ -172,3 +195,68 @@ func _apply_key(key: StringName) -> void:
 		&"msaa":
 			var vp := get_viewport()
 			if vp != null: vp.msaa_3d = MSAA_MODES[int(val)]
+		&"cursor", &"cursor_size":
+			if headless: return
+			_apply_cursor(int(_values[&"cursor"]))
+
+
+func _on_window_resized() -> void:
+	if DisplayServer.get_name() == "headless": return
+	_apply_cursor(int(_values.get(&"cursor", 0)))
+
+
+func cursor_pixel_size(win_size := Vector2i.ZERO, size_pct := -1) -> int:
+	var sz := win_size
+	if sz.x <= 0 or sz.y <= 0:
+		if DisplayServer.get_name() != "headless":
+			sz = DisplayServer.window_get_size()
+		if sz.x <= 0 or sz.y <= 0:
+			sz = Vector2i(int(CURSOR_REF_WIDTH), int(CURSOR_REF_HEIGHT))
+	var pct := int(_values.get(&"cursor_size", 100)) if size_pct < 0 else size_pct
+	var res_scale := minf(float(sz.x) / CURSOR_REF_WIDTH, float(sz.y) / CURSOR_REF_HEIGHT)
+	return clampi(roundi(CURSOR_BASE_PX * maxf(res_scale, 0.5) * (float(pct) / 100.0)), CURSOR_MIN_PX, CURSOR_MAX_PX)
+
+
+func cursor_texture(id: String, state: String, px := -1) -> Texture2D:
+	var target_px := cursor_pixel_size() if px <= 0 else clampi(px, CURSOR_MIN_PX, CURSOR_MAX_PX)
+	var key := "%s_%s_%d" % [id, state, target_px]
+	if _cursor_cache.has(key):
+		return _cursor_cache[key]
+	var path := "res://assets/cursors/%s_%s.svg" % [id, state]
+	if not _cursor_sources.has(path):
+		_cursor_sources[path] = load(path) as Texture2D
+	var src: Texture2D = _cursor_sources[path]
+	if src == null:
+		return null
+	var img := src.get_image()
+	if img == null:
+		return src
+	if img.get_width() != target_px or img.get_height() != target_px:
+		img.resize(target_px, target_px, Image.INTERPOLATE_LANCZOS)
+	var tex := ImageTexture.create_from_image(img)
+	_cursor_cache[key] = tex
+	return tex
+
+
+func _apply_cursor(index: int) -> void:
+	if index < 0 or index >= CURSORS.size():
+		if _applied_cursor_idx == index: return
+		_applied_cursor_idx = index
+		_applied_cursor_px = -1
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_POINTING_HAND)
+		return
+	var px := cursor_pixel_size()
+	if _applied_cursor_idx == index and _applied_cursor_px == px:
+		return
+	_applied_cursor_idx = index
+	_applied_cursor_px = px
+	var spec: Dictionary = CURSORS[index]
+	var id: String = spec.id
+	var hotspot: Vector2 = (spec.hotspot as Vector2) * (float(px) / CURSOR_BASE_PX)
+	var arrow_tex := cursor_texture(id, "default", px)
+	var hand_tex := cursor_texture(id, "hover", px)
+	if arrow_tex != null:
+		Input.set_custom_mouse_cursor(arrow_tex, Input.CURSOR_ARROW, hotspot)
+	if hand_tex != null:
+		Input.set_custom_mouse_cursor(hand_tex, Input.CURSOR_POINTING_HAND, hotspot)

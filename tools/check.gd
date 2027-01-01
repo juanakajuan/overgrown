@@ -174,11 +174,23 @@ func _run() -> void:
 	Settings.set_value(&"camera_shake", 0)
 	var shot_calm: Array = main._shot(false)
 	expect("camera shake 0% removes look-ahead and speed FOV delta", is_equal_approx(float(shot_calm[2]), 44.0) and float(shot_full[2]) > 44.0 and shot_calm[1].distance_to(main.mower.position + Vector3(0, 0.12, -0.55)) < 0.001)
+	expect("cursor defaults to Paper Pointer (0) at 100% size", int(Settings.get_value(&"cursor")) == 0 and int(Settings.get_value(&"cursor_size")) == 100)
+	expect("cursor scales with resolution (900p->32, 4K->77, 4K@150%->115)", Settings.cursor_pixel_size(Vector2i(1600, 900), 100) == 32 and Settings.cursor_pixel_size(Vector2i(3840, 2160), 100) == 77 and Settings.cursor_pixel_size(Vector2i(3840, 2160), 150) == 115)
+	var cursors_ok := Settings.CURSORS.size() == 5
+	for spec: Dictionary in Settings.CURSORS:
+		var def_tex := Settings.cursor_texture(spec.id, "default", 77)
+		var hov_tex := Settings.cursor_texture(spec.id, "hover", 77)
+		if def_tex == null or hov_tex == null or def_tex.get_size() != Vector2(77, 77) or hov_tex.get_size() != Vector2(77, 77):
+			cursors_ok = false
+	expect("all 5 custom cursor default and hover textures render at 4K size (77x77)", cursors_ok)
 	Settings.set_value(&"master_volume", 35)
 	Settings.set_value(&"vsync", true)
+	Settings.set_value(&"cursor", 2)
+	Settings.set_value(&"cursor_size", 140)
 	Settings.load_settings()
-	expect("settings persist and reload cleanly", Settings.get_value(&"camera_shake") == 0 and Settings.get_value(&"master_volume") == 35 and Settings.get_value(&"vsync") == true)
+	expect("settings persist and reload cleanly", Settings.get_value(&"camera_shake") == 0 and Settings.get_value(&"master_volume") == 35 and Settings.get_value(&"vsync") == true and int(Settings.get_value(&"cursor")) == 2 and int(Settings.get_value(&"cursor_size")) == 140)
 	Settings.reset_defaults()
+	expect("reset_defaults restores Paper Pointer cursor at 100%", int(Settings.get_value(&"cursor")) == 0 and int(Settings.get_value(&"cursor_size")) == 100)
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc opens settings and pauses the tree", main.hud.is_settings_open() and get_tree().paused)
@@ -187,6 +199,8 @@ func _run() -> void:
 	var card: Control = menu.get_child(1)
 	var cr := card.get_global_rect()
 	expect("settings menu fills viewport and centers card", menu.size.is_equal_approx(vp) and cr.position.x > 0 and cr.position.y > 0 and cr.end.x < vp.x and cr.end.y < vp.y)
+	menu._select_tab(&"controls")
+	expect("Controls tab shows Cursor choice and Cursor Size slider", menu._widgets.has(&"cursor") and (menu._widgets[&"cursor"].options as Array).size() == 6 and menu._widgets[&"cursor"].label.text == "Paper Pointer" and menu._widgets.has(&"cursor_size") and menu._widgets[&"cursor_size"].label.text == "100%")
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
@@ -1152,6 +1166,7 @@ func _gamepad() -> void:
 	expect("B closes Garden Journal", not main.hud.is_journal_open())
 
 	# 6. Settings Menu B open + LB/RB to Controls tab + Rumble toggle visible + B close.
+	main.hud._settings_menu.select_tab(&"video")
 	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
 	await wait(0.05)
 	expect("B opens Settings menu when no modal is open", main.hud.is_settings_open() and Gamepad.is_focus_inside(main.hud._settings_menu))

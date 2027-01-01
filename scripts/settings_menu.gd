@@ -323,7 +323,7 @@ func _build_row(entry: Dictionary) -> Control:
 			var prev_btn := _pill_button("<", _strong, 17, Hud.PAPER_DIM, Hud.INK, Hud.CORAL, Hud.PAPER, 14)
 			prev_btn.custom_minimum_size = Vector2(36, 36)
 			var val_label := _label("", _strong, 16, Hud.INK)
-			val_label.custom_minimum_size.x = 112
+			val_label.custom_minimum_size.x = 136
 			val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			var next_btn := _pill_button(">", _strong, 17, Hud.PAPER_DIM, Hud.INK, Hud.CORAL, Hud.PAPER, 14)
 			next_btn.custom_minimum_size = Vector2(36, 36)
