@@ -29,6 +29,7 @@ var music_choice := OptionButton.new()
 var music_status: Label
 var battery := CheckBox.new()
 var fly := CheckBox.new()
+var gamepad_prompts := CheckBox.new()
 var badge: Label
 
 var _status: Label
@@ -197,8 +198,8 @@ func _ready() -> void:
 	music_status = hud._label("", hud._body, 16, Hud.INK_SOFT)
 	right.add_child(music_status)
 	right.add_child(HSeparator.new())
-	for toggle in [battery, fly]:
-		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
+	for toggle in [battery, fly, gamepad_prompts]:
+		toggle.text = "Unlimited battery" if toggle == battery else ("Free camera" if toggle == fly else "Gamepad prompts")
 		toggle.add_theme_font_override("font", hud._strong)
 		toggle.add_theme_font_size_override("font_size", 21)
 		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
@@ -206,6 +207,8 @@ func _ready() -> void:
 		right.add_child(toggle)
 	battery.toggled.connect(_on_battery_toggled)
 	fly.toggled.connect(_on_fly_toggled)
+	gamepad_prompts.toggled.connect(func(on: bool) -> void:
+		if not _syncing: Gamepad.set_prompt_override(1 if on else 0))
 	right.add_child(hud._label("WASD move   ·   Q/E down/up   ·   Right drag look", hud._body, 18, Hud.INK_SOFT))
 	var actions := HBoxContainer.new()
 	right.add_child(actions)
@@ -567,7 +570,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var journal_tab := &""
 	var journal_discover := ""
 	var journal_claim := &""
+	var open_settings := false
 	var settings_tab := &""
+	var open_title := false
+	var gp_override := -99
 	var pulse_finder := false
 	var preview_hint := ""
 	var viewport_override := Vector2i.ZERO
@@ -648,8 +654,17 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				journal_discover = value
 			"--journal-claim" when not value.is_empty():
 				journal_claim = StringName(value)
+			"--gamepad-prompts" when arg == option or value in ["on", "off", "true", "false", "auto"]:
+				if arg == option or value in ["on", "true"]: gp_override = 1
+				elif value in ["off", "false"]: gp_override = -1
+				else: gp_override = 0
+			"--settings" when arg == option:
+				open_settings = true
 			"--settings-tab" when value in ["video", "audio", "camera", "controls"]:
 				settings_tab = StringName(value)
+				open_settings = true
+			"--title" when arg == option:
+				open_title = true
 			"--grass-finder" when arg == option:
 				pulse_finder = true
 			"--hint" when value in ["move", "low_battery", "first_upgrade", "grass_finder"]:
@@ -718,6 +733,9 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main.weather.set_override(weather_choice.selected - 1)
 		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
 		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+	if gp_override != -99:
+		Gamepad.set_prompt_override(gp_override)
+		gamepad_prompts.button_pressed = gp_override > 0
 	if viewport_override.x > 0 and viewport_override.y > 0:
 		get_window().content_scale_size = viewport_override
 		main.hud.apply_layout(Vector2(viewport_override))
@@ -732,6 +750,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main._snap_camera()
 		main._move_camera(0.0)
 		if open_prompt: main.hud.open_prestige_prompt()
+		if Gamepad.using_gamepad():
+			Gamepad.ensure_focus(main.hud._shop)
 	if mower_override.is_finite():
 		main.mower.place(mower_override, 0.0)
 		main._snap_camera()
@@ -762,7 +782,23 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
-	if open_menu:
+	if open_title:
+		badge.visible = false
+		main.return_to_title()
+		main._snap_camera()
+		main._move_camera(0.0)
+		if Gamepad.using_gamepad():
+			Gamepad.ensure_focus(main.hud.title_screen.active_focus_root(), main.hud.title_screen._play_btn)
+	elif open_settings:
+		badge.visible = false
+		if main.hud._banner_tween: main.hud._banner_tween.kill()
+		main.hud._banner.modulate.a = 0.0
+		main.hud.open_settings()
+		if settings_tab != &"":
+			main.hud._settings_menu.select_tab(settings_tab)
+		if Gamepad.using_gamepad():
+			Gamepad.ensure_focus(main.hud._settings_menu)
+	elif open_menu:
 		if not contract_complete:
 			if main.hud._banner_tween: main.hud._banner_tween.kill()
 			main.hud._banner.modulate.a = 0.0
@@ -773,11 +809,6 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		main.hud.open_journal(journal_tab)
 		if journal_claim != &"":
 			main._claim_journal_reward(journal_claim)
-	elif settings_tab != &"":
-		if main.hud._banner_tween: main.hud._banner_tween.kill()
-		main.hud._banner.modulate.a = 0.0
-		main.hud.open_settings()
-		main.hud._settings_menu._select_tab(settings_tab)
 	elif open_shop:
 		if main.hud._banner_tween: main.hud._banner_tween.kill()
 		main.hud._banner.modulate.a = 0.0
@@ -961,6 +992,7 @@ func _toggle(open: bool) -> void:
 		music_status.text = Music.status_summary()
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
+	gamepad_prompts.button_pressed = Gamepad.prompt_override > 0
 	_syncing = false
 	_refresh_journal_status()
 	_update_status()

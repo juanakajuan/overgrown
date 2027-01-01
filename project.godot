@@ -11,6 +11,7 @@ Settings="*res://scripts/settings.gd"
 Game="*res://scripts/game.gd"
 Sfx="*res://scripts/sfx.gd"
 Music="*res://scripts/music.gd"
+Gamepad="*res://scripts/gamepad.gd"
 
 [display]
 window/size/viewport_width=1600

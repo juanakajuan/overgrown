@@ -34,6 +34,22 @@ func click(at: Vector2, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+func joy_btn(btn: JoyButton, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = btn
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func joy_axis(axis: JoyAxis, val: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = axis
+	e.axis_value = val
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
 func wait(s: float) -> void: await get_tree().create_timer(s).timeout
 
 
@@ -158,11 +174,23 @@ func _run() -> void:
 	Settings.set_value(&"camera_shake", 0)
 	var shot_calm: Array = main._shot(false)
 	expect("camera shake 0% removes look-ahead and speed FOV delta", is_equal_approx(float(shot_calm[2]), 44.0) and float(shot_full[2]) > 44.0 and shot_calm[1].distance_to(main.mower.position + Vector3(0, 0.12, -0.55)) < 0.001)
+	expect("cursor defaults to Paper Pointer (0) at 100% size", int(Settings.get_value(&"cursor")) == 0 and int(Settings.get_value(&"cursor_size")) == 100)
+	expect("cursor scales with resolution (900p->32, 4K->77, 4K@150%->115)", Settings.cursor_pixel_size(Vector2i(1600, 900), 100) == 32 and Settings.cursor_pixel_size(Vector2i(3840, 2160), 100) == 77 and Settings.cursor_pixel_size(Vector2i(3840, 2160), 150) == 115)
+	var cursors_ok := Settings.CURSORS.size() == 5
+	for spec: Dictionary in Settings.CURSORS:
+		var def_tex := Settings.cursor_texture(spec.id, "default", 77)
+		var hov_tex := Settings.cursor_texture(spec.id, "hover", 77)
+		if def_tex == null or hov_tex == null or def_tex.get_size() != Vector2(77, 77) or hov_tex.get_size() != Vector2(77, 77):
+			cursors_ok = false
+	expect("all 5 custom cursor default and hover textures render at 4K size (77x77)", cursors_ok)
 	Settings.set_value(&"master_volume", 35)
 	Settings.set_value(&"vsync", true)
+	Settings.set_value(&"cursor", 2)
+	Settings.set_value(&"cursor_size", 140)
 	Settings.load_settings()
-	expect("settings persist and reload cleanly", Settings.get_value(&"camera_shake") == 0 and Settings.get_value(&"master_volume") == 35 and Settings.get_value(&"vsync") == true)
+	expect("settings persist and reload cleanly", Settings.get_value(&"camera_shake") == 0 and Settings.get_value(&"master_volume") == 35 and Settings.get_value(&"vsync") == true and int(Settings.get_value(&"cursor")) == 2 and int(Settings.get_value(&"cursor_size")) == 140)
 	Settings.reset_defaults()
+	expect("reset_defaults restores Paper Pointer cursor at 100%", int(Settings.get_value(&"cursor")) == 0 and int(Settings.get_value(&"cursor_size")) == 100)
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc opens settings and pauses the tree", main.hud.is_settings_open() and get_tree().paused)
@@ -171,6 +199,19 @@ func _run() -> void:
 	var card: Control = menu.get_child(1)
 	var cr := card.get_global_rect()
 	expect("settings menu fills viewport and centers card", menu.size.is_equal_approx(vp) and cr.position.x > 0 and cr.position.y > 0 and cr.end.x < vp.x and cr.end.y < vp.y)
+	var graphics: Vector2 = menu._tab_buttons[&"graphics"].get_global_rect().get_center()
+	click(graphics, true); await wait(0.05); click(graphics, false)
+	await wait(0.1)
+	expect("Graphics exposes grass, shadow, ground, sunlight, wind and contact shading", menu._widgets.has_all([&"grass_detail", &"shadow_quality", &"ambient_occlusion", &"ground_detail", &"sunlight", &"layered_wind"]))
+	if menu._widgets.has(&"ambient_occlusion"):
+		var toggle: Vector2 = menu._widgets[&"ambient_occlusion"].button.get_global_rect().get_center()
+		click(toggle, true); await wait(0.05); click(toggle, false)
+		await wait(0.05)
+		Settings.load_settings()
+		expect("contact shading toggle persists", Settings.get_value(&"ambient_occlusion") == false)
+		Settings.reset_defaults()
+	menu._select_tab(&"controls")
+	expect("Controls tab shows Cursor choice and Cursor Size slider", menu._widgets.has(&"cursor") and (menu._widgets[&"cursor"].options as Array).size() == 6 and menu._widgets[&"cursor"].label.text == "Paper Pointer" and menu._widgets.has(&"cursor_size") and menu._widgets[&"cursor_size"].label.text == "100%")
 	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
@@ -185,6 +226,7 @@ func _run() -> void:
 	await _contracts()
 	await _ui_polish_and_grass_finder()
 	await _save_slots_and_title()
+	await _gamepad()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -1067,6 +1109,147 @@ func _contracts() -> void:
 	main.mower.velocity = Vector2(1.0, 0.0)
 	Game.contracts.tick_trip(0.1, main.mower, main.lawn, 0.0, 0.0)
 	expect("clean gold contract fails when bumping a wall", bool(Game.contracts.get_active().failed))
+
+
+func _gamepad() -> void:
+	# 1. Rumble setting defaults to true and persists cleanly.
+	expect("rumble defaults to on", Settings.get_value(&"rumble") == true)
+	var before_r := Gamepad.rumble_count
+	Gamepad._rumble_cd.clear()
+	expect("rumble fires for bramble, reed, treasure, upgrade, contract",
+		Gamepad.rumble(&"bramble") and Gamepad.rumble(&"reed") and Gamepad.rumble(&"treasure") and Gamepad.rumble(&"upgrade") and Gamepad.rumble(&"contract") and Gamepad.rumble_count == before_r + 5)
+	Settings.set_value(&"rumble", false)
+	Gamepad._rumble_cd.clear()
+	var suppressed_r := Gamepad.rumble_count
+	expect("rumble toggle off suppresses vibration pulses", not Gamepad.rumble(&"upgrade") and Gamepad.rumble_count == suppressed_r)
+	Settings.load_settings()
+	expect("rumble toggle false persists across settings reload", Settings.get_value(&"rumble") == false)
+	Settings.set_value(&"rumble", true)
+
+	# 2. Device-switch prompt state (KBM <-> Gamepad + preview override).
+	Gamepad.set_prompt_override(0)
+	key(KEY_W, true); key(KEY_W, false)
+	await wait(0.05)
+	expect("keyboard input sets KBM prompt state", not Gamepad.using_gamepad() and "WASD" in main.hud._play_prompts.text and "[J]" in main.hud._journal_btn.text)
+	joy_btn(JOY_BUTTON_A, true); joy_btn(JOY_BUTTON_A, false)
+	await wait(0.05)
+	expect("joypad input switches prompts to Gamepad", Gamepad.using_gamepad() and "[LS]" in main.hud._play_prompts.text and "[X]" in main.hud._journal_btn.text and "[B]" in main.hud._settings_btn.text)
+	Gamepad.set_prompt_override(1)
+	key(KEY_W, true); key(KEY_W, false)
+	await wait(0.05)
+	expect("prompt override locks Gamepad prompts despite keyboard input", Gamepad.using_gamepad())
+	Gamepad.set_prompt_override(0)
+	key(KEY_W, true); key(KEY_W, false)
+	await wait(0.05)
+	expect("clearing prompt override restores KBM auto-switch", not Gamepad.using_gamepad())
+
+	# 3. Analog left stick deadzone, curve, D-pad steering, and Y Grass Finder while mowing.
+	Game.lawn_id = "front"
+	main._build_lawn()
+	main.state = main.State.DOCKED
+	main.launch()
+	main.mower.place(Vector2.ZERO, 0.0)
+	joy_axis(JOY_AXIS_LEFT_X, 0.10)
+	joy_axis(JOY_AXIS_LEFT_Y, -0.10)
+	expect("stick inside deadzone produces zero drive vector", Gamepad.read_drive_vector() == Vector2.ZERO)
+	joy_axis(JOY_AXIS_LEFT_X, 0.0)
+	joy_axis(JOY_AXIS_LEFT_Y, -0.55)
+	var half_v := Gamepad.read_drive_vector()
+	joy_axis(JOY_AXIS_LEFT_Y, -1.0)
+	var full_v := Gamepad.read_drive_vector()
+	expect("analog stick scales smoothly with tilt", half_v.length() > 0.15 and half_v.length() < full_v.length() and is_equal_approx(full_v.length(), 1.0))
+	var start_pos: Vector2 = main.mower.ground()
+	await wait(0.6)
+	joy_axis(JOY_AXIS_LEFT_Y, 0.0)
+	expect("left stick drives the mower forward", main.mower.ground().y < start_pos.y - 0.5)
+	main.mower.place(Vector2.ZERO, 0.0)
+	var dpad_start: Vector2 = main.mower.ground()
+	joy_btn(JOY_BUTTON_DPAD_RIGHT, true)
+	await wait(0.8)
+	joy_btn(JOY_BUTTON_DPAD_RIGHT, false)
+	expect("D-pad drives the mower right", main.mower.ground().x > dpad_start.x + 0.3)
+	Gamepad.reset_virtual_axes()
+	main.lawn.cut(main.mower.ground(), 2.5, Vector2.UP)
+	joy_btn(JOY_BUTTON_Y, true); joy_btn(JOY_BUTTON_Y, false)
+	await wait(0.1)
+	expect("Y triggers Grass Finder beacons and HUD pointer", main.grass_finder.is_active() and main.hud.is_patch_guide_visible() and main.hud._patch_pointer.finder_mode)
+
+	# 4. Dock Shop UI focus traversal, LB/RB tab cycling, Buddy Panel, and Next Season prompt.
+	Game.add_coins(5000)
+	Game.prestige.unlock_all_for_prestige()
+	if main.buddies.is_empty(): main._buy(&"buddy")
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud.set_shop_tab("upgrades")
+	await wait(0.05)
+	joy_btn(JOY_BUTTON_DPAD_DOWN, true); joy_btn(JOY_BUTTON_DPAD_DOWN, false)
+	await wait(0.05)
+	var f0 := get_viewport().gui_get_focus_owner()
+	expect("Dock Shop grabs focus and shows LB/RB tab badges on gamepad", f0 != null and main.hud._shop.is_ancestor_of(f0) and main.hud._shop_lb.visible and main.hud._shop_rb.visible)
+	joy_btn(JOY_BUTTON_RIGHT_SHOULDER, true); joy_btn(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await wait(0.05)
+	var tab1: String = main.hud.get_shop_tab()
+	joy_btn(JOY_BUTTON_RIGHT_SHOULDER, true); joy_btn(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await wait(0.05)
+	var tab2: String = main.hud.get_shop_tab()
+	joy_btn(JOY_BUTTON_RIGHT_SHOULDER, true); joy_btn(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await wait(0.05)
+	var tab3: String = main.hud.get_shop_tab()
+	joy_btn(JOY_BUTTON_LEFT_SHOULDER, true); joy_btn(JOY_BUTTON_LEFT_SHOULDER, false)
+	await wait(0.05)
+	expect("LB/RB cycles all Dock Shop tabs cleanly", tab1 == "contracts" and tab2 == "style" and tab3 == "perks" and main.hud.get_shop_tab() == "style")
+	var shop_ok := true
+	for _i in 6:
+		joy_btn(JOY_BUTTON_DPAD_DOWN, true); joy_btn(JOY_BUTTON_DPAD_DOWN, false)
+		await wait(0.02)
+		if not Gamepad.is_focus_inside(main.hud._shop): shop_ok = false
+	expect("Dock Shop D-pad traversal has zero dead-end focus traps", shop_ok)
+	main.hud.open_prestige_prompt()
+	await wait(0.05)
+	expect("Next Season prompt focuses cleanly on gamepad", Gamepad.is_focus_inside(main.hud._prestige_modal))
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await wait(0.05)
+	expect("B closes Next Season prompt and restores Dock Shop focus", not main.hud.is_prestige_prompt_open() and Gamepad.is_focus_inside(main.hud._shop))
+
+	# 5. Garden Journal X toggle + LB/RB tab cycling + B close.
+	joy_btn(JOY_BUTTON_X, true); joy_btn(JOY_BUTTON_X, false)
+	await wait(0.05)
+	var jtab0: StringName = main.hud._journal_panel.get_active_tab()
+	joy_btn(JOY_BUTTON_RIGHT_SHOULDER, true); joy_btn(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await wait(0.05)
+	var jtab1: StringName = main.hud._journal_panel.get_active_tab()
+	expect("X opens Garden Journal and RB cycles its tabs", main.hud.is_journal_open() and jtab1 != jtab0 and Gamepad.is_focus_inside(main.hud._journal_panel))
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await wait(0.05)
+	expect("B closes Garden Journal", not main.hud.is_journal_open())
+
+	# 6. Settings Menu B open + LB/RB to Controls tab + Rumble toggle visible + B close.
+	main.hud._settings_menu.select_tab(&"video")
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await wait(0.05)
+	expect("B opens Settings menu when no modal is open", main.hud.is_settings_open() and Gamepad.is_focus_inside(main.hud._settings_menu))
+	joy_btn(JOY_BUTTON_LEFT_SHOULDER, true); joy_btn(JOY_BUTTON_LEFT_SHOULDER, false)
+	await wait(0.05)
+	expect("LB cycles Settings to Controls tab with Rumble widget", main.hud._settings_menu._active_tab == &"controls" and main.hud._settings_menu._widgets.has(&"rumble"))
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await wait(0.05)
+	expect("B closes Settings menu", not main.hud.is_settings_open())
+
+	# 7. Title Screen & Save Slots focus navigation + B back.
+	main.return_to_title()
+	await wait(0.1)
+	var t0 := get_viewport().gui_get_focus_owner()
+	joy_btn(JOY_BUTTON_DPAD_DOWN, true); joy_btn(JOY_BUTTON_DPAD_DOWN, false)
+	await wait(0.05)
+	var t1 := get_viewport().gui_get_focus_owner()
+	expect("Title Screen D-pad moves focus between buttons", t0 != null and t1 != null and t1 != t0 and Gamepad.is_focus_inside(main.hud.title_screen._main_view))
+	main.hud.title_screen.show_slots_picker()
+	await wait(0.05)
+	expect("Save Slots focuses cleanly on gamepad", Gamepad.is_focus_inside(main.hud.title_screen._slots_overlay))
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await wait(0.05)
+	expect("B closes Save Slots and returns focus to Title Screen", not main.hud.title_screen.is_slots_open() and Gamepad.is_focus_inside(main.hud.title_screen._main_view))
+	Gamepad.reset_virtual_axes()
 
 
 func _rect_inside(r: Rect2, bounds: Rect2) -> bool:

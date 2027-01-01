@@ -126,7 +126,8 @@ func _physics_process(dt: float) -> void:
 	if throttle > 0.05:
 		var target := atan2(-want.x, -want.y)
 		var diff := angle_difference(_heading, target)
-		_heading += clampf(diff, -5.2 * dt, 5.2 * dt) * (0.35 + 0.65 * minf(absf(diff) * 2.0, 1.0))
+		var turn_scale := lerpf(0.65, 1.0, throttle)
+		_heading += clampf(diff, -5.2 * turn_scale * dt, 5.2 * turn_scale * dt) * (0.35 + 0.65 * minf(absf(diff) * 2.0, 1.0))
 		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain) * weather_drag
 		if lawn.pond and Pond.is_shallow(ground()):
 			goal_speed *= Game.shallow_speed()

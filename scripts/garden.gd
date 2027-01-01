@@ -111,7 +111,7 @@ func _build_light(lawn: Lawn) -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 24.0 * lawn.half / Lawn.HALF
 	sun.directional_shadow_split_1 = 0.30
-	sun.directional_shadow_blend_splits = false
+	sun.directional_shadow_blend_splits = int(Settings.get_value(&"shadow_quality")) == 3
 	add_child(sun)
 
 	var e := Environment.new()
@@ -139,6 +139,11 @@ func _build_light(lawn: Lawn) -> void:
 	e.fog_density = 0.88
 	e.fog_sky_affect = 0.1
 	e.fog_sun_scatter = 0.30
+	e.glow_enabled = bool(Settings.get_value(&"sunlight"))
+	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	e.glow_intensity = 0.19
+	e.glow_hdr_threshold = 1.35
+	e.glow_hdr_scale = 0.65
 	e.adjustment_enabled = true
 	e.adjustment_contrast = 1.08
 	e.adjustment_saturation = 1.18
@@ -395,3 +400,7 @@ func dock_glow(on: bool) -> void:
 func _on_setting_changed(key: StringName, value: Variant) -> void:
 	if key == &"shadows" and sun:
 		sun.shadow_enabled = bool(value)
+	if key == &"shadow_quality" and sun:
+		sun.directional_shadow_blend_splits = int(value) == 3
+	if key == &"sunlight" and environment:
+		environment.glow_enabled = bool(value)
