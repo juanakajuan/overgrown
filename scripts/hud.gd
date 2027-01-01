@@ -323,6 +323,7 @@ func _build_play() -> void:
 
 	_progress_label = _label("Front lawn", _strong, 19, PAPER, 8)
 	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_progress_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_progress_label, _play, Vector2(0.5, 0), Vector2(-200, 32), Vector2(400, 28))
 	_progress_bar = Bar.new()
 	_progress_bar.color = Color("a9cf4e")
@@ -346,6 +347,7 @@ func _build_play() -> void:
 	_route_hint = _label("", _strong, 21, GOLD, 5)
 	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 19, Vector2(14, 7)))
 	_route_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_route_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_route_hint, _play, Vector2(0.5, 1), Vector2(-160, -134), Vector2(320, 40))
 	_patch_pointer = PatchPointer.new()
 	_patch_pointer.font = _strong
@@ -353,6 +355,7 @@ func _build_play() -> void:
 	_season_badge = PanelContainer.new()
 	_season_badge.add_theme_stylebox_override("panel", _box(Color(0.14, 0.17, 0.09, 0.78), 14, Vector2(14, 3)))
 	_season_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_season_badge, _play, Vector2(0.5, 0), Vector2(-170, 88), Vector2(340, 28))
 	_season_label = _label("", _strong, 15, GOLD)
 	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -386,6 +389,7 @@ func _build_intro() -> void:
 func _build_banner() -> void:
 	_banner = PanelContainer.new()
 	_banner.add_theme_stylebox_override("panel", _box(PAPER, 26, Vector2(34, 20), 22))
+	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pin(_banner, _root, Vector2(0.5, 1), Vector2(-310, -238), Vector2(620, 118))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 24)
