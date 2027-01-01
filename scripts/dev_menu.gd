@@ -21,6 +21,10 @@ var journal_status: Label
 var journal_open_btn := Button.new()
 var journal_fill_btn := Button.new()
 var journal_reset_btn := Button.new()
+var ach_status: Label
+var ach_sample_btn := Button.new()
+var ach_all_btn := Button.new()
+var ach_reset_btn := Button.new()
 var cosmetic_choices: Dictionary[StringName, OptionButton] = {}
 var unlock_cosmetics := CheckBox.new()
 var buddy_mode_choices: Array[OptionButton] = []
@@ -125,6 +129,29 @@ func _ready() -> void:
 	journal_open_btn.pressed.connect(_on_journal_open)
 	journal_fill_btn.pressed.connect(_on_journal_fill)
 	journal_reset_btn.pressed.connect(_on_journal_reset)
+	mid.add_child(HSeparator.new())
+	mid.add_child(Ui.label("Achievements & Trophies", Ui.strong, Ui.LEAD, Ui.INK))
+	ach_status = Ui.label("", Ui.body, Ui.TEXT, Ui.INK_SOFT)
+	mid.add_child(ach_status)
+	var a_row := HBoxContainer.new()
+	a_row.add_theme_constant_override("separation", 8)
+	mid.add_child(a_row)
+	for spec: Array in [[ach_sample_btn, "Unlock Sample", Ui.LEAF], [ach_all_btn, "Unlock All", Ui.GOLD.darkened(0.18)], [ach_reset_btn, "Reset Trophies", Ui.INK_SOFT]]:
+		var btn: Button = spec[0]
+		var col: Color = spec[2]
+		btn.text = spec[1]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_override("font", Ui.strong)
+		btn.add_theme_font_size_override("font_size", Ui.CAPTION)
+		for st: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(st, Ui.PAPER)
+		for style: String in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(style, Ui.box(col if style == "normal" else col.lightened(0.12), Ui.R_CONTROL, Vector2(8, 7)))
+		a_row.add_child(btn)
+	ach_sample_btn.pressed.connect(_on_ach_sample)
+	ach_all_btn.pressed.connect(_on_ach_all)
+	ach_reset_btn.pressed.connect(_on_ach_reset)
 	mid.add_child(Ui.label("Seasonal Prestige", Ui.strong, Ui.LEAD, Ui.INK))
 	_slider(mid, "Season", season_slider, 10)
 	season_slider.min_value = 1
@@ -335,6 +362,7 @@ func _capture_snapshot() -> void:
 		prestige = Game.prestige.to_dict(),
 		contracts = Game.contracts.to_dict(),
 		journal = Game.journal.to_dict(),
+		achievements = Game.achievements.to_dict(),
 		cosmetics = Game.cosmetics.to_dict(),
 		cosmetics_unlock_all = Game.cosmetics.unlock_all,
 		game_persist = Game.persist,
@@ -561,6 +589,38 @@ func _on_journal_reset() -> void:
 	_refresh_journal_status()
 
 
+func _refresh_ach_status() -> void:
+	if ach_status == null: return
+	var tp := Game.achievements.total_progress()
+	ach_status.text = "Unlocked %d / %d trophies" % [tp.x, tp.y]
+
+
+func _on_ach_sample() -> void:
+	_mark_dirty()
+	var picked := &"first_cut"
+	for entry in Achievements.CATALOG:
+		if not Game.achievements.is_unlocked(entry.id):
+			picked = entry.id
+			break
+	if not Game.achievements.unlock_entry(picked, false):
+		main.hud._achievement_toast.enqueue(picked)
+	_refresh_ach_status()
+
+
+func _on_ach_all() -> void:
+	_mark_dirty()
+	Game.achievements.unlock_all(true)
+	_refresh_ach_status()
+
+
+func _on_ach_reset() -> void:
+	_mark_dirty()
+	Game.achievements.reset()
+	Game.achievements_changed.emit()
+	main.hud._achievement_toast.hide_now()
+	_refresh_ach_status()
+
+
 func _on_cosmetic_selected(idx: int, slot: StringName) -> void:
 	if _syncing: return
 	var ids := Game.cosmetics.slot_ids(slot)
@@ -681,6 +741,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var journal_tab := &""
 	var journal_discover := ""
 	var journal_claim := &""
+	var ach_preset := ""
+	var ach_toast := &""
 	var open_settings := false
 	var settings_tab := &""
 	var open_title := false
@@ -802,12 +864,16 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				open_dock = true
 			"--journal" when arg == option:
 				open_journal = true
-			"--journal-tab" when value in ["treasures", "wildlife", "botanicals", "milestones"]:
+			"--journal-tab" when value in ["treasures", "wildlife", "botanicals", "milestones", "trophies"]:
 				journal_tab = StringName(value)
 			"--journal-discover" when value in ["all", "partial"]:
 				journal_discover = value
 			"--journal-claim" when not value.is_empty():
 				journal_claim = StringName(value)
+			"--achievements" when value in ["all", "partial", "sample", "reset"]:
+				ach_preset = value
+			"--achievement-toast" when Achievements.has_entry(StringName(value)):
+				ach_toast = StringName(value)
 			"--photo-mode" when arg == option:
 				open_photo_mode = true
 			"--photo-filter" when not value.is_empty():
@@ -884,6 +950,28 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		for id: StringName in [&"gnome", &"duck", &"boombox", &"can", &"ball", &"cat", &"chest", &"pail", &"wildlife_front_butterfly", &"wildlife_front_songbird", &"wildlife_orchard_butterfly", &"wildlife_pond_dragonfly", &"botanical_front_daisy", &"botanical_jacaranda", &"botanical_pond_lily_pad", &"milestone_first_cut", &"milestone_front_restored"]:
 			Game.journal.discover(id, true)
 	Game.journal_changed.emit()
+	if ach_preset == "all":
+		Game.achievements.unlock_all(true)
+	elif ach_preset == "partial":
+		Game.achievements.reset()
+		Game.prestige.completed_lawns = ["front", "orchard"]
+		for id: StringName in [&"first_cut", &"front_restored", &"orchard_harvest", &"zero_bump_trip", &"flow_master", &"weatherproof", &"shutterbug"]:
+			Game.achievements.unlock_entry(id, true)
+		Game.achievements.counters[&"brambles"] = 3
+		Game.achievements.counters[&"reeds"] = 2
+		Game.contracts.completed_count = 2
+	elif ach_preset == "sample":
+		Game.achievements.unlock_entry(&"front_restored", true)
+	elif ach_preset == "reset":
+		Game.achievements.reset()
+	Game.achievements_changed.emit()
+	if ach_toast != &"":
+		Game.achievements.unlock_entry(ach_toast, true)
+		main.hud._play.modulate.a = 1.0
+		main.hud._hint.visible = false
+		main.hud._achievement_toast.force_show(ach_toast)
+	elif main.hud._achievement_toast:
+		main.hud._achievement_toast.hide_now()
 	Game.prestige_changed.emit()
 	Game.contracts.ensure_board(Game.lawn_id, main.lawn.progress())
 	if contract_idx >= 0:
@@ -1238,6 +1326,7 @@ func _toggle(open: bool) -> void:
 	gamepad_prompts.button_pressed = Gamepad.prompt_override > 0
 	_syncing = false
 	_refresh_journal_status()
+	_refresh_ach_status()
 	_update_status()
 
 
@@ -1264,6 +1353,9 @@ func _restore_run() -> void:
 	Game.prestige.from_dict(_snapshot.prestige)
 	Game.journal.from_dict(_snapshot.get("journal", null))
 	Game.journal_changed.emit()
+	Game.achievements.from_dict(_snapshot.get("achievements", null))
+	Game.achievements_changed.emit()
+	if main.hud._achievement_toast: main.hud._achievement_toast.hide_now()
 	Game.prestige_changed.emit()
 	Game.contracts.from_dict(_snapshot.contracts)
 	Game.contracts_changed.emit()

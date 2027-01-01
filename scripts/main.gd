@@ -118,6 +118,7 @@ func _ready() -> void:
 	hud.title_pressed.connect(return_to_title)
 	hud.quit_pressed.connect(_quit)
 	hud.photo_mode_pressed.connect(photo_mode.enter)
+	photo_mode.snapshot_saved.connect(func(_p: String) -> void: if not is_zen(): Game.achievements.record_snapshot())
 	hud.timelapse_pressed.connect(timelapse.play)
 	Settings.changed.connect(_on_setting_changed)
 	hud.travel_pressed.connect(_travel)
@@ -287,6 +288,7 @@ func launch() -> void:
 	trip = {coins = 0.0, start = lawn.progress(), flow = 0.0}
 	Game.contracts.ensure_board(Game.lawn_id, lawn.progress())
 	Game.contracts.begin_trip(lawn.progress(), 0.0)
+	if not is_zen(): Game.achievements.begin_trip()
 	_piles_left = lawn.routes.piles.size()
 	mower.charge = 1.0
 	mower.active = true
@@ -314,6 +316,7 @@ func _power_down() -> void:
 	if grass_finder: grass_finder.clear()
 	hud.complete_onboarding_hint(&"low_battery")
 	Game.runs += 1
+	if not is_zen(): Game.achievements.finish_trip()
 	Sfx.play("power_down", -8)
 	hud.battery_dead()
 	await get_tree().create_timer(1.15).timeout
@@ -397,6 +400,7 @@ func _on_contract_completed(c: Dictionary) -> void:
 	for i in 5:
 		Effects.burst(self, mower.position + Vector3(randf_range(-1.2, 1.2), 0.35, randf_range(-1.2, 1.2)), Color.from_hsv(randf(), 0.65, 1.0), true)
 	Game.contracts_changed.emit()
+	Achievements.check_state()
 	Game.save_game(lawn.cut_data)
 
 
@@ -542,6 +546,8 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 		_pending += value
 		_grace = 0.55
 		Game.contracts.record_mowed(by.gold_area)
+		if area > 0.0 and not is_zen():
+			Game.achievements.record_mowed(area, weather != null and weather.state == Weather.State.RAIN)
 		if area > 0.0005 and state == State.MOWING:
 			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
 				Sfx.play_bramble_crunch(maxf(mower.fresh(), 0.25))
@@ -583,6 +589,7 @@ func _harvest() -> void:
 			Game.add_coins(bonus)
 			if state != State.MOWING: return
 			Game.contracts.record_hazard(reeds)
+			if not is_zen(): Game.achievements.record_reed_harvest(reeds)
 			trip.coins += bonus
 			_pending += bonus
 			flow = minf(flow + 0.14 * reeds, Game.max_flow())
@@ -611,6 +618,7 @@ func _complete() -> void:
 	_open_reward()
 	Game.prestige.mark_lawn_completed(Game.lawn_id)
 	Game.sync_journal(Game.lawn_id, lawn.progress())
+	if not is_zen(): Achievements.check_state()
 	if Game.is_greenhouse():
 		Game.add_coins(6000)
 		trip.coins += 6000
@@ -813,6 +821,7 @@ func _process(dt: float) -> void:
 			garden.greenhouse.set_solar_active(solar_pad, dt)
 		if not (preview and preview.unlimited) and not is_zen():
 			if solar_pad >= 0:
+				if not is_zen(): Game.achievements.record_solar_pad()
 				if _battery < 0.999:
 					Sfx.play_solar_charge()
 				_battery = minf(1.0, _battery + dt * Game.solar_recharge_rate())
@@ -841,6 +850,7 @@ func _process(dt: float) -> void:
 				if _bramble_contract_cd <= 0.0:
 					_bramble_contract_cd = 0.85
 					Game.contracts.record_hazard(1)
+					if not is_zen(): Game.achievements.record_bramble_cut(1)
 			else:
 				Sfx.snip(mower.fresh())
 		if Game.is_pond() and lawn.pond and mower.velocity.length() > 0.35 and _splash_fx_cd <= 0.0:
@@ -859,6 +869,7 @@ func _process(dt: float) -> void:
 			var done_contract := Game.contracts.tick_trip(dt, mower, lawn, flow, trip.coins)
 			if not done_contract.is_empty():
 				_on_contract_completed(done_contract)
+			Game.achievements.tick_trip(mower, lawn, flow)
 		var zoom_axis := Gamepad.read_zoom_axis()
 		if absf(zoom_axis) > 0.0:
 			var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0

@@ -52,6 +52,7 @@ var title_screen: TitleScreen
 var _journal_btn: Button
 var _journal_badge: Label
 var _journal_panel: JournalPanel
+var _achievement_toast: Achievements.ToastOverlay
 var _banner: PanelContainer
 var _banner_title: Label
 var _banner_line: Label
@@ -286,6 +287,10 @@ func _ready() -> void:
 	_journal_panel.closed.connect(_on_journal_closed)
 	_journal_panel.claim_pressed.connect(journal_claim_pressed.emit)
 	Game.journal_changed.connect(refresh_journal_button)
+	Game.achievements_changed.connect(refresh_journal_button)
+	_achievement_toast = Achievements.build_toast_ui()
+	_root.add_child(_achievement_toast)
+	Game.achievement_unlocked.connect(_on_achievement_unlocked)
 	refresh_journal_button()
 	_settings_menu = SettingsMenu.new()
 	_root.add_child(_settings_menu)
@@ -302,6 +307,7 @@ func _ready() -> void:
 	Gamepad.device_changed.connect(_refresh_input_prompts)
 	_refresh_input_prompts(Gamepad.using_gamepad())
 	_banner.z_index = 10
+	_achievement_toast.z_index = 15
 	_prompt.z_index = 20
 	title_screen.z_index = 20
 	_settings_menu.z_index = 30
@@ -1204,6 +1210,7 @@ func show_title() -> void:
 	_play.visible = false
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
+	if _achievement_toast: _achievement_toast.hide_now()
 	hide_onboarding_hint()
 	_settings_btn.visible = false
 	if _journal_btn: _journal_btn.visible = false
@@ -1289,6 +1296,12 @@ func _on_journal_closed() -> void:
 	refresh_journal_button()
 	if _shop and _shop.visible and Gamepad.using_gamepad():
 		Gamepad.ensure_focus(_shop)
+
+
+func _on_achievement_unlocked(id: StringName) -> void:
+	if _achievement_toast == null: return
+	if title_screen and title_screen.is_open(): return
+	_achievement_toast.enqueue(id)
 
 
 func _build_settings_button() -> void:
