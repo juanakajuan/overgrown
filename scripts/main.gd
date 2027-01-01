@@ -40,6 +40,8 @@ var _guide_patches: Array[Vector2] = []
 var _guide_announced := false
 var _bramble_fx_cd := 0.0
 var _splash_fx_cd := 0.0
+var _piles_left := 0
+var _bramble_contract_cd := 0.0
 
 
 func _ready() -> void:
@@ -84,6 +86,8 @@ func _ready() -> void:
 	hud.perk_buy_pressed.connect(_buy_perk)
 	hud.cosmetic_selected.connect(_select_cosmetic)
 	hud.next_season_pressed.connect(_start_next_season)
+	hud.contract_selected.connect(_select_contract)
+	hud.contracts_rotated.connect(_rotate_contracts)
 	hud.journal_claim_pressed.connect(_claim_journal_reward)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
@@ -213,6 +217,9 @@ func launch() -> void:
 	Sfx.reset_flow()
 	if weather: weather.sync_trip(Game.runs)
 	trip = {coins = 0.0, start = lawn.progress(), flow = 0.0}
+	Game.contracts.ensure_board(Game.lawn_id, lawn.progress())
+	Game.contracts.begin_trip(lawn.progress(), 0.0)
+	_piles_left = lawn.routes.piles.size()
 	mower.charge = 1.0
 	mower.active = true
 	mower.cheer()
@@ -275,6 +282,35 @@ func _buy_perk(id: StringName) -> void:
 	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
 	if id == &"buddy_turbo":
 		for b in buddies: b.configure_buddy()
+	Game.save_game(lawn.cut_data)
+
+
+func _select_contract(index: int) -> void:
+	if not Game.contracts.accept_index(index):
+		Sfx.play("click", -6, 0.7)
+		return
+	Sfx.play("click", -14, 1.15)
+	Game.contracts_changed.emit()
+	Game.save_game(lawn.cut_data)
+	hud.refresh_shop()
+
+
+func _rotate_contracts() -> void:
+	Game.contracts.rotate_board(Game.lawn_id, lawn.progress())
+	Sfx.play("click", -14, 1.05)
+	Game.contracts_changed.emit()
+	Game.save_game(lawn.cut_data)
+	hud.refresh_shop()
+
+
+func _on_contract_completed(c: Dictionary) -> void:
+	trip.coins += float(c.get("reward_coins", 0))
+	hud.announce("Contract Complete!", "%s  ·  %s" % [str(c.get("title", "")), str(c.get("desc", ""))], Contracts.reward_text(c))
+	Sfx.play("find", -4, 1.15)
+	mower.cheer()
+	for i in 5:
+		Effects.burst(self, mower.position + Vector3(randf_range(-1.2, 1.2), 0.35, randf_range(-1.2, 1.2)), Color.from_hsv(randf(), 0.65, 1.0), true)
+	Game.contracts_changed.emit()
 	Game.save_game(lawn.cut_data)
 
 
@@ -363,6 +399,7 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 		trip.coins += value
 		_pending += value
 		_grace = 0.55
+		Game.contracts.record_mowed(by.gold_area)
 	Game.add_coins(value)
 
 
@@ -383,6 +420,7 @@ func _harvest() -> void:
 			var bonus := apples * 35
 			Game.add_coins(bonus)
 			if state != State.MOWING: return
+			Game.contracts.record_hazard(apples)
 			trip.coins += bonus
 			_pending += bonus
 			flow = minf(flow + 0.18 * apples, Game.max_flow())
@@ -394,6 +432,7 @@ func _harvest() -> void:
 			var bonus := reeds * Game.reed_reward()
 			Game.add_coins(bonus)
 			if state != State.MOWING: return
+			Game.contracts.record_hazard(reeds)
 			trip.coins += bonus
 			_pending += bonus
 			flow = minf(flow + 0.14 * reeds, Game.max_flow())
@@ -505,6 +544,7 @@ func _read_input() -> Vector2:
 func _process(dt: float) -> void:
 	_bramble_fx_cd = maxf(0.0, _bramble_fx_cd - dt)
 	_splash_fx_cd = maxf(0.0, _splash_fx_cd - dt)
+	_bramble_contract_cd = maxf(0.0, _bramble_contract_cd - dt)
 	_time += dt
 	_harvest()
 	if state != State.MOWING and not _won and lawn.progress() >= Game.GOAL:
@@ -540,6 +580,9 @@ func _process(dt: float) -> void:
 				if _bramble_fx_cd <= 0.0:
 					_bramble_fx_cd = 0.22
 					Effects.bramble_debris(self, mower.position + Vector3.UP * 0.14)
+				if _bramble_contract_cd <= 0.0:
+					_bramble_contract_cd = 0.85
+					Game.contracts.record_hazard(1)
 			else:
 				Sfx.snip(mower.fresh())
 		if Game.is_pond() and lawn.pond and mower.velocity.length() > 0.35 and _splash_fx_cd <= 0.0:
@@ -550,6 +593,13 @@ func _process(dt: float) -> void:
 				Sfx.play_water_splash(intensity)
 				Effects.water_splash(self, mower.position + Vector3.UP * 0.06)
 		_track_progress()
+		var cur_piles := lawn.routes.piles.size()
+		if cur_piles < _piles_left:
+			Game.contracts.record_hazard(_piles_left - cur_piles)
+		_piles_left = cur_piles
+		var done_contract := Game.contracts.tick_trip(dt, mower, lawn, flow, trip.coins)
+		if not done_contract.is_empty():
+			_on_contract_completed(done_contract)
 		var at := mower.ground()
 		var gate_edge := lawn.half - 0.5
 		if _battery <= 0:

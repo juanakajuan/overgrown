@@ -8,6 +8,8 @@ signal buy_pressed(id: StringName)
 signal perk_buy_pressed(id: StringName)
 signal cosmetic_selected(slot: StringName, id: StringName)
 signal next_season_pressed
+signal contract_selected(index: int)
+signal contracts_rotated
 signal journal_claim_pressed(reward_id: StringName)
 signal reset_pressed
 signal quit_pressed
@@ -67,10 +69,14 @@ var _season_badge: PanelContainer
 var _season_label: Label
 var _shop_tabs: HBoxContainer
 var _tab_upgrades: Button
+var _tab_contracts: Button
 var _tab_style: Button
 var _tab_perks: Button
 var _shop_tab := "upgrades"
 var _upgrades_grid: GridContainer
+var _contracts_ui: Dictionary = {}
+var _contract_hud: Dictionary = {}
+var _last_progress := 0.0
 var _style_ui: Dictionary = {}
 var _perks_box: VBoxContainer
 var _perks_summary: Label
@@ -377,6 +383,7 @@ func _build_play() -> void:
 	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_season_badge.add_child(_season_label)
 	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
+	_contract_hud = Contracts.build_hud_tracker(self, _play)
 	_play.modulate.a = 0
 
 
@@ -516,6 +523,11 @@ func _build_shop() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("upgrades"))
 	_shop_tabs.add_child(_tab_upgrades)
+	_tab_contracts = _tab_button("Contracts")
+	_tab_contracts.pressed.connect(func() -> void:
+		Sfx.play("click", -16, 1.1)
+		set_shop_tab("contracts"))
+	_shop_tabs.add_child(_tab_contracts)
 	_tab_style = _tab_button("Paint & Style")
 	_tab_style.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
@@ -551,6 +563,8 @@ func _build_shop() -> void:
 	_perks_box.add_child(perks_grid)
 	for id in Prestige.PERKS:
 		perks_grid.add_child(_perk_card(id))
+	_contracts_ui = Contracts.build_dock_panel(self, func(idx: int) -> void: contract_selected.emit(idx), func() -> void: contracts_rotated.emit())
+	col.add_child(_contracts_ui.box)
 	_pin(buddy_panel, _shop, Vector2.ZERO, Vector2(48, 90), Vector2(668, 0))
 	buddy_panel.setup(self)
 	var go := Button.new()
@@ -766,11 +780,14 @@ func refresh_shop() -> void:
 	_shop_tabs.visible = true
 	_tab_perks.visible = show_perks
 	if not show_perks and _shop_tab == "perks": _shop_tab = "upgrades"
+	_tab_contracts.text = "Contracts •" if Game.contracts.has_active() else "Contracts"
 	_tab_perks.text = "Season Perks (%d)" % Game.prestige.tokens
 	_style_tabs()
 	_upgrades_grid.visible = _shop_tab == "upgrades"
+	(_contracts_ui.box as Control).visible = _shop_tab == "contracts"
 	(_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
+	Contracts.refresh_dock_panel(self, _contracts_ui, _last_progress)
 	Cosmetics.refresh_shop_ui(self, _style_ui)
 	_perks_summary.text = "Season %d  ·  %d Season Seeds  ·  Grass +%d%% tough  ·  ×%.2f coins" % [Game.prestige.season, Game.prestige.tokens, roundi(Game.prestige.toughness_bonus() * 100.0), Game.prestige.total_coin_multiplier()]
 	for id in _perk_cards:
@@ -798,7 +815,7 @@ func refresh_shop() -> void:
 
 
 func _style_tabs() -> void:
-	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_style, "style"], [_tab_perks, "perks"]]:
+	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_contracts, "contracts"], [_tab_style, "style"], [_tab_perks, "perks"]]:
 		var btn: Button = pair[0]
 		var active: bool = _shop_tab == pair[1]
 		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
@@ -809,8 +826,11 @@ func _style_tabs() -> void:
 
 
 func set_shop_tab(tab: String) -> void:
-	_shop_tab = tab if tab in ["upgrades", "style", "perks"] else "upgrades"
+	_shop_tab = tab if tab in ["upgrades", "contracts", "style", "perks"] else "upgrades"
+	if _shop_tab == "perks" and not Game.prestige.is_perks_tab_visible():
+		_shop_tab = "upgrades"
 	_upgrades_grid.visible = _shop_tab == "upgrades"
+	if not _contracts_ui.is_empty(): (_contracts_ui.box as Control).visible = _shop_tab == "contracts"
 	if not _style_ui.is_empty(): (_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
 	_style_tabs()
@@ -1057,6 +1077,7 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 		_travel_alt_target = dests[1]
 		_travel_alt.text = "Visit %s" % ("the front lawn" if dests[1] == "front" else ("the Orchard" if dests[1] == "orchard" else "The Pond"))
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
+	_last_progress = progress
 	refresh_shop()
 
 
@@ -1087,6 +1108,8 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_battery_bar.color = CORAL if low else PAPER
 	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
 	_progress_bar.value = progress
+	_last_progress = progress
+	Contracts.update_hud_tracker(_contract_hud)
 	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
 	_season_label.text = "Season %d  ·  ×%.2f coins  ·  %d seeds" % [Game.prestige.season, Game.prestige.total_coin_multiplier(), Game.prestige.tokens]
 	var title := Game.lawn_title(Game.lawn_id)

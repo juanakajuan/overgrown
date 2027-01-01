@@ -181,6 +181,7 @@ func _run() -> void:
 	await _prestige()
 	await _cosmetics()
 	await _journal()
+	await _contracts()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -790,3 +791,105 @@ func _cosmetics() -> void:
 	await main._start_next_season()
 	expect("Next Season keeps equipped cosmetics and earned Orchard/Pond milestones",
 		Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and Game.cosmetics.is_unlocked(&"topper", &"golden_apple"))
+
+
+func _contracts() -> void:
+	# 1. Legacy save without contracts block loads cleanly.
+	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({coins = 100, levels = Game.levels, runs = 1, found = []}))
+	legacy.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy save without contracts loads cleanly",
+		Game.contracts.completed_count == 0 and Game.contracts.active_id == "" and Game.contracts.board.is_empty())
+	# 2. Board generation tailored to front, orchard, and pond with 3 distinct kinds.
+	Game.contracts.ensure_board("front", 0.0, true)
+	var front_kinds := {}
+	for c in Game.contracts.board: front_kinds[str(c.kind)] = true
+	expect("front lawn generates 3 distinct contracts", Game.contracts.board.size() == 3 and front_kinds.size() == 3)
+	Game.contracts.ensure_board("pond", 0.2, true)
+	var pond_hard: Dictionary = Game.contracts.board[2]
+	expect("late pond hard contract awards 1 Season Seed",
+		str(pond_hard.tier) == "hard" and int(pond_hard.reward_seeds) == 1 and int(pond_hard.reward_coins) > 0)
+	# 3. Dock UI Contracts tab and accepting a contract.
+	Game.lawn_id = "front"
+	main._build_lawn()
+	Game.contracts.ensure_board("front", 0.0, true)
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud.set_shop_tab("contracts")
+	expect("dock Contracts tab opens with 3 cards",
+		main.hud.get_shop_tab() == "contracts" and (main.hud._contracts_ui.box as Control).visible and (main.hud._contracts_ui.cards as Array).size() == 3)
+	main._select_contract(0)
+	var chosen_id := Game.contracts.active_id
+	expect("selecting a contract activates it", Game.contracts.has_active() and chosen_id == str(Game.contracts.board[0].id))
+	# 4. Save/load persistence for board, active contract, and completed count.
+	Game.contracts.completed_count = 4
+	var saved_board_len := Game.contracts.board.size()
+	Game.save_game(main.lawn.cut_data)
+	Game.contracts.reset()
+	expect("contracts reset clears board and active id", Game.contracts.board.is_empty() and Game.contracts.active_id == "" and Game.contracts.completed_count == 0)
+	Game.load_game()
+	expect("save/load restores active contract, board and completed count",
+		Game.contracts.active_id == chosen_id and Game.contracts.board.size() == saved_board_len and Game.contracts.completed_count == 4)
+	# 5. Live HUD tracker, progress tracking, wall-bump failure, and completion rewards.
+	Game.contracts.board[0] = {
+		id = "test_flow_seed",
+		kind = "flow_streak",
+		tier = "hard",
+		lawn_id = "front",
+		title = "Flow Test",
+		desc = "Keep flow ≥ 2.0× for 2s",
+		icon = "lightning",
+		target = 2.0,
+		threshold = 2.0,
+		reward_coins = 500,
+		reward_seeds = 1,
+		progress = 0.0,
+		failed = false,
+		completed = false,
+	}
+	Game.contracts.accept_id("test_flow_seed")
+	main.launch()
+	await wait(0.05)
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	expect("HUD contract tracker is visible while mowing with active contract", (main.hud._contract_hud.panel as Control).visible)
+	var coins_before := Game.coins
+	var seeds_before := Game.prestige.tokens
+	var completed_before := Game.contracts.completed_count
+	main.mower.place(Vector2.ZERO, 0.0)
+	main.mower.velocity = Vector2(0, -1.0)
+	var done_mid := Game.contracts.tick_trip(1.0, main.mower, main.lawn, 1.0, 0.0)
+	expect("flow streak contract tracks partial progress", done_mid.is_empty() and is_equal_approx(float(Game.contracts.get_active().progress), 1.0))
+	var done_fin := Game.contracts.tick_trip(1.1, main.mower, main.lawn, 1.0, 0.0)
+	if not done_fin.is_empty(): main._on_contract_completed(done_fin)
+	expect("completing contract awards coins, 1 Season Seed, increments count and shows toast",
+		not done_fin.is_empty() and is_equal_approx(Game.coins - coins_before, 500.0) and Game.prestige.tokens == seeds_before + 1 and Game.contracts.completed_count == completed_before + 1 and main.hud._banner_title.text == "Contract Complete!")
+	# 6. Clean gold contract fails on wall bump and hazard contract tracks hazards.
+	Game.contracts.board[1] = {
+		id = "test_clean_gold",
+		kind = "clean_gold",
+		tier = "medium",
+		lawn_id = "front",
+		title = "Golden Line",
+		desc = "Cut 1.5 m² of golden grass without bumping a wall",
+		icon = "knife",
+		target = 1.5,
+		threshold = 0.0,
+		reward_coins = 250,
+		reward_seeds = 0,
+		progress = 0.0,
+		failed = false,
+		completed = false,
+	}
+	Game.contracts.accept_id("test_clean_gold")
+	Game.contracts.begin_trip(main.lawn.progress(), 0.0)
+	Game.contracts.record_mowed(0.8)
+	main.mower.place(Vector2.ZERO, 0.0)
+	Game.contracts.tick_trip(0.1, main.mower, main.lawn, 0.0, 0.0)
+	expect("clean gold contract tracks golden grass area", is_equal_approx(float(Game.contracts.get_active().progress), 0.8) and not bool(Game.contracts.get_active().failed))
+	var lim: float = main.lawn.half - 0.42
+	main.mower.place(Vector2(lim, 0.0), 0.0)
+	main.mower.velocity = Vector2(1.0, 0.0)
+	Game.contracts.tick_trip(0.1, main.mower, main.lawn, 0.0, 0.0)
+	expect("clean gold contract fails when bumping a wall", bool(Game.contracts.get_active().failed))
