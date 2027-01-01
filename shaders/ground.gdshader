@@ -26,9 +26,9 @@ float orchard_path_x(float z) { // keep in step with Lawn.path_x
 }
 
 float pond_path_x(float z) {
-	if (z > 3.5) {
-		float t = clamp((z - 3.5) / 11.5, 0.0, 1.0);
-		return sin(t * PI) * 0.6;
+	if (z > 4.9) {
+		float t = clamp((z - 4.9) / max(lawn_half - 4.9, 1.0), 0.0, 1.0);
+		return sin(t * PI) * 0.8;
 	}
 	return 0.0;
 }
@@ -63,7 +63,7 @@ void fragment() {
 	vec3 stone = texture(stone_d, pu).rgb;
 	vec3 stone_arm = texture(stone_r, pu).rgb;
 	float pad = length((wp.xz - dock) / vec2(1.05, 1.15)) * 0.55;
-	float inside = pond ? (step(3.4, wp.z) * step(wp.z, 16.25)) : (orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7));
+	float inside = pond ? (step(4.8, wp.z) * step(wp.z, lawn_half + 0.25)) : (orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7));
 	float d = min(mix(9.0, path_dist(wp.xz), inside), pad);
 	float k = smoothstep(0.66, 0.46, d + (n - 0.5) * 0.28);
 	// stones win over soil by their own height, so the edge follows the cobbles

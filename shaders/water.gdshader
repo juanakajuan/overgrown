@@ -26,11 +26,11 @@ float smin(float a, float b, float k) {
 }
 
 float water_sdf(vec2 p) {
-	float main_pond = sd_ellipse(p, vec2(0.0, -1.0), vec2(5.8, 3.9));
-	float west_ch = sd_capsule(p, vec2(-17.5, -1.4), vec2(-5.2, -1.0), 1.15);
-	float east_ch = sd_capsule(p, vec2(5.2, 0.6), vec2(17.5, 1.4), 1.15);
-	float d = smin(main_pond, west_ch, 1.2);
-	d = smin(d, east_ch, 1.2);
+	float main_pond = sd_ellipse(p, vec2(0.0, -1.0), vec2(7.8, 5.2));
+	float west_ch = sd_capsule(p, vec2(-25.5, -1.6), vec2(-7.0, -1.0), 1.45);
+	float east_ch = sd_capsule(p, vec2(7.0, 0.8), vec2(25.5, 1.8), 1.45);
+	float d = smin(main_pond, west_ch, 1.4);
+	d = smin(d, east_ch, 1.4);
 	d += 0.22 * sin(p.x * 0.55) * cos(p.y * 0.55);
 	return d;
 }

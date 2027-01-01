@@ -145,7 +145,7 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
-	var power := maxi(1, Game.cut_power() - 1) if is_buddy else Game.cut_power()
+	var power := maxi(1, Game.cut_power() - (2 if lawn.pond else 1)) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
 		gold_area = got.z
@@ -167,7 +167,8 @@ func eco_active() -> bool:
 
 func battery_drain() -> float:
 	if velocity.length() <= 0.15: return 0.15
-	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale()
+	var wet := Pond.battery_load(ground()) if lawn.pond else 1.0
+	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale() * wet
 
 
 func fresh() -> float: return _fresh
@@ -213,15 +214,18 @@ func steer_self(dt: float) -> void:
 			_target = _edge_target(at)
 			_retarget = 5.0
 			if _target == Vector2.INF: _edge_retry = 10.0
-	if _target == Vector2.INF or at.distance_to(_target) < 0.15 or _retarget < 0 or not lawn.is_uncut(_target):
+	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if lawn.pond else 0.15
+	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not lawn.is_uncut(_target):
 		_retarget = 5.0
 		_target = Vector2.INF
 		# prefer something nearby and ahead, widen the search when the area is done
 		for ring in [0.8, 1.6, 3.0, 6.0, 12.0, 20.0, 32.0]:
+			if lawn.pond and ring < reach * 1.7: continue
 			var best := -INF
 			for i in 14:
 				var d := Vector2.from_angle(randf() * TAU)
 				var p: Vector2 = at + d * ring * randf_range(0.6, 1.0)
+				if lawn.pond and ring <= 12.0 and Pond.is_blocked_water(at.lerp(p, 0.5)): continue
 				if lawn.is_uncut(p) and d.dot(forward()) > best:
 					best = d.dot(forward())
 					_target = p
