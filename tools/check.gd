@@ -1614,6 +1614,8 @@ func _ui_polish_and_grass_finder() -> void:
 	var travel_alt_r: Rect2 = main.hud._travel_alt.get_global_rect()
 	var prestige_r: Rect2 = main.hud._prestige_btn.get_global_rect()
 	var dock_rects: Array[Rect2] = [shop_r, buddy_r, journal_r, settings_r, travel_r, travel_alt_r, prestige_r]
+	if main.hud._travel_third.visible:
+		dock_rects.append(main.hud._travel_third.get_global_rect())
 	if main.hud._dock_timelapse_btn.visible:
 		dock_rects.append(main.hud._dock_timelapse_btn.get_global_rect())
 	var dock_in := true

@@ -811,7 +811,8 @@ func _build_shop() -> void:
 	_shop_prompts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_shop_prompts)
 	for btn in [_travel, _travel_alt, _travel_third]:
-		Ui.style_button(btn, Ui.display, Ui.ACTION, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(20, 10))
+		Ui.style_button(btn, Ui.display, Ui.LEAD, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(14, 8))
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_travel.pressed.connect(func() -> void: travel_pressed.emit(_travel_target))
 	_travel_alt.pressed.connect(func() -> void: travel_pressed.emit(_travel_alt_target))
 	_travel_third.pressed.connect(func() -> void: travel_pressed.emit(_travel_third_target))
@@ -819,11 +820,25 @@ func _build_shop() -> void:
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	actions.add_theme_constant_override("separation", 8)
-	_pin(actions, _shop, Vector2(0, 1), Vector2(24, -56), Vector2(310, 0))
-	for btn: Button in [_dock_timelapse_btn, _prestige_btn, _travel_third, _travel_alt, _travel]:
-		btn.custom_minimum_size.y = 52
-		actions.add_child(btn)
+	actions.add_theme_constant_override("separation", 6)
+	_pin(actions, _shop, Vector2(0, 1), Vector2(24, -56), Vector2(540, 0))
+	var top_actions := HBoxContainer.new()
+	top_actions.add_theme_constant_override("separation", 8)
+	top_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(top_actions)
+	for btn: Button in [_dock_timelapse_btn, _prestige_btn]:
+		btn.custom_minimum_size.y = 46
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_actions.add_child(btn)
+	var travel_grid := GridContainer.new()
+	travel_grid.columns = 2
+	travel_grid.add_theme_constant_override("h_separation", 8)
+	travel_grid.add_theme_constant_override("v_separation", 6)
+	travel_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(travel_grid)
+	for btn: Button in [_travel, _travel_alt, _travel_third]:
+		btn.custom_minimum_size.y = 44
+		travel_grid.add_child(btn)
 	_travel_alt.visible = false
 	_travel_third.visible = false
 	Ui.style_button(_prestige_btn, Ui.display, Ui.ACTION, Ui.GOLD, Ui.INK, Ui.R_CARD, Vector2(18, 8))
