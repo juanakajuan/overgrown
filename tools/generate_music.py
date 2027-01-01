@@ -74,6 +74,7 @@ SFX_SPECS = [
         "id": "upgrade_chime",
         "filename": "upgrade_chime.ogg",
         "duration_seconds": 1.2,
+        "loop": False,
         "prompt": (
             "Cozy video game upgrade chime, bright warm wooden marimba and soft "
             "bell arpeggio ascending major chord, clean crisp short jingle"
@@ -83,10 +84,128 @@ SFX_SPECS = [
         "id": "treasure_jingle",
         "filename": "treasure_jingle.ogg",
         "duration_seconds": 1.6,
+        "loop": False,
         "prompt": (
             "Cozy garden game treasure discovery jingle, sparkling harp glissando "
             "and warm kalimba chord, cheerful gentle reward chime"
         ),
+    },
+]
+
+ALL_SFX_SPECS = [
+    {
+        "id": "click",
+        "filename": "click.ogg",
+        "duration_seconds": 0.5,
+        "loop": False,
+        "prompt": "Cozy game UI soft wooden button click, gentle warm tactile tap, short clean sound effect",
+    },
+    {
+        "id": "coin",
+        "filename": "coin.ogg",
+        "duration_seconds": 0.5,
+        "loop": False,
+        "prompt": "Soft gentle cozy game coin pickup clink, light warm bell tick, subtle short sound effect",
+    },
+    {
+        "id": "cut_1",
+        "filename": "cut_1.ogg",
+        "duration_seconds": 0.5,
+        "loop": False,
+        "prompt": "Crisp fresh grass blades being snipped by a small electric lawnmower, short clean gardening swish",
+    },
+    {
+        "id": "cut_2",
+        "filename": "cut_2.ogg",
+        "duration_seconds": 0.5,
+        "loop": False,
+        "prompt": "Short crisp lawn grass trim snip sound, soft garden shears slicing fresh green grass",
+    },
+    {
+        "id": "cut_3",
+        "filename": "cut_3.ogg",
+        "duration_seconds": 0.5,
+        "loop": False,
+        "prompt": "Light airy grass cutting swish, small mower blade trimming soft garden grass, short clean clip",
+    },
+    {
+        "id": "cut_4",
+        "filename": "cut_4.ogg",
+        "duration_seconds": 0.5,
+        "loop": False,
+        "prompt": "Delicate wildflower snip with a tiny bright sparkle chime, cozy gardening short sound effect",
+    },
+    {
+        "id": "find",
+        "filename": "find.ogg",
+        "duration_seconds": 1.2,
+        "loop": False,
+        "prompt": "Warm cozy video game milestone chime, soft wooden marimba and gentle bell chord, pleasant reward sound",
+    },
+    {
+        "id": "upgrade",
+        "filename": "upgrade.ogg",
+        "duration_seconds": 1.0,
+        "loop": False,
+        "prompt": "Satisfying cozy mechanical snap followed by a bright warm wooden chime, robot mower upgrade sound",
+    },
+    {
+        "id": "power_up",
+        "filename": "power_up.ogg",
+        "duration_seconds": 1.2,
+        "loop": False,
+        "prompt": "Cute small electric robot lawnmower powering up, gentle smooth rising electric motor whirr and friendly beep",
+    },
+    {
+        "id": "power_down",
+        "filename": "power_down.ogg",
+        "duration_seconds": 1.4,
+        "loop": False,
+        "prompt": "Cute small electric robot lawnmower powering down, gentle descending electric whirr into soft sleep tone",
+    },
+    {
+        "id": "motor_loop",
+        "filename": "motor_loop.ogg",
+        "duration_seconds": 4.5,
+        "loop": True,
+        "crossfade_sec": 0.6,
+        "prompt": "Steady quiet small electric robot lawnmower motor hum and soft spinning blades purr, smooth seamless loop",
+    },
+    {
+        "id": "ambience",
+        "filename": "ambience.ogg",
+        "duration_seconds": 10.0,
+        "loop": True,
+        "crossfade_sec": 1.2,
+        "prompt": "Peaceful sunlit backyard garden ambience, gentle warm breeze rustling leaves and soft distant songbirds, seamless loop",
+    },
+    {
+        "id": "bramble_crunch",
+        "filename": "bramble_crunch.ogg",
+        "duration_seconds": 0.6,
+        "loop": False,
+        "prompt": "Crisp dry woody twigs and thorny bramble bush crunching under mower blades, short tactile garden sound",
+    },
+    {
+        "id": "reed_slice",
+        "filename": "reed_slice.ogg",
+        "duration_seconds": 0.6,
+        "loop": False,
+        "prompt": "Clean wet marsh reeds being sliced cleanly, crisp fibrous swish and hollow snap, short sound effect",
+    },
+    {
+        "id": "water_splash",
+        "filename": "water_splash.ogg",
+        "duration_seconds": 0.6,
+        "loop": False,
+        "prompt": "Gentle shallow pond water splash and soft droplets from small wheels rolling through puddles, cozy sound",
+    },
+    {
+        "id": "apple_squish",
+        "filename": "apple_squish.ogg",
+        "duration_seconds": 0.6,
+        "loop": False,
+        "prompt": "Juicy ripe orchard apple crisp crunch and playful pop, short cozy game harvest sound effect",
     },
 ]
 
@@ -410,7 +529,54 @@ def synth_fallback_track(track_id: str, dst_path: Path) -> None:
     _write_stereo_ogg(left, right, dst_path)
 
 
-def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool) -> int:
+def generate_sfx_list(api_key: str, specs: list[dict]) -> int:
+    count = 0
+    for spec in specs:
+        dst = SFX_DIR / spec["filename"]
+        print(f"[elevenlabs/sound-generation] Generating SFX {spec['id']} ({spec['duration_seconds']}s)...")
+        payload = {
+            "text": spec["prompt"],
+            "duration_seconds": spec["duration_seconds"],
+            "prompt_influence": 0.45,
+        }
+        if spec.get("loop"):
+            payload["loop"] = True
+        try:
+            audio_bytes = call_elevenlabs(
+                "https://api.elevenlabs.io/v1/sound-generation",
+                api_key,
+                payload,
+            )
+        except RuntimeError as exc:
+            if "HTTP 422" in str(exc) and "loop" in payload:
+                payload.pop("loop", None)
+                audio_bytes = call_elevenlabs(
+                    "https://api.elevenlabs.io/v1/sound-generation",
+                    api_key,
+                    payload,
+                )
+            else:
+                print(f"[elevenlabs] Failed SFX {spec['id']}: {exc}", file=sys.stderr)
+                continue
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_mp3 = Path(tmp) / f"{spec['id']}.mp3"
+            raw_mp3.write_bytes(audio_bytes)
+            fade = float(spec.get("crossfade_sec", 0.0)) if spec.get("loop") else 0.0
+            convert_to_loopable_ogg(raw_mp3, dst, crossfade_sec=fade)
+        print(f"[elevenlabs] Saved SFX -> {dst} ({dst.stat().st_size} bytes)")
+        count += 1
+    return count
+
+
+def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool, all_sfx_only: bool = False) -> int:
+    if all_sfx_only:
+        if not api_key:
+            print("Error: --all-sfx requires an ElevenLabs API key.", file=sys.stderr)
+            return 1
+        n = generate_sfx_list(api_key, ALL_SFX_SPECS)
+        print(f"Done. Generated {n}/{len(ALL_SFX_SPECS)} SFX assets.")
+        return 0 if n == len(ALL_SFX_SPECS) else 1
+
     MUSIC_DIR.mkdir(parents=True, exist_ok=True)
     generated = []
     use_sound_gen_for_music = False
@@ -477,27 +643,7 @@ def generate_tracks(api_key: str | None, fallback: bool, include_sfx: bool) -> i
         generated.append(dst)
 
     if include_sfx and api_key and not fallback:
-        for spec in SFX_SPECS:
-            dst = SFX_DIR / spec["filename"]
-            print(f"[elevenlabs/sound-generation] Generating SFX {spec['id']}...")
-            try:
-                audio_bytes = call_elevenlabs(
-                    "https://api.elevenlabs.io/v1/sound-generation",
-                    api_key,
-                    {
-                        "text": spec["prompt"],
-                        "duration_seconds": spec["duration_seconds"],
-                        "prompt_influence": 0.45,
-                    },
-                )
-            except RuntimeError as exc:
-                print(f"[elevenlabs] Skipping optional SFX {spec['id']}: {exc}")
-                continue
-            with tempfile.TemporaryDirectory() as tmp:
-                raw_mp3 = Path(tmp) / f"{spec['id']}.mp3"
-                raw_mp3.write_bytes(audio_bytes)
-                convert_to_loopable_ogg(raw_mp3, dst, crossfade_sec=0.0)
-            print(f"[elevenlabs] Saved SFX -> {dst} ({dst.stat().st_size} bytes)")
+        generate_sfx_list(api_key, SFX_SPECS)
 
     print(f"Done. Generated {len(generated)} music tracks.")
     return 0
@@ -507,7 +653,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--key-file", help="Path to file containing ElevenLabs API key (sk_...)")
     parser.add_argument("--fallback", action="store_true", help="Synthesize cozy tracks offline without calling ElevenLabs")
-    parser.add_argument("--sfx", action="store_true", help="Also generate optional hero SFX via ElevenLabs /v1/sound-generation")
+    parser.add_argument("--sfx", action="store_true", help="Also generate hero SFX via ElevenLabs /v1/sound-generation")
+    parser.add_argument("--all-sfx", action="store_true", help="Regenerate all game SFX, motor loop, and ambience via ElevenLabs")
     args = parser.parse_args()
 
     api_key = None if args.fallback else load_api_key(args.key_file)
@@ -516,7 +663,7 @@ def main() -> int:
         return 1
 
     try:
-        return generate_tracks(api_key, args.fallback, args.sfx)
+        return generate_tracks(api_key, args.fallback, args.sfx, args.all_sfx)
     except Exception as exc:
         print(f"Generation failed: {exc}", file=sys.stderr)
         return 1

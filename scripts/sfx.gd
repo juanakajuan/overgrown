@@ -478,7 +478,12 @@ func play_bramble_crunch(intensity := 1.0) -> void:
 	if now - _last_bramble < 0.11: return
 	_last_bramble = now
 	sfx_counts[&"bramble_crunch"] = sfx_counts.get(&"bramble_crunch", 0) + 1
-	_play_wav(_proc_streams[&"bramble_crunch"], lerpf(-16.0, -9.0, clampf(intensity, 0.0, 1.0)), randf_range(0.86, 1.16))
+	var db := lerpf(-16.0, -9.0, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(0.86, 1.16)
+	if ResourceLoader.exists(DIR + "bramble_crunch.ogg"):
+		play("bramble_crunch", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"bramble_crunch"], db, pitch)
 
 
 func play_reed_slice(intensity := 1.0) -> void:
@@ -487,7 +492,12 @@ func play_reed_slice(intensity := 1.0) -> void:
 	if now - _last_reed < 0.09: return
 	_last_reed = now
 	sfx_counts[&"reed_slice"] = sfx_counts.get(&"reed_slice", 0) + 1
-	_play_wav(_proc_streams[&"reed_slice"], lerpf(-15.0, -8.0, clampf(intensity, 0.0, 1.0)), randf_range(0.90, 1.18))
+	var db := lerpf(-15.0, -8.0, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(0.90, 1.18)
+	if ResourceLoader.exists(DIR + "reed_slice.ogg"):
+		play("reed_slice", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"reed_slice"], db, pitch)
 
 
 func play_water_splash(intensity := 1.0) -> void:
@@ -496,7 +506,12 @@ func play_water_splash(intensity := 1.0) -> void:
 	if now - _last_splash < 0.16: return
 	_last_splash = now
 	sfx_counts[&"water_splash"] = sfx_counts.get(&"water_splash", 0) + 1
-	_play_wav(_proc_streams[&"water_splash"], lerpf(-19.0, -11.0, clampf(intensity, 0.0, 1.0)), randf_range(0.88, 1.22))
+	var db := lerpf(-19.0, -11.0, clampf(intensity, 0.0, 1.0))
+	var pitch := randf_range(0.88, 1.22)
+	if ResourceLoader.exists(DIR + "water_splash.ogg"):
+		play("water_splash", db, pitch)
+	else:
+		_play_wav(_proc_streams[&"water_splash"], db, pitch)
 
 
 func play_apple_squish(flow := 0.0) -> void:
@@ -505,7 +520,11 @@ func play_apple_squish(flow := 0.0) -> void:
 	if now - _last_apple < 0.06: return
 	_last_apple = now
 	sfx_counts[&"apple_squish"] = sfx_counts.get(&"apple_squish", 0) + 1
-	_play_wav(_proc_streams[&"apple_squish"], -9.0, clampf(0.88 + flow * 0.35 + randf_range(-0.04, 0.04), 0.82, 1.38))
+	var pitch := clampf(0.88 + flow * 0.35 + randf_range(-0.04, 0.04), 0.82, 1.38)
+	if ResourceLoader.exists(DIR + "apple_squish.ogg"):
+		play("apple_squish", -9.0, pitch)
+	else:
+		_play_wav(_proc_streams[&"apple_squish"], -9.0, pitch)
 
 
 func play_upgrade_fanfare() -> void:
