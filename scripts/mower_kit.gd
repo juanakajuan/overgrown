@@ -12,8 +12,10 @@ const AQUA := Color("4ae3c4")
 const EMERALD := Color("2b8c5a")
 const SOLAR := Color("1d5e7a")
 
+var buddy_index := -1
 var _eco_lamps: Array[StandardMaterial3D] = []
 var _solar_lamps: Array[StandardMaterial3D] = []
+var _charge_glow_mat: StandardMaterial3D
 
 
 func show_eco(enabled: bool) -> void:
@@ -28,13 +30,28 @@ func show_solar(enabled: bool) -> void:
 			lamp.emission_energy_multiplier = target
 
 
+func set_charge_glow(strength: float) -> void:
+	if _charge_glow_mat == null: return
+	var s := clampf(strength, 0.0, 1.0)
+	_charge_glow_mat.albedo_color.a = s * 0.58
+	_charge_glow_mat.emission_energy_multiplier = s * 2.4
+
+
 func _ready() -> void:
 	Game.upgraded.connect(_fit)
 	Game.cosmetics_changed.connect(_fit)
+	Game.buddy_styles_changed.connect(_fit)
 	_fit()
 
 
 func _fit(id := &"") -> void:
+	if buddy_index >= 0:
+		_charge_glow_mat = null
+		for part in get_children():
+			remove_child(part)
+			part.queue_free()
+		_charge_glow_mat = BuddyRoles.apply_buddy_3d(self, get_parent() as Node3D, buddy_index)
+		return
 	if id == &"buddy": return
 	_eco_lamps.clear()
 	_solar_lamps.clear()

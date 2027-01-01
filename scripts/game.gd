@@ -8,9 +8,10 @@ signal prestige_changed
 signal contracts_changed
 signal journal_changed
 signal cosmetics_changed
+signal buddy_styles_changed
 
 
-const BUDDY_MODES := ["Roam", "Edges", "Pause"]
+const BUDDY_MODES := BuddyRoles.MODES
 const BUDDY_PARTS := [&"buddy_motor", &"buddy_blades"]
 const LAWNS := ["front", "orchard", "pond", "greenhouse"]
 const ECO_LEVEL := 3
@@ -35,6 +36,7 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 }
 
 var buddy_modes: Array[String] = ["Roam", "Roam"]
+var buddy_styles: Array[Dictionary] = BuddyRoles.default_styles()
 var lawn_id := "front"
 var orchard: bool:
 	get: return lawn_id == "orchard"
@@ -192,6 +194,22 @@ func buddy_scale(id: StringName) -> float:
 	return 0.62 + levels[id] * 0.07 + prestige.buddy_turbo_bonus()
 
 
+func buddy_style(index: int) -> Dictionary:
+	if index < 0 or index >= buddy_styles.size():
+		return {paint = &"sky_blue", hat = &"none"}
+	return buddy_styles[index]
+
+
+func set_buddy_style(index: int, paint_id: StringName, hat_id: StringName) -> void:
+	if index < 0 or index >= buddy_styles.size(): return
+	var next_paint := paint_id if BuddyRoles.PAINTS.has(paint_id) else &"sky_blue"
+	var next_hat := hat_id if BuddyRoles.HATS.has(hat_id) else &"none"
+	var cur := buddy_styles[index]
+	if cur.get("paint", &"") == next_paint and cur.get("hat", &"") == next_hat: return
+	buddy_styles[index] = {paint = next_paint, hat = next_hat}
+	buddy_styles_changed.emit()
+
+
 func can_buy(id: StringName) -> bool:
 	if not is_unlocked(id): return false
 	if id in BUDDY_PARTS and levels[&"buddy"] == 0: return false
@@ -274,6 +292,7 @@ func start_next_season() -> int:
 	greenhouse_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
+	for id: String in lawn_progress: lawn_progress[id] = 0.0
 	found.clear()
 	hints_done.clear()
 	for id in UPGRADES:
@@ -283,6 +302,7 @@ func start_next_season() -> int:
 	coins_changed.emit(coins)
 	prestige_changed.emit()
 	contracts_changed.emit()
+	cosmetics_changed.emit()
 	return awarded
 
 
@@ -327,24 +347,21 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 		var mask: PackedByteArray = masks[id]
 		if not mask.is_empty():
 			lawns[id] = {mask = Marshalls.raw_to_base64(mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = mask.size()}
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
-	if f == null: return
-	f.store_string(JSON.stringify({
+	var payload := JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		hints_done = hints_done,
-		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
+		buddy_modes = buddy_modes, buddy_styles = BuddyRoles.styles_to_json(buddy_styles),
+		orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, greenhouse_unlocked = greenhouse_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
 		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
-		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
+		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()})
+	SaveSlots.write_atomic(save_path, payload)
 
 
 func load_game() -> PackedByteArray:
 	if not persist: return PackedByteArray()
-	if not FileAccess.file_exists(save_path):
-		clear_state()
-		return PackedByteArray()
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
+	var data := SaveSlots.read_save_dict(save_path)
+	if data.is_empty():
 		clear_state()
 		return PackedByteArray()
 	prestige.from_dict(data.get("prestige", null))
@@ -418,6 +435,8 @@ func load_game() -> PackedByteArray:
 	if modes is Array:
 		for i in mini(modes.size(), levels[&"buddy"]):
 			if modes[i] in BUDDY_MODES: buddy_modes[i] = modes[i]
+	buddy_styles = BuddyRoles.sanitize_styles(data.get("buddy_styles", null), buddy_modes.size())
+	buddy_styles_changed.emit()
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
 	hints_done.clear()
 	var saved_hints: Variant = data.get("hints_done", null)
@@ -446,6 +465,8 @@ func load_game() -> PackedByteArray:
 
 func clear_state() -> void:
 	buddy_modes.fill("Roam")
+	buddy_styles = BuddyRoles.default_styles(buddy_modes.size())
+	buddy_styles_changed.emit()
 	coins = 0
 	runs = 0
 	lawn_id = "front"
@@ -471,5 +492,5 @@ func clear_state() -> void:
 
 func reset() -> void:
 	clear_state()
-	if persist and FileAccess.file_exists(save_path):
-		DirAccess.remove_absolute(save_path)
+	if persist:
+		SaveSlots.remove_files(save_path)

@@ -599,6 +599,8 @@ func set_weather_rain(intensity: float) -> void:
 func _process(dt: float) -> void:
 	if _shutting_down: return
 	_amb_time += dt
+	if _motor and get_tree().paused:
+		_motor.volume_db = lerpf(_motor.volume_db, -60.0, 1.0 - exp(-dt * 12.0))
 	if _breeze_player:
 		_breeze_player.volume_db = lerpf(_breeze_player.volume_db, ambient_breeze_db + sin(_amb_time * 0.45) * 1.4, 1.0 - exp(-dt * 2.5))
 	if _water_amb_player:

@@ -118,7 +118,7 @@ func get_claim_button(reward_id: StringName) -> Button:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible: return
+	if not is_visible_in_tree(): return
 	if event is InputEventKey and event.is_pressed() and not event.is_echo():
 		if event.physical_keycode in [KEY_ESCAPE, KEY_J]:
 			close()

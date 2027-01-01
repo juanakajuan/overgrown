@@ -94,6 +94,8 @@ func _ready() -> void:
 	hud.register_weather_pill(weather._hud_pill)
 	weather.sync_trip(Game.runs)
 	weather.update(0.0, garden, lawn, _cam_look)
+	mower.weather = weather
+	for b in buddies: b.weather = weather
 	grass_finder = GrassFinder.new()
 	add_child(grass_finder)
 	hud.launch_pressed.connect(launch)
@@ -106,6 +108,7 @@ func _ready() -> void:
 	hud.contracts_rotated.connect(_rotate_contracts)
 	hud.journal_claim_pressed.connect(_claim_journal_reward)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
+	hud.buddy_panel.style_changed.connect(_set_buddy_style)
 	hud.reset_pressed.connect(_reset)
 	hud.play_slot_requested.connect(_start_from_title)
 	hud.title_pressed.connect(return_to_title)
@@ -168,12 +171,17 @@ func _build_lawn(percent := 0) -> void:
 	if percent > 0:
 		Game.journal.backfill_from_game(Game)
 	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
-	if mower: mower.lawn = lawn
+	if mower:
+		mower.lawn = lawn
+		mower.garden = garden
+		mower.weather = weather
 	if weather: weather.update(0.0, garden, lawn, _cam_look)
 	Music.set_context(Game.lawn_id, state == State.TITLE, state == State.DOCKED)
 	for i in buddies.size():
 		buddies[i].lawn = lawn
-		buddies[i].place(lawn.dock + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
+		buddies[i].garden = garden
+		buddies[i].weather = weather
+		buddies[i].place(BuddyRoles.dock_spot(lawn, i), BuddyRoles.dock_heading(i))
 
 
 func _open_reward() -> void:
@@ -231,6 +239,8 @@ func _travel(target := "") -> void:
 func _make_mower(slot: int, buddy: bool) -> Mower:
 	var m := Mower.new()
 	m.lawn = lawn
+	m.garden = garden
+	m.weather = weather
 	m.slot = slot
 	m.is_buddy = buddy
 	add_child(m)
@@ -240,10 +250,11 @@ func _make_mower(slot: int, buddy: bool) -> Mower:
 
 func _add_buddy() -> void:
 	if buddies.size() >= 2: return
-	var b := _make_mower(buddies.size() + 1, true)
+	var idx := buddies.size()
+	var b := _make_mower(idx + 1, true)
 	b.scale = Vector3.ONE * 0.62
 	b.configure_buddy()
-	b.place(lawn.dock + Vector2(-1.3 + 2.6 * buddies.size(), -0.6), 0.4)
+	b.place(BuddyRoles.dock_spot(lawn, idx), BuddyRoles.dock_heading(idx))
 	b.cheer()
 	buddies.append(b)
 
@@ -302,8 +313,16 @@ func _power_down() -> void:
 
 
 func _set_buddy_mode(index: int, mode: String) -> void:
-	Game.buddy_modes[index] = mode
-	buddies[index].configure_buddy()
+	Game.buddy_modes[index] = BuddyRoles.normalize_mode(mode)
+	if index >= 0 and index < buddies.size():
+		buddies[index].configure_buddy()
+	Game.save_game(lawn.cut_data, lawn.progress())
+
+
+func _set_buddy_style(index: int, paint_id: StringName, hat_id: StringName) -> void:
+	Game.set_buddy_style(index, paint_id, hat_id)
+	if index >= 0 and index < buddies.size():
+		buddies[index].cheer()
 	Game.save_game(lawn.cut_data, lawn.progress())
 
 
@@ -399,6 +418,7 @@ func _start_next_season() -> void:
 	var awarded := Game.start_next_season()
 	for buddy in buddies: buddy.free()
 	buddies.clear()
+	if timelapse: timelapse._last_record_pos.clear()
 	_build_lawn()
 	mower.place(lawn.dock, 0)
 	_pending = 0
@@ -430,6 +450,7 @@ func _start_from_title(slot: int, is_new: bool) -> void:
 		Game.load_game()
 	for buddy in buddies: buddy.free()
 	buddies.clear()
+	if timelapse: timelapse._last_record_pos.clear()
 	_build_lawn()
 	mower.place(WAKE_SPOT if Game.lawn_id == "front" else lawn.dock, PI * 0.90 if Game.lawn_id == "front" else 0.0)
 	for i in Game.levels[&"buddy"]: _add_buddy()
@@ -437,6 +458,8 @@ func _start_from_title(slot: int, is_new: bool) -> void:
 	if weather: weather.sync_trip(Game.runs)
 	_pending = 0
 	_grace = 0
+	hud._hint_done = &"move" in Game.hints_done
+	hud._shown_coins = Game.coins
 	hud.hide_title()
 	state = State.INTRO
 	launch()
@@ -611,14 +634,16 @@ func _track_progress() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if (photo_mode and photo_mode.active) or (timelapse and timelapse.active): return
+	var modal_open: bool = hud.is_prompt_open() or hud.is_settings_open() or hud.is_journal_open() or (preview != null and preview.panel.is_visible_in_tree())
 	if event is InputEventMouseButton and event.pressed:
-		var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_zoom = clampf(_zoom - 0.08 * inv, 0.6, 1.6)
-			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
-			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+		if state == State.MOWING and not modal_open:
+			var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_zoom = clampf(_zoom - 0.08 * inv, 0.6, 1.6)
+				Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
+				Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
 	if event is InputEventJoypadButton and event.pressed:
 		if _handle_gamepad_button(event as InputEventJoypadButton):
 			get_viewport().set_input_as_handled()
@@ -657,14 +682,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				Settings.set_value(&"window_mode", 1 if cur == 0 else 0)
 				return
 			KEY_R:
-				if state == State.MOWING: _power_down()
+				if state == State.MOWING and not modal_open: _power_down()
 				return
 			KEY_G:
-				if state == State.MOWING and not hud.is_settings_open() and not hud.is_journal_open() and not (preview and preview.panel.is_visible_in_tree()):
+				if state == State.MOWING and not modal_open:
 					trigger_grass_finder()
 					get_viewport().set_input_as_handled()
 				return
-	if state == State.TITLE: return
+	if state == State.TITLE or modal_open: return
 	if state == State.INTRO and _time > 0.6: launch()
 	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
 

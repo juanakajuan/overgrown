@@ -165,7 +165,7 @@ class Coin extends Control:
 ## Points toward the nearest uncut patch (passive 90%+ guide or active colorblind-safe Grass Finder pulse).
 class PatchPointer extends Control:
 	const MARGIN := 64.0
-	const TOP_MARGIN := 108.0
+	const TOP_MARGIN := 136.0
 	const BOTTOM_MARGIN := 96.0
 	var font: Font
 	var finder_mode := false
@@ -298,10 +298,14 @@ func _ready() -> void:
 	Gamepad.device_changed.connect(_refresh_input_prompts)
 	_refresh_input_prompts(Gamepad.using_gamepad())
 	_banner.z_index = 10
+	_prompt.z_index = 20
+	title_screen.z_index = 20
+	_settings_menu.z_index = 30
 	_fade = ColorRect.new()
 	_fade.color = Color(0.05, 0.045, 0.03)
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.z_index = 40
 	_root.add_child(_fade)
 	get_viewport().size_changed.connect(_fit_window)
 	_fit_window()
@@ -1319,7 +1323,7 @@ func _process(dt: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_prompt_open():
+	if is_prompt_open() and _prompt.is_visible_in_tree():
 		if event is InputEventKey and event.is_pressed() and not event.is_echo() and event.physical_keycode == KEY_ESCAPE:
 			close_prompt()
 			get_viewport().set_input_as_handled()

@@ -129,7 +129,7 @@ func _run() -> void:
 	await wait(0.1)
 	var buddy: Mower = main.buddies[0]
 	expect("buddy upgrades stay below player stats", is_equal_approx(buddy.speed_scale, 0.69) and is_equal_approx(buddy.cut_scale, 0.69))
-	var pause: Button = main.hud.buddy_panel._buttons[2]
+	var pause: Button = main.hud.buddy_panel.mode_button(0, "Pause")
 	center = pause.get_global_rect().get_center()
 	click(center, true); await wait(0.05); click(center, false)
 	await wait(0.1)
@@ -230,7 +230,9 @@ func _run() -> void:
 	await _ui_polish_and_grass_finder()
 	await _save_slots_and_title()
 	await _gamepad()
-	DirAccess.remove_absolute(Game.save_path)
+	await _integration_audit()
+	await _buddy_personalities()
+	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
 	Music.shutdown()
@@ -927,9 +929,47 @@ func _save_slots_and_title() -> void:
 		and Game.journal.is_discovered(&"duck")
 		and not Game.contracts.get_active().is_empty())
 
-	# 3. Slot deletion leaves other slots intact and does not resurrect legacy save.
+	# 3. Crash-safe atomic saves, .bak creation, corrupt-primary recovery, and full file cleanup.
+	Game.select_slot(2)
+	var slot2_path := SaveSlots.slot_path(2)
+	var slot2_bak := SaveSlots.backup_path(slot2_path)
+	var slot2_tmp := SaveSlots.temp_path(slot2_path)
+	Game.coins = 3333.0
+	Game.runs = 12
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	expect("second atomic save creates .bak of previous valid save and leaves no .tmp",
+		FileAccess.file_exists(slot2_path) and FileAccess.file_exists(slot2_bak) and not FileAccess.file_exists(slot2_tmp))
+
+	# Truncate/corrupt primary .json and verify automatic recovery from .bak.
+	var corrupt_file := FileAccess.open(slot2_path, FileAccess.WRITE)
+	corrupt_file.store_string("{\"coins\": 9999, \"levels\":")
+	corrupt_file.close()
+	Game.clear_state()
+	Game.select_slot(2)
+	Game.load_game()
+	expect("corrupt primary .json automatically recovers previous valid save from .bak",
+		Game.lawn_id == "orchard" and is_equal_approx(Game.coins, 2450.0) and Game.runs == 11 and Game.levels[&"blades"] == 5)
+	var recovered_summary := SaveSlots.get_summary(2)
+	expect("slot summary matches recovered .bak state",
+		recovered_summary.exists and recovered_summary.lawn_id == "orchard" and is_equal_approx(float(recovered_summary.coins), 2450.0))
+
+	# Missing primary .json with valid .bak still reports slot_exists and recovers cleanly.
+	DirAccess.remove_absolute(slot2_path)
+	expect("slot_exists remains true when primary is missing but .bak exists", SaveSlots.slot_exists(2))
+	Game.clear_state()
+	Game.load_game()
+	expect("missing primary .json recovers from .bak cleanly",
+		is_equal_approx(Game.coins, 2450.0) and Game.runs == 11 and FileAccess.file_exists(slot2_path))
+
+	# Leave a stray .tmp alongside .json and .bak, then confirm delete_slot removes all three.
+	var stray_tmp := FileAccess.open(slot2_tmp, FileAccess.WRITE)
+	stray_tmp.store_string("partial")
+	stray_tmp.close()
 	var deleted := SaveSlots.delete_slot(2)
-	expect("deleting Slot 2 removes only Slot 2", deleted and not SaveSlots.slot_exists(2) and SaveSlots.slot_exists(1) and SaveSlots.slot_exists(3))
+	expect("deleting Slot 2 removes .json, .bak, and .tmp while leaving other slots intact",
+		deleted and not SaveSlots.slot_exists(2)
+		and not FileAccess.file_exists(slot2_path) and not FileAccess.file_exists(slot2_bak) and not FileAccess.file_exists(slot2_tmp)
+		and SaveSlots.slot_exists(1) and SaveSlots.slot_exists(3))
 	expect("empty Slot 2 summary reports exists=false", not SaveSlots.get_summary(2).exists)
 	expect("migrate_legacy does not resurrect deleted slots", not SaveSlots.migrate_legacy())
 
@@ -1542,9 +1582,12 @@ func _ui_polish_and_grass_finder() -> void:
 		main.weather._hud_pill.get_global_rect(),
 		(main.hud._contract_hud.panel as Control).get_global_rect(),
 		main.hud._progress_label.get_global_rect(),
+		main.hud._season_badge.get_global_rect(),
 		main.hud._fps_label.get_global_rect(),
 		main.hud._finder_btn.get_global_rect(),
+		main.hud._battery_icon.get_global_rect(),
 		main.hud._battery_bar.get_global_rect(),
+		main.hud._play_prompts.get_global_rect(),
 	]
 	var play_in := true
 	for r in play_rects:
@@ -1571,6 +1614,8 @@ func _ui_polish_and_grass_finder() -> void:
 	var travel_alt_r: Rect2 = main.hud._travel_alt.get_global_rect()
 	var prestige_r: Rect2 = main.hud._prestige_btn.get_global_rect()
 	var dock_rects: Array[Rect2] = [shop_r, buddy_r, journal_r, settings_r, travel_r, travel_alt_r, prestige_r]
+	if main.hud._dock_timelapse_btn.visible:
+		dock_rects.append(main.hud._dock_timelapse_btn.get_global_rect())
 	var dock_in := true
 	for r in dock_rects:
 		if not _rect_inside(r, bounds720): dock_in = false
@@ -1649,3 +1694,302 @@ func _ui_polish_and_grass_finder() -> void:
 	Game.load_game()
 	expect("completed onboarding hints persist across save/load",
 		&"move" in Game.hints_done and &"low_battery" in Game.hints_done and &"first_upgrade" in Game.hints_done and &"grass_finder" in Game.hints_done)
+
+
+func _buddy_personalities() -> void:
+	var prev_path := Game.save_path
+	var prev_persist := Game.persist
+	Game.persist = true
+	Game.save_path = "user://check.json"
+
+	# 1. Setup Front lawn with 2 buddies for role & cosmetic tests
+	main.hud.hide_title(true)
+	main.hud.close_settings()
+	main.hud.close_journal()
+	main.hud.close_prompt()
+	Game.clear_state()
+	for buddy in main.buddies: buddy.free()
+	main.buddies.clear()
+	Game.levels[&"buddy"] = 2
+	main._build_lawn(0)
+	main._add_buddy()
+	main._add_buddy()
+	var b0: Mower = main.buddies[0]
+	var b1: Mower = main.buddies[1]
+	expect("5 buddy modes registered", Game.BUDDY_MODES == ["Roam", "Edges", "Sweeper", "Hunter", "Pause"])
+
+	# Roam role
+	main._set_buddy_mode(0, "Roam")
+	b0.place(Vector2(0.0, 5.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Roam buddy picks an uncut grass target", b0.active and b0._target != Vector2.INF and main.lawn.is_uncut(b0._target))
+
+	# Edges role: fence first, then obstacle perimeter
+	main._set_buddy_mode(0, "Edges")
+	b0.place(Vector2(0.0, 5.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Edges buddy prioritizes fence borders", b0._target != Vector2.INF and is_equal_approx(maxf(absf(b0._target.x), absf(b0._target.y)), Lawn.HALF - 0.55))
+
+	# Sweeper role on Front lawn: targets brush piles first
+	main._set_buddy_mode(0, "Sweeper")
+	b0.place(Vector2(0.0, 5.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Sweeper targets brush pile on front lawn", b0._target != Vector2.INF and main.lawn.routes.piles.has(b0._target))
+
+	# Hunter role on Front lawn: targets golden routes
+	main._set_buddy_mode(1, "Hunter")
+	b1.place(Vector2(-2.5, 5.5), 0.0)
+	b1.steer_self(0.016)
+	var hi: int = main.lawn._index(b1._target)
+	expect("Hunter targets golden grass route on front lawn", b1._target != Vector2.INF and (main.lawn.cut_data[hi + 3] & 128) != 0)
+
+	# Pause role: parks neatly at dock, stops movement, runs idle breathing & charging LED glow
+	b0.place(Vector2(3.5, -2.0), 1.2)
+	main._set_buddy_mode(0, "Pause")
+	await wait(0.15)
+	var expected_dock := BuddyRoles.dock_spot(main.lawn, 0)
+	expect("Pause parks buddy neatly at dock and halts velocity",
+		not b0.active and b0.velocity == Vector2.ZERO and b0.ground().distance_to(expected_dock) < 0.05)
+	expect("Paused buddy pulses charging LEDs at dock",
+		b0._leds[0].emission.g > 0.8 and b0._leds[0].emission.b > 0.6 and b0._leds[0].emission_energy_multiplier > 0.5)
+
+	# 2. Orchard checks: Sweeper targets thick overgrowth/brambles, Hunter targets fallen apples
+	Game.unlock_orchard()
+	Game.lawn_id = "orchard"
+	Game.masks["orchard"] = PackedByteArray()
+	main._build_lawn(0)
+	main._set_buddy_mode(0, "Sweeper")
+	b0.place(Vector2(0.0, 0.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Sweeper targets thick overgrowth/brambles on Orchard",
+		b0._target != Vector2.INF and main.lawn.required_passes_at(b0._target) >= 2)
+	main._set_buddy_mode(1, "Hunter")
+	b1.place(Vector2(-5.0, 9.5), 0.0)
+	b1.steer_self(0.016)
+	expect("Hunter targets fallen apples on Orchard",
+		b1._target != Vector2.INF and main.garden.orchard._fallen.has(b1._target))
+
+	# Morning Dew sparkles: Hunter targets dew when apples/gold are absent
+	main.garden.orchard._fallen.clear()
+	main.weather.set_override(Weather.State.DEW)
+	b1._target = Vector2.INF
+	b1.steer_self(0.016)
+	expect("Hunter targets uncut grass under Morning Dew sparkles",
+		b1._target != Vector2.INF and main.lawn.is_uncut(b1._target))
+	main.weather.set_override(-1)
+
+	# 3. Pond check: Sweeper targets tall reeds
+	Game.unlock_pond()
+	Game.lawn_id = "pond"
+	Game.masks["pond"] = PackedByteArray()
+	main._build_lawn(0)
+	main._set_buddy_mode(0, "Sweeper")
+	b0.place(Vector2(0.0, 12.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Sweeper targets tall reeds on Pond",
+		b0._target != Vector2.INF and main.lawn.pond.reeds.has(b0._target))
+
+	# 4. Buddy Panel real UI clicks for Paint & Hat + 3D Hat rendering + Match Player
+	Game.lawn_id = "front"
+	Game.masks["front"] = PackedByteArray()
+	main._build_lawn(0)
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var paint_btn: Button = main.hud.buddy_panel._paint_buttons[0]
+	var hat_btn: Button = main.hud.buddy_panel._hat_buttons[0]
+	var pc := paint_btn.get_global_rect().get_center()
+	click(pc, true); await wait(0.05); click(pc, false)
+	var hc := hat_btn.get_global_rect().get_center()
+	click(hc, true); await wait(0.05); click(hc, false)
+	await wait(0.1)
+	expect("clicking BuddyPanel paint & hat cycles buddy 1 style",
+		Game.buddy_style(0).paint == &"match_player" and Game.buddy_style(0).hat == &"sprout_cap")
+	expect("buddy 3D kit spawns BuddyHat node when hat equipped",
+		b0._kit != null and b0._kit.get_node_or_null("BuddyHat") != null)
+	Game.set_buddy_style(1, &"buttercup", &"hard_hat")
+	await get_tree().process_frame
+	expect("buddy 2 renders distinct paint and Hard Hat",
+		Game.buddy_style(1).paint == &"buttercup" and Game.buddy_style(1).hat == &"hard_hat" and b1._kit.get_node_or_null("BuddyHat") != null)
+
+	# 5. Persistence & Save Slot isolation
+	var slot_dir := "user://check_buddy_slots"
+	DirAccess.make_dir_recursive_absolute(slot_dir)
+	var s1 := slot_dir + "/slot_1.json"
+	var s2 := slot_dir + "/slot_2.json"
+	Game.save_path = s1
+	Game.buddy_modes = ["Sweeper", "Hunter"]
+	Game.set_buddy_style(0, &"match_player", &"sprout_cap")
+	Game.set_buddy_style(1, &"berry_coral", &"straw_hat")
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+
+	Game.save_path = s2
+	Game.clear_state()
+	Game.levels[&"buddy"] = 2
+	Game.buddy_modes = ["Edges", "Pause"]
+	Game.set_buddy_style(0, &"lavender", &"hard_hat")
+	Game.set_buddy_style(1, &"mint_leaf", &"none")
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+
+	Game.save_path = s1
+	Game.load_game()
+	expect("slot 1 restores buddy roles and styles cleanly",
+		Game.buddy_modes == ["Sweeper", "Hunter"] and Game.buddy_style(0).paint == &"match_player" and Game.buddy_style(0).hat == &"sprout_cap" and Game.buddy_style(1).paint == &"berry_coral" and Game.buddy_style(1).hat == &"straw_hat")
+
+	Game.save_path = s2
+	Game.load_game()
+	expect("slot 2 stays isolated with its own buddy roles and styles",
+		Game.buddy_modes == ["Edges", "Pause"] and Game.buddy_style(0).paint == &"lavender" and Game.buddy_style(0).hat == &"hard_hat" and Game.buddy_style(1).paint == &"mint_leaf" and Game.buddy_style(1).hat == &"none")
+
+	# 6. Legacy save compatibility (no buddy_styles field, old buddy_modes)
+	var legacy_path := slot_dir + "/legacy.json"
+	var lf := FileAccess.open(legacy_path, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({
+		coins = 900.0,
+		levels = {buddy = 2, blades = 2},
+		found = [],
+		runs = 4,
+		buddy_modes = ["Edges", "UnknownOldMode"],
+	}))
+	lf.close()
+	Game.save_path = legacy_path
+	Game.load_game()
+	expect("legacy save without buddy_styles loads with safe defaults",
+		Game.buddy_modes == ["Edges", "Roam"] and Game.buddy_style(0).paint == &"sky_blue" and Game.buddy_style(0).hat == &"none" and Game.buddy_style(1).paint == &"sky_blue" and Game.buddy_style(1).hat == &"none")
+
+	SaveSlots.remove_files(s1)
+	SaveSlots.remove_files(s2)
+	SaveSlots.remove_files(legacy_path)
+	DirAccess.remove_absolute(slot_dir)
+	Game.save_path = prev_path
+	Game.persist = prev_persist
+
+
+func _integration_audit() -> void:
+	# 1. PatchPointer top margin clears Season badge + modal z-ordering sits above _banner.
+	var season_bottom: float = main.hud._season_badge.offset_bottom
+	var pointer_arrow_top: float = Hud.PatchPointer.TOP_MARGIN - 17.0 - 14.0
+	expect("PatchPointer top arrow clears Season badge without overlap", pointer_arrow_top > season_bottom)
+	expect("modals and fade layer render above toast banner",
+		main.hud._prompt.z_index > main.hud._banner.z_index
+		and main.hud.title_screen.z_index > main.hud._banner.z_index
+		and main.hud._settings_menu.z_index > main.hud._banner.z_index
+		and main.hud._fade.z_index > main.hud._settings_menu.z_index)
+
+	# 2. Mouse wheel scroll does not bleed into camera zoom on Title Screen or while prompt is open.
+	main.return_to_title()
+	await wait(0.05)
+	var zoom_before: float = main._zoom
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	Input.parse_input_event(wheel)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+	expect("mouse wheel does not zoom camera on Title Screen", is_equal_approx(main._zoom, zoom_before))
+
+	# 3. Starting a new game from Title resets transient HUD and timelapse state.
+	main.hud._hint_done = true
+	main.hud._shown_coins = 9999.0
+	main.timelapse._last_record_pos["front"] = Vector2(3.0, 4.0)
+	var prev_persist := Game.persist
+	Game.persist = false
+	main._start_from_title(3, true)
+	await wait(0.05)
+	expect("New Game from Title resets HUD hint_done, shown_coins, and timelapse cursor",
+		not main.hud._hint_done and is_equal_approx(main.hud._shown_coins, 0.0) and main.timelapse._last_record_pos.is_empty())
+	Game.persist = prev_persist
+
+	# 4. Prompt modal blocks mouse wheel zoom and hotkey bleed.
+	Gamepad.set_device_gamepad(false)
+	Game.prestige.unlock_all_for_prestige()
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud.open_prestige_prompt()
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused: focused.release_focus()
+	await get_tree().process_frame
+	zoom_before = main._zoom
+	Input.parse_input_event(wheel)
+	Input.flush_buffered_events()
+	key(KEY_SPACE, true); key(KEY_SPACE, false)
+	key(KEY_J, true); key(KEY_J, false)
+	key(KEY_P, true); key(KEY_P, false)
+	await get_tree().process_frame
+	expect("open confirmation prompt blocks wheel zoom and Space/J/P hotkey bleed",
+		is_equal_approx(main._zoom, zoom_before)
+		and main.state == main.State.DOCKED
+		and main.hud.is_prompt_open()
+		and not main.hud.is_journal_open()
+		and not main.photo_mode.active)
+	main.hud.close_prompt()
+
+	# 5. Photo Mode & Timelapse block hotkeys, close open modals, and support gamepad controls.
+	main.state = main.State.DOCKED
+	main.launch()
+	await wait(0.05)
+	main.hud.open_journal()
+	await get_tree().process_frame
+	main.photo_mode.enter()
+	await get_tree().process_frame
+	expect("Photo Mode closes open Journal modal on enter", main.photo_mode.active and not main.hud.is_journal_open())
+	key(KEY_G, true); key(KEY_G, false)
+	key(KEY_J, true); key(KEY_J, false)
+	key(KEY_R, true); key(KEY_R, false)
+	await get_tree().process_frame
+	expect("Photo Mode blocks G/J/R gameplay bleed",
+		main.photo_mode.active and not main.grass_finder.is_active() and not main.hud.is_journal_open() and main.state == main.State.MOWING)
+	var p0: int = main.photo_mode.preset_index
+	joy_btn(JOY_BUTTON_RIGHT_SHOULDER, true); joy_btn(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await get_tree().process_frame
+	var p1: int = main.photo_mode.preset_index
+	joy_btn(JOY_BUTTON_Y, true); joy_btn(JOY_BUTTON_Y, false)
+	await get_tree().process_frame
+	var hid_gp: bool = main.photo_mode.ui_hidden
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await get_tree().process_frame
+	expect("Photo Mode supports gamepad RB preset cycle, Y hide UI, and B exit",
+		p1 != p0 and hid_gp and not main.photo_mode.active and not get_tree().paused)
+
+	main.timelapse.play()
+	await get_tree().process_frame
+	key(KEY_P, true); key(KEY_P, false)
+	key(KEY_G, true); key(KEY_G, false)
+	key(KEY_J, true); key(KEY_J, false)
+	await get_tree().process_frame
+	expect("Timelapse blocks P/G/J input bleed",
+		main.timelapse.active and not main.photo_mode.active and not main.grass_finder.is_active() and not main.hud.is_journal_open())
+	main.timelapse._process(1.5)
+	joy_btn(JOY_BUTTON_Y, true); joy_btn(JOY_BUTTON_Y, false)
+	await get_tree().process_frame
+	var restarted_gp: bool = main.timelapse.progress < 0.05
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await get_tree().process_frame
+	expect("Timelapse supports gamepad Y restart and B exit without opening Settings",
+		restarted_gp and not main.timelapse.active and not main.hud.is_settings_open() and not get_tree().paused)
+
+	# 6. Paused tree fades out mower motor hum.
+	Sfx._motor.volume_db = -20.0
+	get_tree().paused = true
+	Sfx._process(0.5)
+	var muted_db := Sfx._motor.volume_db
+	get_tree().paused = false
+	expect("pausing the tree fades out the mower motor loop", muted_db < -50.0)
+
+	# 7. Next Season resets lawn_progress and rebuilds 3D MowerKit to level 0 while keeping cosmetics.
+	Game.lawn_progress["front"] = 0.98
+	Game.lawn_progress["orchard"] = 0.99
+	Game.lawn_progress["pond"] = 0.97
+	Game.levels[&"battery"] = 4
+	Game.levels[&"motor"] = 4
+	Game.upgraded.emit(&"battery")
+	Game.prestige.unlock_all_for_prestige()
+	await main._start_next_season()
+	var wheel_l := main.mower._model.find_child("WheelL", true, false) as Node3D
+	expect("Next Season resets lawn_progress across all 3 lawns and strips 3D upgrade parts",
+		is_equal_approx(float(Game.lawn_progress["front"]), 0.0)
+		and is_equal_approx(float(Game.lawn_progress["orchard"]), 0.0)
+		and is_equal_approx(float(Game.lawn_progress["pond"]), 0.0)
+		and main.mower._kit._eco_lamps.is_empty()
+		and is_equal_approx(wheel_l.scale.x, 1.0))

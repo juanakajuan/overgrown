@@ -230,6 +230,9 @@ func enter() -> void:
 	if active: return
 	if main.state not in [main.State.MOWING, main.State.DOCKED]: return
 	if main.timelapse and main.timelapse.active: return
+	main.hud.close_settings()
+	main.hud.close_journal()
+	main.hud.close_prompt()
 	active = true
 	ui_hidden = false
 	_dragging = false
@@ -478,6 +481,28 @@ func _process(dt: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active: return
+	if event is InputEventJoypadButton and event.pressed:
+		match (event as InputEventJoypadButton).button_index:
+			JOY_BUTTON_B, JOY_BUTTON_START:
+				exit()
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_A:
+				take_snapshot()
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_Y:
+				set_ui_hidden(not ui_hidden)
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_LEFT_SHOULDER:
+				set_preset((preset_index - 1 + PRESETS.size()) % PRESETS.size())
+				get_viewport().set_input_as_handled()
+				return
+			JOY_BUTTON_RIGHT_SHOULDER:
+				set_preset((preset_index + 1) % PRESETS.size())
+				get_viewport().set_input_as_handled()
+				return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_ESCAPE, KEY_P:
