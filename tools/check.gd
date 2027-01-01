@@ -183,6 +183,7 @@ func _run() -> void:
 	await _cosmetics()
 	await _journal()
 	await _contracts()
+	await _ui_polish_and_grass_finder()
 	await _save_slots_and_title()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
@@ -1066,3 +1067,176 @@ func _contracts() -> void:
 	main.mower.velocity = Vector2(1.0, 0.0)
 	Game.contracts.tick_trip(0.1, main.mower, main.lawn, 0.0, 0.0)
 	expect("clean gold contract fails when bumping a wall", bool(Game.contracts.get_active().failed))
+
+
+func _rect_inside(r: Rect2, bounds: Rect2) -> bool:
+	return r.size.x > 0.0 and r.size.y > 0.0 and r.position.x >= bounds.position.x - 0.5 and r.position.y >= bounds.position.y - 0.5 and r.end.x <= bounds.end.x + 0.5 and r.end.y <= bounds.end.y + 0.5
+
+
+func _rects_non_overlapping(rects: Array[Rect2]) -> bool:
+	for i in rects.size():
+		for j in range(i + 1, rects.size()):
+			if rects[i].intersects(rects[j]):
+				return false
+	return true
+
+
+func _ui_polish_and_grass_finder() -> void:
+	# 1. Grass Finder targeting across all 3 lawns (Front Lawn, Orchard, Pond) with real G press.
+	for lawn_id: String in Game.LAWNS:
+		Game.lawn_id = lawn_id
+		if lawn_id == "orchard": Game.unlock_orchard()
+		elif lawn_id == "pond": Game.unlock_pond()
+		Game.masks[lawn_id] = PackedByteArray()
+		main._build_lawn(85)
+		main.state = main.State.DOCKED
+		main.launch()
+		await wait(0.05)
+		key(KEY_G, true); key(KEY_G, false)
+		await wait(0.05)
+		var gf: GrassFinder = main.grass_finder
+		var tgt := gf.target
+		var valid_water := true if lawn_id != "pond" else (not Pond.is_water(tgt))
+		expect("Grass Finder targets valid uncut grass on %s" % lawn_id,
+			gf.is_active() and tgt.is_finite() and main.lawn.is_uncut(tgt) and valid_water and main.hud.is_patch_guide_visible() and main.hud._patch_pointer.finder_mode)
+		expect("Grass Finder HUD button highlights above 80%% on %s" % lawn_id,
+			main.hud._finder_highlight and main.hud._finder_btn.visible)
+
+	# 2. 1280x720 layout non-overlap bounds checks (Play HUD, Dock Shop, Journal Modal).
+	var win := get_window()
+	var prev_size := win.size
+	var prev_scale_size := win.content_scale_size
+	var vp720 := Vector2(1280, 720)
+	var bounds720 := Rect2(Vector2.ZERO, vp720)
+	win.size = Vector2i(1280, 720)
+	win.content_scale_size = Vector2i(1280, 720)
+	main.hud.apply_layout(vp720)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# Play HUD at 1280x720 with active contract + weather + journal + settings + fps + grass finder.
+	Game.lawn_id = "front"
+	main._build_lawn(85)
+	Game.contracts.ensure_board("front", 0.85, true)
+	Game.contracts.accept_index(0)
+	main.state = main.State.DOCKED
+	main.launch()
+	main.hud._play.modulate.a = 1.0
+	main.hud._fps_label.visible = true
+	Contracts.update_hud_tracker(main.hud._contract_hud)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var play_rects: Array[Rect2] = [
+		main.hud._journal_btn.get_global_rect(),
+		main.hud._settings_btn.get_global_rect(),
+		main.hud._found_label.get_global_rect(),
+		main.weather._hud_pill.get_global_rect(),
+		(main.hud._contract_hud.panel as Control).get_global_rect(),
+		main.hud._progress_label.get_global_rect(),
+		main.hud._fps_label.get_global_rect(),
+		main.hud._finder_btn.get_global_rect(),
+		main.hud._battery_bar.get_global_rect(),
+	]
+	var play_in := true
+	for r in play_rects:
+		if not _rect_inside(r, bounds720): play_in = false
+	expect("1280x720 Play HUD stays inside viewport with zero overlap",
+		play_in and _rects_non_overlapping(play_rects))
+
+	# Dock Shop at 1280x720 with all 4 tabs, 2 buddies, Pond upgrades, travel + prestige buttons.
+	Game.unlock_pond()
+	Game.prestige.unlock_all_for_prestige()
+	Game.prestige.tokens = 5
+	Game.levels[&"buddy"] = 2
+	while main.buddies.size() < 2: main._add_buddy()
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud.apply_layout(vp720)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var shop_r: Rect2 = main.hud._shop_panel.get_global_rect()
+	var buddy_r: Rect2 = main.hud.buddy_panel.get_global_rect()
+	var journal_r: Rect2 = main.hud._journal_btn.get_global_rect()
+	var settings_r: Rect2 = main.hud._settings_btn.get_global_rect()
+	var travel_r: Rect2 = main.hud._travel.get_global_rect()
+	var travel_alt_r: Rect2 = main.hud._travel_alt.get_global_rect()
+	var prestige_r: Rect2 = main.hud._prestige_btn.get_global_rect()
+	var dock_rects: Array[Rect2] = [shop_r, buddy_r, journal_r, settings_r, travel_r, travel_alt_r, prestige_r]
+	var dock_in := true
+	for r in dock_rects:
+		if not _rect_inside(r, bounds720): dock_in = false
+	var tab_rects: Array[Rect2] = [
+		main.hud._tab_upgrades.get_global_rect(),
+		main.hud._tab_contracts.get_global_rect(),
+		main.hud._tab_style.get_global_rect(),
+		main.hud._tab_perks.get_global_rect(),
+	]
+	var tabs_r: Rect2 = main.hud._shop_tabs.get_global_rect()
+	var tabs_ok := _rects_non_overlapping(tab_rects)
+	for tr in tab_rects:
+		if not _rect_inside(tr, tabs_r): tabs_ok = false
+	expect("1280x720 Dock Shop, Buddy Panel, and controls stay in bounds with zero overlap",
+		dock_in and _rects_non_overlapping(dock_rects) and tabs_ok)
+
+	# Journal modal at 1280x720.
+	main.hud.open_journal()
+	await get_tree().process_frame
+	var j_card_r: Rect2 = main.hud._journal_panel.card_rect()
+	expect("1280x720 Journal modal fits inside viewport", _rect_inside(j_card_r, bounds720))
+	main.hud.close_journal()
+
+	win.size = prev_size
+	win.content_scale_size = prev_scale_size
+	main.hud.apply_layout(Vector2(prev_scale_size) if prev_scale_size.x > 0 else Vector2(1600, 900))
+	await get_tree().process_frame
+
+	# 3. Onboarding hints show contextually and dismiss permanently across save/load.
+	Game.clear_state()
+	for buddy in main.buddies: buddy.free()
+	main.buddies.clear()
+	main.hud._hint_done = false
+	main.hud.hide_onboarding_hint()
+	main._build_lawn(0)
+	main.state = main.State.INTRO
+	main.launch()
+	await wait(0.3)
+	expect("onboarding move hint appears on first trip", main.hud.active_onboarding_hint() == &"move")
+	key(KEY_W, true)
+	await wait(0.15)
+	key(KEY_W, false)
+	await wait(0.45)
+	expect("onboarding move hint dismisses permanently after driving",
+		main.hud.is_onboarding_hint_done(&"move") and main.hud.active_onboarding_hint() != &"move")
+
+	main._battery = 0.20
+	main._update_onboarding_hints()
+	await wait(0.3)
+	expect("onboarding low battery hint appears below 25%", main.hud.active_onboarding_hint() == &"low_battery")
+	key(KEY_R, true); key(KEY_R, false)
+	await wait(2.2)
+	expect("onboarding low battery hint dismisses on docking", main.hud.is_onboarding_hint_done(&"low_battery"))
+
+	Game.add_coins(200)
+	main._update_onboarding_hints()
+	await wait(0.3)
+	expect("onboarding first upgrade hint appears in dock", main.hud.active_onboarding_hint() == &"first_upgrade")
+	main._buy(&"blades")
+	await wait(0.4)
+	expect("onboarding first upgrade hint dismisses after buying upgrade", main.hud.is_onboarding_hint_done(&"first_upgrade"))
+
+	Game.masks[Game.lawn_id] = PackedByteArray()
+	main._build_lawn(90)
+	main.state = main.State.DOCKED
+	main.launch()
+	main._update_onboarding_hints()
+	await wait(0.3)
+	expect("onboarding grass finder hint appears near 90%+", main.hud.active_onboarding_hint() == &"grass_finder")
+	key(KEY_G, true); key(KEY_G, false)
+	await wait(0.4)
+	expect("onboarding grass finder hint dismisses after pressing G", main.hud.is_onboarding_hint_done(&"grass_finder"))
+
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	Game.clear_state()
+	Game.load_game()
+	expect("completed onboarding hints persist across save/load",
+		&"move" in Game.hints_done and &"low_battery" in Game.hints_done and &"first_upgrade" in Game.hints_done and &"grass_finder" in Game.hints_done)

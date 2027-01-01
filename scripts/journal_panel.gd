@@ -14,6 +14,7 @@ var _overall_label: Label
 var _overall_bar: ProgressBar
 var _content_box: VBoxContainer
 var _claim_buttons: Dictionary[StringName, Button] = {}
+var _card: PanelContainer
 
 
 ## Circular colored emblem for discovered entries, or a dark silhouette for locked ones.
@@ -51,6 +52,21 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	get_viewport().size_changed.connect(func() -> void: apply_layout(get_viewport_rect().size))
+
+
+func apply_layout(vp: Vector2) -> void:
+	if _card == null: return
+	var w := clampf(vp.x - 56.0, 620.0, 930.0)
+	var h := clampf(vp.y - 48.0, 480.0, 700.0)
+	_card.offset_left = -w * 0.5
+	_card.offset_right = w * 0.5
+	_card.offset_top = -h * 0.5
+	_card.offset_bottom = h * 0.5
+
+
+func card_rect() -> Rect2:
+	return _card.get_global_rect() if _card else Rect2()
 
 
 func open(tab := &"") -> void:
@@ -96,16 +112,14 @@ func _build() -> void:
 	add_child(backdrop)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(Hud.PAPER, 32, Vector2(34, 24), 36))
+	_card = card
+	card.add_theme_stylebox_override("panel", _box(Hud.PAPER, 32, Vector2(30, 22), 32))
 	add_child(card)
 	card.anchor_left = 0.5
 	card.anchor_right = 0.5
 	card.anchor_top = 0.5
 	card.anchor_bottom = 0.5
-	card.offset_left = -465
-	card.offset_right = 465
-	card.offset_top = -355
-	card.offset_bottom = 355
+	apply_layout(get_viewport_rect().size)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 14)

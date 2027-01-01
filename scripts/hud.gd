@@ -4,6 +4,7 @@ extends CanvasLayer
 
 signal travel_pressed(target: String)
 signal launch_pressed
+signal grass_finder_pressed
 signal buy_pressed(id: StringName)
 signal perk_buy_pressed(id: StringName)
 signal cosmetic_selected(slot: StringName, id: StringName)
@@ -62,10 +63,27 @@ var _banner_line: Label
 var _banner_reward: Label
 var _banner_tween: Tween
 var _hint: Control
+var _hint_label: Label
 var _route_hint: Label
 var _hint_time := 0.0
 var _hint_done := false
+var _onboarding_id: StringName = &""
+var _onboarding_docked := false
+var _onboarding_tween: Tween
+var _finder_btn: Button
+var _finder_active := false
+var _finder_highlight := false
+var _finder_distance := 0.0
+var _top_right_stack: VBoxContainer
+var _weather_pill: Control
 var _patch_pointer: PatchPointer
+var _shop_panel: PanelContainer
+var _shop_col: VBoxContainer
+var _shop_title: Label
+var _shop_money: Label
+var _shop_go_btn: Button
+var _again_btn: Button
+var _upgrades_scroll: ScrollContainer
 var _cards: Dictionary[StringName, Dictionary] = {}
 var _summary: Label
 var _season_badge: PanelContainer
@@ -92,6 +110,7 @@ var _prestige_confirm: Button
 var _next_price := INF
 var _shown_coins := 0.0
 var _time := 0.0
+var _compact := false
 
 
 ## A rounded meter that eases toward its value.
@@ -139,10 +158,14 @@ class Coin extends Control:
 		draw_colored_polygon(leaf.slice(0, 16) + leaf.slice(17, 33), Color("c07a20"))
 
 
-## Points toward the nearest uncut patch when the lawn is almost spotless.
+## Points toward the nearest uncut patch (passive 90%+ guide or active colorblind-safe Grass Finder pulse).
 class PatchPointer extends Control:
-	const MARGIN := 56.0
+	const MARGIN := 64.0
+	const TOP_MARGIN := 108.0
+	const BOTTOM_MARGIN := 96.0
+	const FINDER_CYAN := Color("2ee0ff")
 	var font: Font
+	var finder_mode := false
 	var _screen_pos := Vector2.ZERO
 	var _in_front := true
 	var _distance := 0.0
@@ -162,16 +185,18 @@ class PatchPointer extends Control:
 		_badge_box.shadow_size = 8
 		_badge_box.shadow_offset = Vector2(0, 3)
 
-	func update_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float) -> void:
+	func update_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float, is_finder := false) -> void:
 		if not active:
 			visible = false
+			finder_mode = false
 			return
+		finder_mode = is_finder
 		var vp := get_viewport_rect().size
 		_screen_pos = screen_pos
 		_in_front = in_front
 		_distance = distance_m
-		_on_screen = in_front and screen_pos.x >= MARGIN and screen_pos.x <= vp.x - MARGIN and screen_pos.y >= MARGIN and screen_pos.y <= vp.y - MARGIN
-		if _on_screen and distance_m < 1.0:
+		_on_screen = in_front and screen_pos.x >= MARGIN and screen_pos.x <= vp.x - MARGIN and screen_pos.y >= TOP_MARGIN and screen_pos.y <= vp.y - BOTTOM_MARGIN
+		if _on_screen and not finder_mode and distance_m < 1.0:
 			visible = false
 			return
 		visible = true
@@ -184,31 +209,45 @@ class PatchPointer extends Control:
 
 	func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(_time * 4.2)
+		var accent := FINDER_CYAN if finder_mode else CORAL
+		var outer := Color.WHITE if finder_mode else GOLD
 		if _on_screen:
 			var p := _screen_pos + Vector2(0, -18.0 - pulse * 5.0)
-			draw_arc(p, 14.0 + pulse * 3.0, 0.0, TAU, 28, Color(GOLD, 0.45 + 0.35 * pulse), 2.5, true)
-			draw_arc(p, 8.5, 0.0, TAU, 24, Color(CORAL, 0.9), 2.5, true)
-			var chev := PackedVector2Array([p + Vector2(-6, 13), p + Vector2(0, 20), p + Vector2(6, 13)])
-			draw_polyline(chev, CORAL, 2.5, true)
+			draw_arc(p, 15.0 + pulse * 3.5, 0.0, TAU, 28, Color(outer, 0.55 + 0.35 * pulse), 2.8, true)
+			draw_arc(p, 9.0, 0.0, TAU, 24, Color(accent, 0.95), 3.0, true)
+			var chev := PackedVector2Array([p + Vector2(-7, 13), p + Vector2(0, 21), p + Vector2(7, 13)])
+			draw_polyline(chev, INK, 4.5, true)
+			draw_polyline(chev, accent, 2.5, true)
+			if finder_mode and font:
+				var text := "%d m" % maxi(1, roundi(_distance))
+				var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
+				var pill := Vector2(ts.x + 16.0, 24.0)
+				_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.86)
+				_badge_box.border_color = FINDER_CYAN
+				draw_style_box(_badge_box, Rect2(p + Vector2(-pill.x * 0.5, -36.0), pill))
+				draw_string(font, p + Vector2(-ts.x * 0.5, -19.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
 			return
 		var vp := get_viewport_rect().size
-		var center := vp * 0.5
+		var center := Vector2(vp.x * 0.5, (TOP_MARGIN + vp.y - BOTTOM_MARGIN) * 0.5)
 		var target := _screen_pos if _in_front else center - (_screen_pos - center)
 		var dir := target - center
 		dir = dir.normalized() if dir.length_squared() > 0.001 else Vector2.DOWN
-		var half := vp * 0.5 - Vector2(MARGIN, MARGIN)
+		var half := Vector2(vp.x * 0.5 - MARGIN, (vp.y - TOP_MARGIN - BOTTOM_MARGIN) * 0.5)
 		var sx := half.x / absf(dir.x) if absf(dir.x) > 0.0001 else INF
 		var sy := half.y / absf(dir.y) if absf(dir.y) > 0.0001 else INF
 		var pos := center + dir * minf(sx, sy)
-		var badge := Vector2(68, 34)
+		var badge := Vector2(72, 34)
+		_badge_box.bg_color = Color(0.08, 0.12, 0.14, 0.90) if finder_mode else PAPER
+		_badge_box.border_color = accent
 		draw_style_box(_badge_box, Rect2(pos - badge * 0.5, badge))
 		var tip := pos + Vector2(dir.x * (badge.x * 0.5 + 14.0), dir.y * (badge.y * 0.5 + 14.0))
 		var perp := Vector2(-dir.y, dir.x)
-		draw_colored_polygon(PackedVector2Array([tip, tip - dir * 11.0 + perp * 7.0, tip - dir * 11.0 - perp * 7.0]), CORAL)
+		var arrow_pts := PackedVector2Array([tip, tip - dir * 11.0 + perp * 7.5, tip - dir * 11.0 - perp * 7.5])
+		draw_colored_polygon(arrow_pts, accent)
 		if font:
 			var text := "%d m" % maxi(1, roundi(_distance))
 			var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 16)
-			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
+			draw_string(font, pos + Vector2(-ts.x * 0.5, ts.y * 0.32), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE if finder_mode else INK)
 
 
 func _ready() -> void:
@@ -228,10 +267,10 @@ func _ready() -> void:
 	_build_shop()
 	_build_banner()
 	_build_prestige_modal()
-	_fps_label = _label("", _strong, 17, PAPER, 6)
+	_fps_label = _label("", _strong, 16, PAPER, 6)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_label.visible = bool(Settings.get_value(&"show_fps"))
-	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-416, 14), Vector2(124, 24))
+	_pin(_fps_label, _root, Vector2(1, 0), Vector2(-396, 14), Vector2(104, 24))
 	_build_journal_button()
 	_build_settings_button()
 	title_screen = TitleScreen.new()
@@ -262,6 +301,8 @@ func _ready() -> void:
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_fade)
+	get_viewport().size_changed.connect(func() -> void: apply_layout(_root.get_viewport_rect().size))
+	apply_layout(_root.get_viewport_rect().size)
 	create_tween().tween_property(_fade, "modulate:a", 0.0, 1.6).from(1.0).set_delay(0.35)
 
 
@@ -358,31 +399,68 @@ func _build_play() -> void:
 	_progress_label = _label("Front lawn", _strong, 19, PAPER, 8)
 	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_progress_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_pin(_progress_label, _play, Vector2(0.5, 0), Vector2(-200, 32), Vector2(400, 28))
+	_pin(_progress_label, _play, Vector2(0.5, 0), Vector2(-170, 22), Vector2(340, 28))
 	_progress_bar = Bar.new()
 	_progress_bar.color = Color("a9cf4e")
-	_pin(_progress_bar, _play, Vector2(0.5, 0), Vector2(-170, 66), Vector2(340, 14))
+	_pin(_progress_bar, _play, Vector2(0.5, 0), Vector2(-160, 54), Vector2(320, 14))
 
-	_found_label = _label("", _strong, 21, PAPER, 8)
+	_top_right_stack = VBoxContainer.new()
+	_top_right_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_right_stack.add_theme_constant_override("separation", 6)
+	_top_right_stack.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_play.add_child(_top_right_stack)
+	_top_right_stack.anchor_left = 1.0
+	_top_right_stack.anchor_right = 1.0
+	_top_right_stack.anchor_top = 0.0
+	_top_right_stack.anchor_bottom = 0.0
+	_top_right_stack.offset_left = -316
+	_top_right_stack.offset_right = -24
+	_top_right_stack.offset_top = 50
+	_top_right_stack.offset_bottom = 50
+
+	_found_label = _label("", _strong, 19, PAPER, 8)
 	_found_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_pin(_found_label, _play, Vector2(1, 0), Vector2(-344, 48), Vector2(300, 30))
+	_found_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_found_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_top_right_stack.add_child(_found_label)
 
 	_battery_bar = Bar.new()
-	_pin(_battery_bar, _play, Vector2(0.5, 1), Vector2(-150, -62), Vector2(330, 20))
-	_battery_icon = _icon("lightning", 34, PAPER)
-	_pin(_battery_icon, _play, Vector2(0.5, 1), Vector2(-192, -69), Vector2(34, 34))
+	_pin(_battery_bar, _play, Vector2(0.5, 1), Vector2(-150, -56), Vector2(320, 18))
+	_battery_icon = _icon("lightning", 30, PAPER)
+	_pin(_battery_icon, _play, Vector2(0.5, 1), Vector2(-188, -62), Vector2(30, 30))
+
+	_finder_btn = Button.new()
+	_finder_btn.text = "Find Grass  [G]"
+	_finder_btn.focus_mode = Control.FOCUS_NONE
+	_finder_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_finder_btn.add_theme_font_override("font", _strong)
+	_finder_btn.add_theme_font_size_override("font_size", 15)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_finder_btn.add_theme_color_override(s, PAPER)
+	_finder_btn.pressed.connect(func() -> void: grass_finder_pressed.emit())
+	_pin(_finder_btn, _play, Vector2(1, 1), Vector2(-184, -66), Vector2(160, 38))
+	_style_finder_button(0.0)
 
 	_hint = PanelContainer.new()
-	_hint.add_theme_stylebox_override("panel", _box(NIGHT, 22, Vector2(26, 13)))
-	_pin(_hint, _play, Vector2(0.5, 1), Vector2(-230, -150), Vector2(460, 50))
-	var h := _label("WASD, or hold the mouse, to drive", _strong, 22, PAPER)
-	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint.add_child(h)
-	_route_hint = _label("", _strong, 21, GOLD, 5)
-	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 19, Vector2(14, 7)))
+	var hint_box := _box(Color(0.09, 0.11, 0.06, 0.84), 20, Vector2(22, 10), 10)
+	hint_box.set_border_width_all(1)
+	hint_box.border_color = Color(GOLD, 0.55)
+	_hint.add_theme_stylebox_override("panel", hint_box)
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_pin(_hint, _root, Vector2(0.5, 1), Vector2(-220, -118), Vector2(440, 42))
+	_hint_label = _label("WASD or hold left-click to drive", _strong, 17, PAPER)
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.add_child(_hint_label)
+	_hint.visible = false
+	_hint.modulate.a = 0.0
+
+	_route_hint = _label("", _strong, 19, GOLD, 5)
+	_route_hint.add_theme_stylebox_override("normal", _box(NIGHT, 18, Vector2(14, 6)))
 	_route_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_route_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_pin(_route_hint, _play, Vector2(0.5, 1), Vector2(-160, -134), Vector2(320, 40))
+	_pin(_route_hint, _play, Vector2(0.5, 1), Vector2(-160, -162), Vector2(320, 36))
 	_patch_pointer = PatchPointer.new()
 	_patch_pointer.font = _strong
 	_play.add_child(_patch_pointer)
@@ -390,12 +468,16 @@ func _build_play() -> void:
 	_season_badge.add_theme_stylebox_override("panel", _box(Color(0.14, 0.17, 0.09, 0.78), 14, Vector2(14, 3)))
 	_season_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_season_badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_pin(_season_badge, _play, Vector2(0.5, 0), Vector2(-170, 88), Vector2(340, 28))
-	_season_label = _label("", _strong, 15, GOLD)
+	_pin(_season_badge, _play, Vector2(0.5, 0), Vector2(-160, 74), Vector2(320, 26))
+	_season_label = _label("", _strong, 14, GOLD)
 	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_season_badge.add_child(_season_label)
 	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
 	_contract_hud = Contracts.build_hud_tracker(self, _play)
+	var c_panel: Control = _contract_hud.panel
+	c_panel.reparent(_top_right_stack, false)
+	c_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c_panel.custom_minimum_size = Vector2(288, 0)
 	_play.modulate.a = 0
 
 
@@ -480,7 +562,127 @@ func route_hint(message: String, dt: float) -> void:
 func hint_done() -> void:
 	if _hint_done: return
 	_hint_done = true
-	create_tween().tween_property(_hint, "modulate:a", 0.0, 0.8).set_delay(1.8)
+	complete_onboarding_hint(&"move")
+
+
+func register_weather_pill(pill: Control) -> void:
+	if pill == null or _top_right_stack == null: return
+	_weather_pill = pill
+	if pill.get_parent() != _top_right_stack:
+		pill.reparent(_top_right_stack, false)
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_END
+	pill.custom_minimum_size = Vector2(0, 32)
+	# Keep order: Lost things -> Weather pill -> Contract tracker
+	_top_right_stack.move_child(pill, 1)
+
+
+func is_onboarding_hint_done(id: StringName) -> bool:
+	return id in Game.hints_done
+
+
+func active_onboarding_hint() -> StringName:
+	return _onboarding_id if (_hint != null and _hint.visible and _hint.modulate.a > 0.05) else &""
+
+
+func show_onboarding_hint(id: StringName, text: String, docked := false) -> void:
+	if id in Game.hints_done or _hint == null: return
+	if _onboarding_id == id and _hint.visible and _onboarding_docked == docked:
+		_hint_label.text = text
+		return
+	_onboarding_id = id
+	_onboarding_docked = docked
+	_hint_label.text = text
+	_position_onboarding_hint()
+	_hint.visible = true
+	if _onboarding_tween: _onboarding_tween.kill()
+	_onboarding_tween = create_tween()
+	_onboarding_tween.tween_property(_hint, "modulate:a", 1.0, 0.25)
+
+
+func complete_onboarding_hint(id: StringName) -> void:
+	if id not in Game.hints_done:
+		Game.hints_done.append(id)
+	if id == &"move":
+		_hint_done = true
+	if _onboarding_id != id or _hint == null: return
+	_onboarding_id = &""
+	if _onboarding_tween: _onboarding_tween.kill()
+	_onboarding_tween = create_tween()
+	_onboarding_tween.tween_property(_hint, "modulate:a", 0.0, 0.35)
+	_onboarding_tween.tween_callback(func() -> void:
+		if _onboarding_id == &"": _hint.visible = false)
+
+
+func hide_onboarding_hint() -> void:
+	if _hint == null: return
+	_onboarding_id = &""
+	if _onboarding_tween: _onboarding_tween.kill()
+	_hint.modulate.a = 0.0
+	_hint.visible = false
+
+
+func _position_onboarding_hint() -> void:
+	if _hint == null: return
+	if _onboarding_docked:
+		_hint.grow_horizontal = Control.GROW_DIRECTION_END
+		_hint.anchor_left = 0.0
+		_hint.anchor_right = 0.0
+		_hint.anchor_top = 1.0
+		_hint.anchor_bottom = 1.0
+		_hint.offset_left = 24
+		_hint.offset_right = 24
+		_hint.offset_top = -104
+		_hint.offset_bottom = -62
+	else:
+		_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_hint.anchor_left = 0.5
+		_hint.anchor_right = 0.5
+		_hint.anchor_top = 1.0
+		_hint.anchor_bottom = 1.0
+		_hint.offset_left = -210
+		_hint.offset_right = 210
+		_hint.offset_top = -114
+		_hint.offset_bottom = -74
+
+
+func set_grass_finder_state(is_active: bool, progress: float, distance_m := 0.0) -> void:
+	_finder_active = is_active
+	_finder_highlight = progress >= 0.80 and progress < 1.0
+	_finder_distance = distance_m
+	if _finder_btn == null: return
+	if _finder_active:
+		_finder_btn.text = "Grass · %d m  [G]" % maxi(1, roundi(_finder_distance))
+	else:
+		_finder_btn.text = "Find Grass  [G]"
+
+
+func _style_finder_button(pulse: float) -> void:
+	if _finder_btn == null: return
+	var normal: StyleBoxFlat
+	var hover: StyleBoxFlat
+	if _finder_active:
+		normal = _box(Color(0.08, 0.17, 0.20, 0.90), 19, Vector2(14, 6), 8)
+		normal.set_border_width_all(2)
+		normal.border_color = Color("2ee0ff")
+		hover = normal.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(0.11, 0.24, 0.28, 0.95)
+	elif _finder_highlight:
+		var glow := Color("2ee0ff").lerp(GOLD, 0.35 + 0.35 * pulse)
+		normal = _box(Color(0.10, 0.15, 0.12, 0.88), 19, Vector2(14, 6), roundi(6.0 + 8.0 * pulse))
+		normal.set_border_width_all(2)
+		normal.border_color = glow
+		hover = normal.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(0.14, 0.22, 0.18, 0.94)
+	else:
+		normal = _box(NIGHT, 19, Vector2(14, 6))
+		normal.set_border_width_all(1)
+		normal.border_color = Color(PAPER, 0.22)
+		hover = _box(Color(0.14, 0.20, 0.14, 0.88), 19, Vector2(14, 6))
+		hover.set_border_width_all(1)
+		hover.border_color = AQUA
+	_finder_btn.add_theme_stylebox_override("normal", normal)
+	_finder_btn.add_theme_stylebox_override("hover", hover)
+	_finder_btn.add_theme_stylebox_override("pressed", hover)
 
 
 func battery_dead() -> void:
@@ -499,36 +701,41 @@ func _build_shop() -> void:
 	_shop = _group()
 	_shop.visible = false
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box(PAPER, 34, Vector2(36, 30), 34))
+	_shop_panel = panel
+	panel.add_theme_stylebox_override("panel", _box(PAPER, 30, Vector2(30, 22), 30))
 	_shop.add_child(panel)
 	panel.anchor_left = 1
 	panel.anchor_right = 1
-	panel.anchor_top = 0.5
-	panel.anchor_bottom = 0.5
-	panel.offset_left = -736
-	panel.offset_right = -40
-	panel.offset_top = -425
-	panel.offset_bottom = 425
+	panel.anchor_top = 0
+	panel.anchor_bottom = 1
+	panel.offset_left = -720
+	panel.offset_right = -24
+	panel.offset_top = 52
+	panel.offset_bottom = -18
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 11)
+	_shop_col = col
+	col.add_theme_constant_override("separation", 10)
 	panel.add_child(col)
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var title := _label("Charging", _display, 50, INK)
+	var title := _label("Charging", _display, 44, INK)
+	_shop_title = title
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var coin := Coin.new()
-	coin.custom_minimum_size = Vector2(38, 38)
+	coin.custom_minimum_size = Vector2(34, 34)
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(coin)
-	var money := _label("0", _display, 42, INK)
+	var money := _label("0", _display, 38, INK)
+	_shop_money = money
 	money.name = "Money"
 	head.add_child(money)
-	head.add_theme_constant_override("separation", 12)
-	_summary = _label("", _body, 20, INK_SOFT)
+	head.add_theme_constant_override("separation", 10)
+	_summary = _label("", _body, 18, INK_SOFT)
+	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(_summary)
 	_shop_tabs = HBoxContainer.new()
-	_shop_tabs.add_theme_constant_override("separation", 10)
+	_shop_tabs.add_theme_constant_override("separation", 8)
 	col.add_child(_shop_tabs)
 	_tab_upgrades = _tab_button("Upgrades")
 	_tab_upgrades.pressed.connect(func() -> void:
@@ -550,79 +757,88 @@ func _build_shop() -> void:
 		Sfx.play("click", -16, 1.1)
 		set_shop_tab("perks"))
 	_shop_tabs.add_child(_tab_perks)
+	_upgrades_scroll = ScrollContainer.new()
+	_upgrades_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_upgrades_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_upgrades_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(_upgrades_scroll)
 	_upgrades_grid = GridContainer.new()
 	_upgrades_grid.columns = 2
+	_upgrades_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upgrades_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_upgrades_grid.add_theme_constant_override("h_separation", 12)
-	_upgrades_grid.add_theme_constant_override("v_separation", 10)
-	col.add_child(_upgrades_grid)
+	_upgrades_grid.add_theme_constant_override("h_separation", 10)
+	_upgrades_grid.add_theme_constant_override("v_separation", 8)
+	_upgrades_scroll.add_child(_upgrades_grid)
 	for id in Game.UPGRADES:
 		if id not in Game.BUDDY_PARTS: _upgrades_grid.add_child(_card(id))
 	_style_ui = Cosmetics.build_shop_ui(self, func(slot: StringName, id: StringName) -> void: cosmetic_selected.emit(slot, id))
 	col.add_child(_style_ui.root)
 	_perks_box = VBoxContainer.new()
 	_perks_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_perks_box.add_theme_constant_override("separation", 12)
+	_perks_box.add_theme_constant_override("separation", 10)
 	_perks_box.visible = false
 	col.add_child(_perks_box)
-	_perks_summary = _label("", _strong, 17, LEAF)
+	_perks_summary = _label("", _strong, 16, LEAF)
+	_perks_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_perks_box.add_child(_perks_summary)
 	var perks_grid := GridContainer.new()
 	perks_grid.columns = 2
 	perks_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	perks_grid.add_theme_constant_override("h_separation", 12)
-	perks_grid.add_theme_constant_override("v_separation", 10)
+	perks_grid.add_theme_constant_override("h_separation", 10)
+	perks_grid.add_theme_constant_override("v_separation", 8)
 	_perks_box.add_child(perks_grid)
 	for id in Prestige.PERKS:
 		perks_grid.add_child(_perk_card(id))
 	_contracts_ui = Contracts.build_dock_panel(self, func(idx: int) -> void: contract_selected.emit(idx), func() -> void: contracts_rotated.emit())
 	col.add_child(_contracts_ui.box)
-	_pin(buddy_panel, _shop, Vector2.ZERO, Vector2(48, 90), Vector2(668, 0))
+	_pin(buddy_panel, _shop, Vector2.ZERO, Vector2(24, 52), Vector2(540, 0))
 	buddy_panel.setup(self)
 	var go := Button.new()
+	_shop_go_btn = go
 	go.text = "Back to the grass"
-	go.custom_minimum_size.y = 68
+	go.custom_minimum_size.y = 60
 	go.add_theme_font_override("font", _display)
-	go.add_theme_font_size_override("font_size", 29)
+	go.add_theme_font_size_override("font_size", 26)
 	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]: go.add_theme_color_override(s, PAPER)
-	go.add_theme_stylebox_override("normal", _box(CORAL, 24, Vector2(20, 10)))
-	go.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 24, Vector2(20, 10)))
-	go.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 24, Vector2(20, 10)))
+	go.add_theme_stylebox_override("normal", _box(CORAL, 22, Vector2(20, 8)))
+	go.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 22, Vector2(20, 8)))
+	go.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 22, Vector2(20, 8)))
 	go.focus_mode = Control.FOCUS_NONE
 	go.pressed.connect(launch_pressed.emit)
 	col.add_child(go)
 	for btn in [_travel, _travel_alt]:
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_override("font", _display)
-		btn.add_theme_font_size_override("font_size", 26)
+		btn.add_theme_font_size_override("font_size", 23)
 		for style in ["normal", "hover", "pressed"]:
-			btn.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 24, Vector2(24, 12)))
+			btn.add_theme_stylebox_override(style, _box(LEAF.lightened(0.12) if style == "hover" else LEAF, 20, Vector2(20, 10)))
 	_travel.pressed.connect(func() -> void: travel_pressed.emit(_travel_target))
 	_travel_alt.pressed.connect(func() -> void: travel_pressed.emit(_travel_alt_target))
-	_pin(_travel, _shop, Vector2(0, 1), Vector2(48, -154), Vector2(320, 62))
-	_pin(_travel_alt, _shop, Vector2(0, 1), Vector2(48, -228), Vector2(320, 62))
+	_pin(_travel, _shop, Vector2(0, 1), Vector2(24, -108), Vector2(310, 52))
+	_pin(_travel_alt, _shop, Vector2(0, 1), Vector2(24, -168), Vector2(310, 52))
 	_travel_alt.visible = false
 	_prestige_btn.focus_mode = Control.FOCUS_NONE
 	_prestige_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_prestige_btn.add_theme_font_override("font", _display)
-	_prestige_btn.add_theme_font_size_override("font_size", 25)
+	_prestige_btn.add_theme_font_size_override("font_size", 22)
 	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_prestige_btn.add_theme_color_override(s, INK)
-	_prestige_btn.add_theme_stylebox_override("normal", _box(GOLD, 24, Vector2(20, 10)))
-	_prestige_btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.1), 24, Vector2(20, 10)))
-	_prestige_btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 24, Vector2(20, 10)))
+	_prestige_btn.add_theme_stylebox_override("normal", _box(GOLD, 20, Vector2(18, 8)))
+	_prestige_btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.1), 20, Vector2(18, 8)))
+	_prestige_btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 20, Vector2(18, 8)))
 	_prestige_btn.pressed.connect(open_prestige_prompt)
-	_pin(_prestige_btn, _shop, Vector2(0, 1), Vector2(48, -302), Vector2(320, 62))
+	_pin(_prestige_btn, _shop, Vector2(0, 1), Vector2(24, -228), Vector2(310, 52))
 	_prestige_btn.visible = false
 	var again := Button.new()
+	_again_btn = again
 	again.text = "Start over"
 	again.flat = true
 	again.focus_mode = Control.FOCUS_NONE
 	again.add_theme_font_override("font", _strong)
-	again.add_theme_font_size_override("font_size", 17)
+	again.add_theme_font_size_override("font_size", 16)
 	again.add_theme_color_override("font_color", PAPER)
 	again.add_theme_color_override("font_hover_color", GOLD)
-	_pin(again, _shop, Vector2(0, 1), Vector2(36, -64), Vector2(180, 36))
+	_pin(again, _shop, Vector2(0, 1), Vector2(24, -46), Vector2(160, 32))
 	again.pressed.connect(func() -> void:
 		if again.text == "Start over": again.text = "Erase everything?"
 		else: reset_pressed.emit())
@@ -633,8 +849,9 @@ func _card(id: StringName) -> Button:
 	var b := Button.new()
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 96)
 	b.focus_mode = Control.FOCUS_NONE
-	b.pivot_offset = Vector2(145, 80)
+	b.pivot_offset = Vector2(145, 52)
 	var m := MarginContainer.new()
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -693,10 +910,11 @@ func _card(id: StringName) -> Button:
 func _tab_button(title: String) -> Button:
 	var b := Button.new()
 	b.text = title
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font", _strong)
-	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_font_size_override("font_size", 16)
 	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
 	return b
 
@@ -795,7 +1013,7 @@ func refresh_shop() -> void:
 	_tab_contracts.text = "Contracts •" if Game.contracts.has_active() else "Contracts"
 	_tab_perks.text = "Season Perks (%d)" % Game.prestige.tokens
 	_style_tabs()
-	_upgrades_grid.visible = _shop_tab == "upgrades"
+	_upgrades_scroll.visible = _shop_tab == "upgrades"
 	(_contracts_ui.box as Control).visible = _shop_tab == "contracts"
 	(_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
@@ -827,21 +1045,24 @@ func refresh_shop() -> void:
 
 
 func _style_tabs() -> void:
+	var pad := Vector2(8, 6) if _compact else Vector2(14, 7)
+	var font_sz := 14 if _compact else 16
 	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_contracts, "contracts"], [_tab_style, "style"], [_tab_perks, "perks"]]:
 		var btn: Button = pair[0]
 		var active: bool = _shop_tab == pair[1]
+		btn.add_theme_font_size_override("font_size", font_sz)
 		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			btn.add_theme_color_override(s, INK if active else INK_SOFT)
-		btn.add_theme_stylebox_override("normal", _box(GOLD if active else PAPER_DIM, 16, Vector2(18, 7)))
-		btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.12) if active else PAPER_DIM.lightened(0.05), 16, Vector2(18, 7)))
-		btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 16, Vector2(18, 7)))
+		btn.add_theme_stylebox_override("normal", _box(GOLD if active else PAPER_DIM, 14, pad))
+		btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.12) if active else PAPER_DIM.lightened(0.05), 14, pad))
+		btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 14, pad))
 
 
 func set_shop_tab(tab: String) -> void:
 	_shop_tab = tab if tab in ["upgrades", "contracts", "style", "perks"] else "upgrades"
 	if _shop_tab == "perks" and not Game.prestige.is_perks_tab_visible():
 		_shop_tab = "upgrades"
-	_upgrades_grid.visible = _shop_tab == "upgrades"
+	_upgrades_scroll.visible = _shop_tab == "upgrades"
 	if not _contracts_ui.is_empty(): (_contracts_ui.box as Control).visible = _shop_tab == "contracts"
 	if not _style_ui.is_empty(): (_style_ui.root as Control).visible = _shop_tab == "style"
 	_perks_box.visible = _shop_tab == "perks"
@@ -939,6 +1160,7 @@ func show_title() -> void:
 	_shop.visible = false
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
+	hide_onboarding_hint()
 	_settings_btn.visible = false
 	if _journal_btn: _journal_btn.visible = false
 	if is_journal_open(): close_journal()
@@ -965,7 +1187,7 @@ func _build_journal_button() -> void:
 	_journal_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
 	_journal_btn.add_theme_stylebox_override("hover", _box(LEAF, 16, Vector2(14, 4)))
 	_journal_btn.add_theme_stylebox_override("pressed", _box(LEAF.darkened(0.12), 16, Vector2(14, 4)))
-	_pin(_journal_btn, _root, Vector2(1, 0), Vector2(-276, 10), Vector2(126, 32))
+	_pin(_journal_btn, _root, Vector2(1, 0), Vector2(-282, 10), Vector2(142, 32))
 	_journal_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -18, 1.15)
 		toggle_journal())
@@ -975,9 +1197,9 @@ func _build_journal_button() -> void:
 	_journal_badge.add_theme_stylebox_override("normal", _box(GOLD, 10, Vector2(6, 1)))
 	_journal_btn.add_child(_journal_badge)
 	_journal_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_journal_badge.offset_left = -22
-	_journal_badge.offset_right = 8
-	_journal_badge.offset_top = -8
+	_journal_badge.offset_left = -20
+	_journal_badge.offset_right = 4
+	_journal_badge.offset_top = -6
 	_journal_badge.offset_bottom = 14
 	_journal_badge.visible = false
 
@@ -1043,7 +1265,7 @@ func _build_settings_button() -> void:
 	_settings_btn.add_theme_stylebox_override("normal", _box(NIGHT, 16, Vector2(14, 4)))
 	_settings_btn.add_theme_stylebox_override("hover", _box(CORAL, 16, Vector2(14, 4)))
 	_settings_btn.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 16, Vector2(14, 4)))
-	_pin(_settings_btn, _root, Vector2(1, 0), Vector2(-140, 10), Vector2(116, 32))
+	_pin(_settings_btn, _root, Vector2(1, 0), Vector2(-130, 10), Vector2(106, 32))
 	_settings_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -18, 1.15)
 		toggle_settings())
@@ -1083,13 +1305,18 @@ func show_play(first: bool) -> void:
 	create_tween().tween_property(_intro, "modulate:a", 0.0, 0.6)
 	_shop.visible = false
 	if _journal_btn: _journal_btn.visible = true
-	_hint.visible = first and not _hint_done
+	if first and not is_onboarding_hint_done(&"move"):
+		show_onboarding_hint(&"move", "WASD or hold left-click to drive", false)
+	elif _onboarding_docked:
+		hide_onboarding_hint()
 	create_tween().tween_property(_play, "modulate:a", 1.0, 0.8).set_delay(0.5)
 
 
 func show_shop(trip: Dictionary, progress: float) -> void:
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
+	if not _onboarding_docked:
+		hide_onboarding_hint()
 	_shop.visible = true
 	if _journal_btn: _journal_btn.visible = true
 	var dests: Array[String] = []
@@ -1111,12 +1338,56 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 		_travel_alt.text = "Visit %s" % ("the front lawn" if dests[1] == "front" else ("the Orchard" if dests[1] == "orchard" else "The Pond"))
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
 	_last_progress = progress
+	apply_layout(_root.get_viewport_rect().size)
 	refresh_shop()
 
 
-func set_patch_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float) -> void:
+func apply_layout(vp: Vector2) -> void:
+	if vp.x <= 0.0 or vp.y <= 0.0: return
+	_compact = vp.y <= 760.0 or vp.x <= 1360.0
+	if _shop_panel:
+		var shop_w := clampf(vp.x * 0.48, 560.0, 696.0)
+		_shop_panel.offset_left = -shop_w - 24.0
+		_shop_panel.offset_right = -24.0
+		_shop_panel.offset_top = 52.0
+		_shop_panel.offset_bottom = -18.0
+		_shop_panel.add_theme_stylebox_override("panel", _box(PAPER, 26 if _compact else 30, Vector2(22, 16) if _compact else Vector2(30, 22), 26 if _compact else 30))
+		if _shop_col:
+			_shop_col.add_theme_constant_override("separation", 7 if _compact else 10)
+		if _shop_title:
+			_shop_title.label_settings.font_size = 34 if _compact else 44
+		if _shop_money:
+			_shop_money.label_settings.font_size = 32 if _compact else 38
+		if _summary:
+			_summary.label_settings.font_size = 15 if _compact else 18
+		if _shop_go_btn:
+			_shop_go_btn.custom_minimum_size.y = 50 if _compact else 60
+			_shop_go_btn.add_theme_font_size_override("font_size", 23 if _compact else 26)
+		if _shop_tabs:
+			_shop_tabs.add_theme_constant_override("separation", 6 if _compact else 8)
+		var card_h := 104.0 if _compact else 112.0
+		for id in _cards:
+			if id not in Game.BUDDY_PARTS:
+				(_cards[id].button as Button).custom_minimum_size.y = card_h
+		if not _style_ui.is_empty():
+			var style_cards: Dictionary = _style_ui.cards
+			for slot in style_cards:
+				for cid in style_cards[slot]:
+					(style_cards[slot][cid].button as Button).custom_minimum_size.y = 88.0 if _compact else 108.0
+		if buddy_panel:
+			var buddy_w := clampf(vp.x - shop_w - 72.0, 420.0, 540.0)
+			buddy_panel.offset_left = 24.0
+			buddy_panel.offset_right = 24.0 + buddy_w
+			buddy_panel.offset_top = 52.0
+	_style_tabs()
+	if _journal_panel:
+		_journal_panel.apply_layout(vp)
+	_position_onboarding_hint()
+
+
+func set_patch_guide(active: bool, screen_pos: Vector2, in_front: bool, distance_m: float, is_finder := false) -> void:
 	if _patch_pointer:
-		_patch_pointer.update_guide(active, screen_pos, in_front, distance_m)
+		_patch_pointer.update_guide(active, screen_pos, in_front, distance_m, is_finder)
 
 
 func is_patch_guide_visible() -> bool:
@@ -1142,6 +1413,9 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
 	_progress_bar.value = progress
 	_last_progress = progress
+	if _finder_btn:
+		_finder_highlight = progress >= 0.80 and progress < 1.0
+		_style_finder_button(0.5 + 0.5 * sin(_time * 4.2))
 	Contracts.update_hud_tracker(_contract_hud)
 	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
 	_season_label.text = "Season %d  ·  ×%.2f coins  ·  %d seeds" % [Game.prestige.season, Game.prestige.total_coin_multiplier(), Game.prestige.tokens]
