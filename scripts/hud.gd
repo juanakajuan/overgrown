@@ -15,6 +15,7 @@ signal journal_claim_pressed(reward_id: StringName)
 signal reset_pressed
 signal title_pressed
 signal play_slot_requested(slot: int, is_new: bool)
+signal zen_requested
 signal quit_pressed
 signal photo_mode_pressed
 signal timelapse_pressed
@@ -115,6 +116,8 @@ var _shown_coins := 0.0
 var _time := 0.0
 var _compact := false
 var _card_height := 112.0
+var _zen_mode := false
+var _zen_title := ""
 
 
 ## A rounded meter that eases toward its value.
@@ -274,6 +277,7 @@ func _ready() -> void:
 	_root.add_child(title_screen)
 	title_screen.setup()
 	title_screen.play_slot_requested.connect(play_slot_requested.emit)
+	title_screen.zen_requested.connect(zen_requested.emit)
 	title_screen.settings_requested.connect(open_settings)
 	title_screen.quit_requested.connect(quit_pressed.emit)
 	_journal_panel = JournalPanel.new()
@@ -1474,8 +1478,27 @@ func is_patch_guide_visible() -> bool:
 	return _patch_pointer != null and _patch_pointer.visible
 
 
+func set_zen_mode(on: bool, title := "") -> void:
+	_zen_mode = on
+	_zen_title = title
+	var campaign := not on
+	for ctrl in [_coin_icon, _coin_label, _flow_bar, _flow_label, _battery_bar, _battery_icon, _found_label, _finder_btn, _play_prompts, _route_hint]:
+		if ctrl: ctrl.visible = campaign
+	if _journal_btn: _journal_btn.visible = campaign
+	if _season_badge: _season_badge.visible = campaign and (Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk())
+	if not _contract_hud.is_empty():
+		(_contract_hud.panel as Control).visible = campaign and Game.contracts.has_active()
+
+
 func tick(dt: float, coins: float, battery: float, flow: float, progress: float) -> void:
 	_time += dt
+	if _zen_mode:
+		_progress_bar.value = progress
+		_last_progress = progress
+		var z_title := "Zen · " + _zen_title if not _zen_title.is_empty() else "Zen Mode"
+		_progress_label.text = "%s  ·  %d%%" % [z_title, floori(progress * 100.0)]
+		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+		return
 	_shown_coins = lerpf(_shown_coins, coins, 1.0 - exp(-dt * 12))
 	if absf(_shown_coins - coins) < 0.6: _shown_coins = coins
 	if _shop.visible and coins >= _next_price: refresh_shop()
