@@ -1,7 +1,7 @@
 extends Node3D
 ## The loop: wake up, mow until the battery dies, dock, spend, go again.
 
-enum State { INTRO, MOWING, DYING, DOCKED, TRAVEL }
+enum State { TITLE, INTRO, MOWING, DYING, DOCKED, TRAVEL }
 
 const COINS_PER_M2 := 8.0
 const WAKE_SPOT := Vector2(-1.05, 7.7)
@@ -43,10 +43,14 @@ var _splash_fx_cd := 0.0
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
+	var automated := "--check" in args or "--preview" in args or "--check-preview" in args or "--campaign" in args or "--demo" in args
 	if "--demo" in args or "--fresh" in args or "--campaign" in args or "--preview" in args: Game.persist = false
 	if "--check" in args:
 		Game.save_path = "user://check.json"
 		DirAccess.remove_absolute(Game.save_path)
+	elif not automated and Game.persist:
+		SaveSlots.migrate_legacy()
+		Game.select_slot(SaveSlots.most_recent_slot())
 	var saved := Game.load_game()
 	_build_lawn()
 	for i in GUIDE_BEACONS:
@@ -79,12 +83,21 @@ func _ready() -> void:
 	hud.next_season_pressed.connect(_start_next_season)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
+	hud.play_slot_requested.connect(_start_from_title)
+	hud.title_pressed.connect(return_to_title)
 	hud.quit_pressed.connect(_quit)
 	Settings.changed.connect(_on_setting_changed)
 	hud.travel_pressed.connect(_travel)
 	Game.treasure_found.connect(func(id: StringName, _r: int) -> void: if id == &"boombox": Sfx.start_music())
-	_snap_camera()
-	hud.show_intro(not saved.is_empty())
+	if automated:
+		state = State.INTRO
+		_snap_camera()
+		hud.show_intro(not saved.is_empty())
+	else:
+		state = State.TITLE
+		for b in buddies: b.active = false
+		_snap_camera()
+		hud.show_title()
 	if "--preview" in args:
 		Settings.persist = false
 		preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
@@ -151,7 +164,7 @@ func _travel(target := "") -> void:
 	state = State.TRAVEL
 	mower.active = false
 	await hud.fade(true)
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 	Game.lawn_id = target
 	Game.unlock_lawn(target)
 	_build_lawn()
@@ -163,7 +176,7 @@ func _travel(target := "") -> void:
 		else: mower.place(lawn.dock, 0)
 	else:
 		mower.place(lawn.dock, 0)
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 	_pending = 0
 	state = State.DOCKED
 	launch()
@@ -229,7 +242,7 @@ func _power_down() -> void:
 	_snap_camera()
 	garden.dock_glow(true)
 	Sfx.muffle(true)
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 	hud.show_shop(trip, lawn.progress())
 	hud.fade(false)
 
@@ -237,7 +250,7 @@ func _power_down() -> void:
 func _set_buddy_mode(index: int, mode: String) -> void:
 	Game.buddy_modes[index] = mode
 	buddies[index].configure_buddy()
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 
 
 func _buy(id: StringName) -> void:
@@ -250,7 +263,7 @@ func _buy(id: StringName) -> void:
 	if id == &"buddy": _add_buddy()
 	if id in Game.BUDDY_PARTS:
 		for b in buddies: b.configure_buddy()
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 
 
 func _buy_perk(id: StringName) -> void:
@@ -262,7 +275,7 @@ func _buy_perk(id: StringName) -> void:
 	Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.8, 0.35), true)
 	if id == &"buddy_turbo":
 		for b in buddies: b.configure_buddy()
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 
 
 func _start_next_season() -> void:
@@ -283,7 +296,7 @@ func _start_next_season() -> void:
 	_battery = 1.0
 	mower.charge = 1.0
 	trip = {coins = 0.0, start = 0.0, flow = 0.0}
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 	state = State.DOCKED
 	_snap_camera()
 	garden.dock_glow(true)
@@ -295,6 +308,45 @@ func _start_next_season() -> void:
 	hud.announce("Season %d" % Game.prestige.season, "Fresh lawns await. Spend Season Seeds on permanent perks!", "+%d seeds" % awarded)
 
 
+func _start_from_title(slot: int, is_new: bool) -> void:
+	if Game.persist:
+		Game.select_slot(slot)
+	if is_new:
+		Game.clear_state()
+		if Game.persist: SaveSlots.delete_slot(slot)
+	else:
+		Game.load_game()
+	for buddy in buddies: buddy.free()
+	buddies.clear()
+	_build_lawn()
+	mower.place(WAKE_SPOT if Game.lawn_id == "front" else lawn.dock, PI * 0.90 if Game.lawn_id == "front" else 0.0)
+	for i in Game.levels[&"buddy"]: _add_buddy()
+	if &"boombox" in Game.found: Sfx.start_music()
+	_pending = 0
+	_grace = 0
+	hud.hide_title()
+	state = State.INTRO
+	launch()
+
+
+func return_to_title() -> void:
+	if state == State.TITLE: return
+	get_tree().paused = false
+	hud.close_settings()
+	hud.close_prestige_prompt()
+	if Game.persist and lawn:
+		Game.save_game(lawn.cut_data, lawn.progress())
+	mower.active = false
+	mower.want = Vector2.ZERO
+	for b in buddies: b.active = false
+	flow = 0.0
+	Sfx.reset_flow()
+	Sfx.muffle(false)
+	state = State.TITLE
+	_cam_blend = 0.0
+	hud.show_title()
+
+
 func _reset() -> void:
 	Game.reset()
 	get_tree().reload_current_scene()
@@ -302,7 +354,7 @@ func _reset() -> void:
 
 func _quit() -> void:
 	get_tree().paused = false
-	if state != State.MOWING: Game.save_game(lawn.cut_data)
+	if state not in [State.MOWING, State.TITLE]: Game.save_game(lawn.cut_data, lawn.progress())
 	Sfx.shutdown()
 	get_tree().quit()
 
@@ -377,7 +429,7 @@ func _complete() -> void:
 		hud.announce("Harvest complete", "Golden apple earned · The Pond is open to the north.", "+1500")
 	else:
 		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "")
-	Game.save_game(lawn.cut_data)
+	Game.save_game(lawn.cut_data, lawn.progress())
 	Sfx.play("find", -4, 0.8)
 	for i in 9:
 		Effects.burst(self, mower.position + Vector3(randf_range(-2, 2), 0.4, randf_range(-2, 2)), Color.from_hsv(randf(), 0.6, 1.0), true)
@@ -419,11 +471,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_ESCAPE:
+				if state == State.TITLE and not hud.is_settings_open(): return
 				hud.toggle_settings()
 				get_viewport().set_input_as_handled()
 				return
 			KEY_F3:
-				if OS.is_debug_build() and not preview and not hud.is_settings_open() and state not in [State.DYING, State.TRAVEL]:
+				if state != State.TITLE and OS.is_debug_build() and not preview and not hud.is_settings_open() and state not in [State.DYING, State.TRAVEL]:
 					preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
 					add_child(preview)
 					get_viewport().set_input_as_handled()
@@ -435,6 +488,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if state == State.MOWING: _power_down()
 				return
+	if state == State.TITLE: return
 	if state == State.INTRO and _time > 0.6: launch()
 	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
 
@@ -521,7 +575,7 @@ func _process(dt: float) -> void:
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
 	if preview and preview.flying and state == State.MOWING: preview.move_camera(dt)
 	else: _move_camera(dt)
-	if Game.orchard: garden.orchard.clear_view(camera.position, mower.position)
+	if Game.orchard and garden.orchard: garden.orchard.clear_view(camera.position, mower.position)
 	_update_guide(dt)
 
 
@@ -562,6 +616,8 @@ func _shot(interpolated := true) -> Array:
 	var m := mower.get_global_transform_interpolated().origin if interpolated and state == State.MOWING else mower.position
 	var shake := float(Settings.get_value(&"camera_shake")) / 100.0
 	match state:
+		State.TITLE:
+			return TitleScreen.camera_shot(_time)
 		State.INTRO:
 			var drift := sin(_time * 0.22) * 0.12 * shake
 			return [m + Vector3(-0.30 + drift, 0.50, 1.95), m + Vector3(-0.62, 0.47, 0.0), 40.0, 2.1]

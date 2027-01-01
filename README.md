@@ -57,6 +57,18 @@ gamescope --backend headless -W 1600 -H 900 -w 1600 -h 900 -- \
   --preview --lawn=front --progress=55 --blades=4 --screenshot=/tmp/front.png
 ```
 
+## Desktop export
+
+`export_presets.cfg` defines release presets for **Linux** (`build/linux/overgrown.x86_64`) and **Windows Desktop** (`build/windows/overgrown.exe`) with embedded PCK archives and dev-only directories excluded.
+
+```sh
+sh tools/export.sh linux    # Linux x86_64
+sh tools/export.sh windows  # Windows x86_64
+sh tools/export.sh all      # Both desktop targets
+```
+
+Requires Godot 4.8 export templates installed for the matching Godot version (`Editor → Manage Export Templates`).
+
 ## Tools
 
 - `tools/check.sh` checks the first trip, legacy saves and travel between lawns.
