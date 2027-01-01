@@ -16,21 +16,43 @@ With Tier 2 gear carried out of the Orchard, the original 32×32 m single-pass P
 2. **Multi-pass wetland overgrowth & battery load**: Pond sedge (`>= 155`), thick marsh (`>= 188`), and deep bog (`>= 218`) require 6 / 9 / 12 base passes (2–3 passes even with Tier 2 `cut_power = 3`), with stepped visual height/bog tint feedback and damp wetland battery load (`1.65×` damp / `1.88×` shallows, mitigated by Reed Cutter).
 3. **Tier 3 upgrades (unlocked on entering The Pond)**: Moved **Reed Cutter** (`reed_cutter`, cap 4, marsh speed & reed slicing/bonus) to Tier 3, added **Hydro Turbine** (`hydro_turbine`, cap 3, +1 cut power & +25% flow gain per level with rear fender turbine pods), and raised Tier 3 caps across core, Tier 2, and buddy upgrades (`blades` 11→13, `battery` 11→13, `motor` 10→12, `sharp` 6→9, `mulch` 10→12, `bramble` 2→4, `overdrive` 4→6, `buddy_motor` 4→5, `buddy_blades` 4→5).
 
-## Results (Full 3-Lawn Campaign)
+## Lawn 4 (The Greenhouse) & Tier 4
 
-Godot 4.8, three seeds per strategy (`1, 2, 3`), 60 Hz fixed-step. Each cell gives the independent median **before → after** (before = `f1498e1` 3-lawn baseline with 32×32 m single-pass Pond; after = 48×48 m multi-pass Pond + Tier 3 upgrades). Times are active mowing seconds.
+With Tier 3 gear carried out of The Pond (`bramble` Lv 4, `hydro_turbine` Lv 3, `cut_power = 8`), Lawn 4 (The Greenhouse, 36×36 m conservatory with four raised planter beds, cobblestone walkways, and four solar recharge pads) hit two issues in the initial `966f2fc` 4-lawn baseline:
 
-| Strategy | Front trips | Front s | Orchard trips | Orchard s | Pond trips | Pond s | Total s (min) |
-|---|---|---|---|---|---|---|---|
-| Cheapest | 8 → 8 | 332 → 326 | 10 → 10 | 1030 → 1010 | 1 → 8 | 128 → 649 | 1488 → 2006 (33.4 min) |
-| Crew | 10 → 10 | 413 → 402 | 10 → 9 | 916 → 843 | 2 → 8 | 150 → 751 | 1479 → 2009 (33.5 min) |
-| Solo | 9 → 9 | 394 → 387 | 11 → 9 | 1072 → 918 | 2 → 10 | 261 → 1020 | 1726 → 2343 (39.0 min) |
+1. **Greenhouse steering oscillation**: `Mower.steer_self()` only widened its multi-pass target reach and avoided mid-ring obstacles for `lawn.pond`, leaving Greenhouse autopilot and buddies oscillating at `0.15 m` reach and driving into raised planter beds (26–71 escape turns per run, causing `solo` seeds 1 and 2 to hit the 1,800 s per-lawn timeout).
+2. **Conservatory overgrowth & Tier 4 pacing**: Once steering was fixed, the original `7 / 12 / 16` pass thresholds and `1.72×` battery load let `cheap`/`crew` clear Greenhouse in 2–3 trips (~3–4 min) with >95,000 unspent coins.
 
-All 9 campaigns reached 97% on all three lawns with zero stalls and only one empty Pond shop across all 9 runs (`solo` seed 3). Pond finale duration rose from 1–2 trips (2–4 min) to **8–10 trips (11–17 min)**, extending total active mowing from ~25–29 min to **33.4–39.0 min**. Every strategy unlocked and invested deeply in Tier 3 (`bramble` Lv 4, `hydro_turbine` Lv 3, `reed_cutter` Lv 3, `sharp` Lv 9, `overdrive` Lv 4–5, `battery` Lv 10–11, `buddy_motor`/`buddy_blades` Lv 5), cutting median ending unspent coins from ~75,673 to ~24,396 despite the 2.25× larger Pond.
+To make The Greenhouse a clean **6–8 trip finale** (`cheap`/`crew`) and **10 trips** (`solo`) with zero stalls or timeouts:
+
+1. **Multi-pass steering & planter avoidance (`scripts/mower.gd`)**: Extended `steer_self()`'s multi-pass reach and short-ring skip to `lawn.greenhouse`, and skipped short-ring targets whose midpoint intersects `Greenhouse.is_planter()`, cutting median Greenhouse escape turns from 34 / 26 / 71 to 5 / 14 / 8.
+2. **Multi-pass conservatory ivy & humid battery load (`scripts/greenhouse.gd`)**: Tuned `IVY_TOUGH` (`>= 156`), `TANGLE_TOUGH` (`>= 184`), and `CANOPY_IVY_TOUGH` (`>= 212`) to **12 / 18 / 26** base passes with `0.64` base toughness, and raised humid conservatory battery drain to `2.45×` (mitigated by `-0.16×` per `solar_canopy` level, floor `1.65×`, and `0.0×` while charging on Solar Pads).
+3. **Tier 4 upgrade curve (`scripts/game.gd`)**: Adjusted `vine_shears` (`base 9,500`, `growth 2.15`, cap 4) and `solar_canopy` (`base 10,500`, `growth 2.15`, cap 4) so strategies invest through Tier 4 (`vine_shears` Lv 2–3, `solar_canopy` Lv 2–3, `buddy_motor`/`buddy_blades` Lv 6, `sharp` Lv 10) across the finale.
+
+## Results (Full 4-Lawn Campaign)
+
+Godot 4.8, three seeds per strategy (`1, 2, 3`), 60 Hz fixed-step. Each cell gives the independent median **before → after** (before = `966f2fc` combined `main` 4-lawn baseline, where `solo` seeds 1 and 2 timed out at 1,800 s in Greenhouse; after = Greenhouse multi-pass steering fix + conservatory ivy/battery & Tier 4 tuning). Times are active mowing seconds.
+
+| Strategy | Front | Orchard | Pond | Greenhouse | Total s (min) |
+|---|---|---|---|---|---|
+| Cheapest | 8t / 342 s → 8t / 342 s | 9t / 944 s → 9t / 956 s | 8t / 676 s → 7t / 643 s | 6t / 845 s → 6t / 430 s | 2817 → 2373 (39.5 min) |
+| Crew | 10t / 401 s → 10t / 417 s | 10t / 862 s → 9t / 828 s | 9t / 732 s → 9t / 745 s | 6t / 922 s → 8t / 552 s | 2887 → 2557 (42.6 min) |
+| Solo | 9t / 402 s → 9t / 398 s | 9t / 956 s → 9t / 891 s | 10t / 1004 s → 10t / 1052 s | 11t / 1800 s* → 10t / 902 s | 4243* → 3253 (54.2 min) |
+
+*\*Baseline `solo` seeds 1 and 2 hit the 1,800 s per-lawn limit in Greenhouse due to the steering oscillation bug (71 median escape turns).*
+
+All 9 tuned 4-lawn campaigns reached 97% on Front Lawn, Orchard, Pond, and Greenhouse with **0 stalls** and **0 timeouts**. Greenhouse finishes in **6 trips** on `cheap` (6, 6, 6), **8 median trips** on `crew` (9, 7, 8), and **10 median trips** on `solo` (11, 10, 10), for a full 4-lawn active mowing time of **39.5–54.2 min** across strategies.
 
 ## Reproduce
 
 Run from the project root after setup:
+
+```sh
+.agents/skills/verify/scripts/verify-overgrown.sh campaign-matrix \
+  --strategies "cheap crew solo" --seeds "1 2 3" --hz 60 --jobs 3 --run-id verify-4lawn
+```
+
+Or invoke Godot directly:
 
 ```sh
 for strategy in cheap crew solo; do

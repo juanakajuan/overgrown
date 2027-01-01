@@ -17,11 +17,11 @@ This guide covers building verified desktop archives, capturing store media, pub
    ```
    Clean up scratch directories afterward (`verify-overgrown.sh cleanup --run-id <id>`).
 3. Update `application/file_version` and `application/product_version` in `export_presets.cfg` when cutting a new version tag.
-4. Generate fresh 1920x1080 store screenshots and the looping gameplay clip:
+4. Generate fresh 1920x1080 store screenshots (all 4 lawns + Dock Shop & Buddy Hats) and the looping gameplay clip:
    ```sh
    tools/capture_store_kit.sh
    ```
-   Outputs land in `/home/juanix/Pictures/overgrown-release-kit/` (override with `--out-dir DIR`).
+   Outputs land in `/home/juanix/Pictures/overgrown-v1-kit/` (override with `--out-dir DIR`).
 
 ## 2. Building Desktop Archives
 
@@ -65,7 +65,7 @@ Outputs in `build/release/`:
    ```sh
    butler status USER/overgrown
    ```
-4. Upload the 4 store screenshots and looping clip from `/home/juanix/Pictures/overgrown-release-kit/` on the itch.io edit page and mark the release public.
+4. Upload the 5 store screenshots and looping clip from `/home/juanix/Pictures/overgrown-v1-kit/` on the itch.io edit page and mark the release public.
 
 ## 4. Publishing to Steam (`steamcmd`)
 
@@ -134,6 +134,6 @@ Outputs in `build/release/`:
 - [ ] **Native Linux launch**: Launches cleanly on SteamOS without requiring Proton (Vulkan Forward+).
 - [ ] **1280x800 (16:10) display**: Title screen, HUD pills, Dock Shop tabs, Garden Journal, and Settings modal fit without clipping or unreadable text.
 - [ ] **Gamepad-only flow**: Full playthrough from Title Screen -> Save Slots -> Mowing -> Dock Shop (`LB`/`RB` tabs) -> Journal (`X`) -> Grass Finder (`Y`) -> Settings (`B` / Start) -> Exit, with zero focus traps and controller button glyphs shown automatically.
-- [ ] **Performance & thermals**: Holds 60 FPS (or locked 45/60 Hz) across Front Lawn, Orchard, and Pond with buddies and rain active; check GPU frame time under default settings.
+- [ ] **Performance & thermals**: Holds 60 FPS (or locked 45/60 Hz) across Front Lawn, Orchard, Pond, and Greenhouse with buddies and rain active; check GPU frame time under default settings.
 - [ ] **Crash-safe saves & Steam Cloud**: Save files live under `~/.local/share/godot/app_userdata/Overgrown/overgrown_slot_[1-3].json` (with `.json.bak` automatic recovery). Configure Steam Cloud Auto-Cloud for `overgrown_slot_*.json` and `settings.cfg`.
 - [ ] **Sleep / resume**: Suspending and waking the Deck mid-trip preserves audio, input, and lawn state without stalling.
