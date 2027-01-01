@@ -67,8 +67,10 @@ var _lotus: MultiMesh
 var _lotus_spots: Array[Transform3D] = []
 var _frogs: MultiMesh
 var _frog_spots: Array[Vector3] = []
+var _frog_basis := Basis.IDENTITY
 var _dragonflies: MultiMesh
 var _df_haunts: Array[Vector2] = []
+var _df_basis := Basis.IDENTITY
 var _surface := SurfaceTool.new()
 var _faces: PackedVector3Array
 
@@ -284,16 +286,34 @@ func _build_water() -> void:
 	add_child(mesh)
 
 
-func _wood_mat(color: Color) -> StandardMaterial3D:
+static var _reed_grass: Dictionary = {}
+static var _reed_fern: Dictionary = {}
+static var _reed_cattail: Dictionary = {}
+
+
+func _wood_mat(tint: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.82
+	m.albedo_color = tint
+	m.albedo_texture = load("res://assets/textures/weathered_planks/weathered_planks_diff.jpg")
+	m.normal_enabled = true
+	m.normal_texture = load("res://assets/textures/weathered_planks/weathered_planks_nor.jpg")
+	m.normal_scale = 0.85
+	var arm: Texture2D = load("res://assets/textures/weathered_planks/weathered_planks_arm.jpg")
+	m.ao_enabled = true
+	m.ao_texture = arm
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.roughness_texture = arm
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.roughness = 0.92
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(0.75, 0.75, 0.75)
 	return m
 
 
 func _build_bridges() -> void:
-	var plank_mat := _wood_mat(Color("8a5f3b"))
-	var rail_mat := _wood_mat(Color("664226"))
+	if DisplayServer.get_name() == "headless": return
+	var plank_mat := _wood_mat(Color("d8c3a8"))
+	var rail_mat := _wood_mat(Color("a68b6d"))
 	for rect in BRIDGES:
 		var cx := rect.position.x + rect.size.x * 0.5
 		var z0 := rect.position.y
@@ -342,66 +362,56 @@ func _build_bridges() -> void:
 
 
 func _build_stepping_stones() -> void:
-	var stone_mat := StandardMaterial3D.new()
-	stone_mat.albedo_color = Color("7c8276")
-	stone_mat.roughness = 0.88
+	if DisplayServer.get_name() == "headless": return
+	var rocks := Props.meshes("res://assets/models/rock_moss_set_02/rock_moss_set_02.gltf")
+	var flat_parts := [0, 1, 2, 4]
 	var discs := _stone_discs()
 	for i in discs.size():
 		var s := discs[i]
+		var p: Dictionary = rocks[flat_parts[i % flat_parts.size()]]
+		var sz: Vector3 = p.size
+		var horiz := (s.z * 2.15) / maxf(sz.x, sz.z)
+		var vert := 0.14 / maxf(sz.y, 0.1)
 		var slab := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.radial_segments = 12
-		cyl.top_radius = s.z
-		cyl.bottom_radius = s.z * 1.12
-		cyl.height = 0.10
-		slab.mesh = cyl
-		slab.material_override = stone_mat
-		slab.position = Vector3(s.x, 0.03, s.y)
-		slab.rotation.y = i * 0.8
+		slab.mesh = p.mesh
+		var b := Basis(Vector3.UP, i * 0.85).scaled(Vector3(horiz, vert, horiz)) * (p.basis as Basis)
+		slab.transform = Transform3D(b, Vector3(s.x, -0.045, s.y))
 		add_child(slab)
 
 
 func _build_shore_props() -> void:
-	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(-18.2, -0.22, 14.5), 25, 0.78)
+	if DisplayServer.get_name() == "headless": return
+	Props.spawn_part("rock_moss_set_02", 4, self, Vector3(-18.2, -0.14, 14.5), 25, 0.82)
 	Props.spawn("tree_stump_01", self, Vector3(18.4, -0.03, 14.0), 65, 0.95)
 	Props.spawn_part("rock_moss_set_01", 2, self, Vector3(-18.8, -0.20, -10.5), 115, 0.76)
-	Props.spawn_part("rock_moss_set_01", 3, self, Vector3(18.6, -0.22, -9.8), 210, 0.74)
+	Props.spawn_part("rock_moss_set_02", 1, self, Vector3(18.6, -0.12, -9.8), 210, 0.92)
 
 
 func _reed_clump() -> Node3D:
 	var clump := Node3D.new()
-	var stalk_mat := StandardMaterial3D.new()
-	stalk_mat.albedo_color = Color("3f6f2c")
-	stalk_mat.roughness = 0.72
-	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color("5a3119")
-	head_mat.roughness = 0.92
-	for i in 8:
-		var a := i * TAU / 8.0 + 0.3
-		var rad := 0.08 + 0.16 * (i % 3) * 0.5
-		var h := 0.82 + 0.38 * sin(i * 2.1 + 0.5)
-		var stalk := MeshInstance3D.new()
-		var sm := CylinderMesh.new()
-		sm.radial_segments = 6
-		sm.top_radius = 0.008
-		sm.bottom_radius = 0.018
-		sm.height = h
-		stalk.mesh = sm
-		stalk.material_override = stalk_mat
-		stalk.position = Vector3(cos(a) * rad, h * 0.5, sin(a) * rad)
-		stalk.rotation = Vector3(sin(a) * 0.14, 0, -cos(a) * 0.14)
-		clump.add_child(stalk)
-		if i % 2 == 0:
-			var head := MeshInstance3D.new()
-			var hm := CapsuleMesh.new()
-			hm.radius = 0.026
-			hm.height = 0.22
-			hm.radial_segments = 8
-			hm.rings = 3
-			head.mesh = hm
-			head.material_override = head_mat
-			head.position = Vector3(0, h * 0.34, 0)
-			stalk.add_child(head)
+	if DisplayServer.get_name() == "headless":
+		return clump
+	if _reed_grass.is_empty():
+		_reed_grass = Props.meshes("res://assets/models/grass_medium_02/grass_medium_02.gltf")[4]
+		_reed_fern = Props.meshes("res://assets/models/fern_02/fern_02.gltf")[3]
+		_reed_cattail = Props.meshes("res://assets/models/cattail_reed/cattail_reed.glb")[0]
+	var tuft := MeshInstance3D.new()
+	tuft.mesh = _reed_grass.mesh
+	tuft.transform = Transform3D(Basis.IDENTITY.scaled(Vector3(1.75, 2.25, 1.75)) * (_reed_grass.basis as Basis), Vector3.ZERO)
+	clump.add_child(tuft)
+	var base := MeshInstance3D.new()
+	base.mesh = _reed_fern.mesh
+	base.transform = Transform3D(Basis(Vector3.UP, 0.9).scaled(Vector3.ONE * 0.82) * (_reed_fern.basis as Basis), Vector3.ZERO)
+	clump.add_child(base)
+	for i in 3:
+		var a := i * TAU / 3.0 + 0.4
+		var rad := 0.11 + 0.05 * (i % 2)
+		var s := 0.86 + 0.18 * sin(i * 2.1 + 0.5)
+		var reed := MeshInstance3D.new()
+		reed.mesh = _reed_cattail.mesh
+		var rot := Basis(Vector3.UP, a + i * 1.1) * Basis.from_euler(Vector3(sin(a) * 0.08, 0, -cos(a) * 0.08))
+		reed.transform = Transform3D(rot.scaled(Vector3.ONE * s) * (_reed_cattail.basis as Basis), Vector3(cos(a) * rad, 0.0, sin(a) * rad))
+		clump.add_child(reed)
 	return clump
 
 
@@ -552,10 +562,25 @@ func _part_node(mesh: Mesh, color: Color, at: Vector3, sz: Vector3) -> MeshInsta
 func _build_restoration() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 109
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 10
-	sphere.rings = 4
-	_faces = sphere.get_faces()
+	var pad_mesh: Mesh = ArrayMesh.new()
+	var pad_basis := Basis.IDENTITY
+	var lotus_mesh: Mesh = ArrayMesh.new()
+	var lotus_basis := Basis.IDENTITY
+	var frog_mesh: Mesh = ArrayMesh.new()
+	var df_mesh: Mesh = ArrayMesh.new()
+	if DisplayServer.get_name() != "headless":
+		var pp := Props.meshes("res://assets/models/lily_pad/lily_pad.glb")[0]
+		pad_mesh = pp.mesh
+		pad_basis = (pp.basis as Basis).scaled(Vector3.ONE * 1.45)
+		var lp := Props.meshes("res://assets/models/lotus_cluster/lotus_cluster.glb")[9]
+		lotus_mesh = lp.mesh
+		lotus_basis = (lp.basis as Basis).scaled(Vector3.ONE * 0.52)
+		var fp := Props.meshes("res://assets/models/american_bullfrog/american_bullfrog.glb")[0]
+		frog_mesh = fp.mesh
+		_frog_basis = (fp.basis as Basis).scaled(Vector3.ONE * 1.35)
+		var dp := Props.meshes("res://assets/models/dragonfly/dragonfly.glb")[0]
+		df_mesh = dp.mesh
+		_df_basis = (dp.basis as Basis).scaled(Vector3.ONE * 0.55)
 	for attempt in 500:
 		if _pad_spots.size() >= 54: break
 		var p := Vector2(rng.randf_range(-22.0, 22.0), rng.randf_range(-7.5, 5.5))
@@ -567,22 +592,22 @@ func _build_restoration() -> void:
 				break
 		if not ok: continue
 		var s := rng.randf_range(0.75, 1.35)
-		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(p.x, 0.055, p.y))
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s) * pad_basis, Vector3(p.x, 0.04, p.y))
 		_pad_spots.append(xf)
 		if _pad_spots.size() % 2 == 0:
-			_lotus_spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), Vector3(p.x, 0.075, p.y)))
+			_lotus_spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.15)) * lotus_basis, Vector3(p.x, -0.34, p.y)))
 		if _frog_spots.size() < 14 and _pad_spots.size() % 3 == 0:
-			_frog_spots.append(Vector3(p.x, 0.075, p.y))
+			_frog_spots.append(Vector3(p.x, 0.085, p.y))
 	_df_haunts.assign([
 		Vector2(-2.5, -1.2), Vector2(2.6, -1.0), Vector2(-4.2, 0.6), Vector2(3.8, 0.8),
 		Vector2(-8.2, -1.2), Vector2(8.0, 0.9), Vector2(-13.2, -1.3), Vector2(13.2, 1.2),
 		Vector2(0.0, -5.2), Vector2(0.0, 3.0), Vector2(-2.8, -3.0), Vector2(2.9, -2.8),
 		Vector2(-20.0, -1.6), Vector2(20.0, 1.8), Vector2(-16.5, -4.2), Vector2(16.5, 2.6),
 	])
-	_pads = _batch(_lily_pad_mesh(), _pad_spots.size())
-	_lotus = _batch(_lotus_mesh(Color("ff9ac2"), false), _lotus_spots.size())
-	_frogs = _batch(_frog_mesh(), _frog_spots.size())
-	_dragonflies = _batch(_dragonfly_mesh(), _df_haunts.size())
+	_pads = _batch(pad_mesh, _pad_spots.size())
+	_lotus = _batch(lotus_mesh, _lotus_spots.size())
+	_frogs = _batch(frog_mesh, _frog_spots.size())
+	_dragonflies = _batch(df_mesh, _df_haunts.size())
 
 
 func _process(dt: float) -> void:
@@ -593,13 +618,13 @@ func _process(dt: float) -> void:
 	_pads.visible_instance_count = pad_count
 	for i in pad_count:
 		var xf := _pad_spots[i]
-		xf.origin.y = 0.055 + sin(_time * 1.6 + i) * 0.008
+		xf.origin.y = 0.04 + sin(_time * 1.6 + i) * 0.008
 		_pads.set_instance_transform(i, xf)
 	var lotus_count := floori(_lotus_spots.size() * clampf(remap(p, 0.05, Game.GOAL, 0.0, 1.0), 0.0, 1.0))
 	_lotus.visible_instance_count = lotus_count
 	for i in lotus_count:
 		var xf := _lotus_spots[i]
-		xf.origin.y = 0.075 + sin(_time * 1.6 + i * 2) * 0.008
+		xf.origin.y = -0.34 + sin(_time * 1.6 + i * 2) * 0.008
 		_lotus.set_instance_transform(i, xf)
 	var frog_count := floori(_frog_spots.size() * clampf(remap(p, 0.12, Game.GOAL, 0.0, 1.0), 0.0, 1.0))
 	_frogs.visible_instance_count = frog_count
@@ -607,7 +632,7 @@ func _process(dt: float) -> void:
 		var t := _time * 1.9 + i * 5.3
 		var hop := maxf(0.0, sin(t) - 0.88) * 1.8
 		var yaw := i * 1.7 + sin(_time * 0.5 + i) * 0.4
-		_frogs.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw), _frog_spots[i] + Vector3.UP * hop))
+		_frogs.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw) * _frog_basis, _frog_spots[i] + Vector3.UP * hop))
 	var df_count := 0
 	if p >= 0.08:
 		df_count = floori(remap(minf(p, Game.GOAL), 0.08, Game.GOAL, 2, _df_haunts.size()))
@@ -617,7 +642,7 @@ func _process(dt: float) -> void:
 		var c := _df_haunts[i]
 		var at := Vector3(c.x + 1.45 * sin(t), 0.58 + 0.18 * sin(t * 3.1), c.y + 0.95 * cos(t * 1.3))
 		var heading := Basis(Vector3.UP, atan2(-1.45 * cos(t), 0.95 * 1.3 * sin(t * 1.3)))
-		_dragonflies.set_instance_transform(i, Transform3D(heading, at))
+		_dragonflies.set_instance_transform(i, Transform3D(heading * _df_basis, at))
 
 
 func _batch(mesh: Mesh, count: int) -> MultiMesh:
@@ -650,13 +675,6 @@ func _finish(metallic := 0.0) -> Mesh:
 	return _surface.commit()
 
 
-func _lily_pad_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_part(Vector3.ZERO, Vector3(0.46, 0.022, 0.46), Color("4e8f38"))
-	_part(Vector3(0.06, 0.006, 0.04), Vector3(0.32, 0.018, 0.32), Color("67ab44"))
-	return _finish()
-
-
 func _lotus_mesh(petal_col: Color, gold: bool) -> Mesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 8:
@@ -669,26 +687,3 @@ func _lotus_mesh(petal_col: Color, gold: bool) -> Mesh:
 		_part(Basis(Vector3.UP, a) * Vector3(0.05, 0.08, 0), Vector3(0.08, 0.04, 0.05), petal_col.lightened(0.2), rot)
 	_part(Vector3(0, 0.075, 0), Vector3(0.065, 0.055, 0.065), Color("ffd238"))
 	return _finish(0.55 if gold else 0.0)
-
-
-func _frog_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var body := Color("4ea836")
-	var belly := Color("b4de76")
-	_part(Vector3(0, 0.06, 0), Vector3(0.13, 0.09, 0.16), body)
-	_part(Vector3(0, 0.04, 0.02), Vector3(0.11, 0.06, 0.13), belly)
-	for side in [-1.0, 1.0]:
-		_part(Vector3(side * 0.05, 0.115, 0.06), Vector3.ONE * 0.042, Color("ffdc45"))
-		_part(Vector3(side * 0.052, 0.12, 0.075), Vector3.ONE * 0.02, Color.BLACK)
-		_part(Vector3(side * 0.085, 0.045, -0.05), Vector3(0.055, 0.05, 0.09), body.darkened(0.15))
-	return _finish()
-
-
-func _dragonfly_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_part(Vector3(0, 0, -0.04), Vector3(0.024, 0.024, 0.24), Color("1fd9c8"))
-	_part(Vector3(0, 0.005, 0.06), Vector3(0.036, 0.032, 0.055), Color("147a99"))
-	for side in [-1.0, 1.0]:
-		_part(Vector3(side * 0.11, 0.012, 0.03), Vector3(0.20, 0.006, 0.045), Color("d6fbff"), Basis(Vector3.UP, side * 0.15))
-		_part(Vector3(side * 0.095, 0.010, -0.02), Vector3(0.17, 0.006, 0.040), Color("c4f5ff"), Basis(Vector3.UP, -side * 0.22))
-	return _finish()

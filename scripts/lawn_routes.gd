@@ -75,45 +75,29 @@ func hint(mower: Mower) -> String:
 	return ""
 
 
+const BRANCH_MODEL := "res://assets/models/dry_branches_medium_01/dry_branches_medium_01.gltf"
+static var _branch_parts: Array[Dictionary] = []
+
+
 static func _brush() -> Node3D:
 	var pile := Node3D.new()
+	if DisplayServer.get_name() == "headless":
+		return pile
+	if _branch_parts.is_empty():
+		_branch_parts = Props.meshes(BRANCH_MODEL)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 47
-	var heart := StandardMaterial3D.new()
-	heart.albedo_color = Color("ffd491")
-	for i in 15:
-		var log_mesh := CylinderMesh.new()
-		log_mesh.radial_segments = 8
-		log_mesh.top_radius = rng.randf_range(0.022, 0.045)
-		log_mesh.bottom_radius = log_mesh.top_radius * 1.35
-		log_mesh.height = rng.randf_range(0.62, 0.92)
-		var stick := MeshInstance3D.new()
-		stick.mesh = log_mesh
-		stick.position = Vector3(0, 0.06 + i * 0.022, rng.randf_range(-0.14, 0.14))
-		stick.rotation = Vector3(0, rng.randf_range(-0.95, 0.95), PI / 2 + rng.randf_range(-0.14, 0.14))
-		var bark := StandardMaterial3D.new()
-		bark.albedo_color = Color("784328").lerp(Color("c5884c"), rng.randf())
-		stick.material_override = bark
-		pile.add_child(stick)
-		var end := MeshInstance3D.new()
-		var wood := CylinderMesh.new()
-		wood.radial_segments = 8
-		wood.top_radius = log_mesh.top_radius * 0.79
-		wood.bottom_radius = log_mesh.bottom_radius * 0.79
-		wood.height = log_mesh.height + 0.003
-		end.mesh = wood
-		end.material_override = heart
-		stick.add_child(end)
-		if i % 2 == 0:
-			var fork := MeshInstance3D.new()
-			var twig := CylinderMesh.new()
-			twig.radial_segments = 6
-			twig.top_radius = 0.009
-			twig.bottom_radius = 0.023
-			twig.height = 0.33
-			fork.mesh = twig
-			fork.material_override = bark
-			fork.position = Vector3(0.07, 0.18, 0.09)
-			fork.rotation = Vector3(0.65, 0, -0.45)
-			stick.add_child(fork)
+	for i in 6:
+		var part := _branch_parts[i % _branch_parts.size()]
+		var branch := MeshInstance3D.new()
+		branch.mesh = part.mesh
+		var s := rng.randf_range(0.82, 1.08)
+		var rot := Basis.from_euler(Vector3(
+			rng.randf_range(-0.14, 0.14),
+			PI * 0.5 + rng.randf_range(-0.85, 0.85),
+			rng.randf_range(-0.16, 0.16)
+		))
+		var at := Vector3(rng.randf_range(-0.12, 0.12), 0.06 + i * 0.036, rng.randf_range(-0.14, 0.14))
+		branch.transform = Transform3D(rot.scaled(Vector3.ONE * s) * (part.basis as Basis), at)
+		pile.add_child(branch)
 	return pile

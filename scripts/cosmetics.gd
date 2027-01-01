@@ -601,13 +601,13 @@ static func _build_topper(holder: Node3D, topper_id: StringName) -> void:
 			_add_box(holder, Vector3(0, 0.064, 0.028), Vector3(0.005, 0.036, 0.054), coral)
 			_add_box(holder, Vector3(0, 0.064, 0.062), Vector3(0.005, 0.022, 0.028), cream)
 		&"golden_apple":
-			var gold := _make_mat(Color("ffd052"), 0.18, 0.82, Color("ffb838"), 0.25)
-			var stem := _make_mat(Color("5c3d24"), 0.6, 0.0)
-			var leaf := _make_mat(Color("68b83a"), 0.35, 0.0)
-			_add_sphere(holder, Vector3(0, 0.030, 0), 0.032, gold, Vector3(1.06, 0.96, 1.06))
-			_add_cyl(holder, Vector3(0, 0.064, 0), 0.018, 0.004, stem, Vector3(0, 0, -0.18))
-			var lf := _add_sphere(holder, Vector3(0.016, 0.068, 0), 0.014, leaf, Vector3(1.2, 0.32, 0.65))
-			lf.rotation = Vector3(0, 0, 0.45)
+			if DisplayServer.get_name() != "headless":
+				var p := Orchard._load_apple()
+				var body := MeshInstance3D.new()
+				body.mesh = p.mesh
+				body.material_override = Orchard._gold_mat
+				body.transform = Transform3D((p.basis as Basis).scaled(Vector3.ONE * 0.68), Vector3.ZERO)
+				holder.add_child(body)
 
 
 # ---------------------------------------------------------------- Dock shop UI builder
