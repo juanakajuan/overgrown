@@ -13,6 +13,7 @@ const CONTROLS_REF: Array[Array] = [
 	["Scroll Wheel", "Zoom camera"],
 	["R", "Return to dock"],
 	["Space", "Leave dock"],
+	["G", "Find Grass"],
 	["J", "Garden Journal"],
 	["P", "Photo Mode"],
 	["F11", "Toggle fullscreen"],
@@ -42,6 +43,7 @@ var _widgets: Dictionary[StringName, Dictionary] = {}
 var _syncing := false
 var _title_btn: Button
 var _photo_btn: Button
+var _resume_btn: Button
 
 
 func set_in_game(in_game: bool) -> void:
@@ -49,6 +51,8 @@ func set_in_game(in_game: bool) -> void:
 		_title_btn.visible = in_game
 	if _photo_btn:
 		_photo_btn.visible = in_game
+	if _resume_btn:
+		_resume_btn.text = "Resume" if in_game else "Done"
 
 
 func setup(display_font: Font, body_font: Font, strong_font: Font) -> void:
@@ -149,6 +153,7 @@ func _build() -> void:
 	header.add_child(title)
 	var close_btn := _pill_button("×", _strong, 26, Hud.PAPER_DIM, Hud.INK, Hud.CORAL, Hud.PAPER, 21)
 	close_btn.custom_minimum_size = Vector2(42, 42)
+	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
@@ -221,12 +226,12 @@ func _build() -> void:
 		quit_pressed.emit())
 	footer.add_child(quit_btn)
 
-	var resume_btn := _pill_button("Resume", _display, 21, Hud.CORAL, Hud.PAPER, Hud.CORAL.lightened(0.10), Hud.PAPER, 18)
-	resume_btn.custom_minimum_size = Vector2(146, 46)
-	resume_btn.pressed.connect(func() -> void:
+	_resume_btn = _pill_button("Resume", _display, 21, Hud.CORAL, Hud.PAPER, Hud.CORAL.lightened(0.10), Hud.PAPER, 18)
+	_resume_btn.custom_minimum_size = Vector2(146, 46)
+	_resume_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		close())
-	footer.add_child(resume_btn)
+	footer.add_child(_resume_btn)
 
 	_select_tab(&"video")
 

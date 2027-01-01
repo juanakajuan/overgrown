@@ -384,7 +384,7 @@ func _start_next_season() -> void:
 	if state not in [State.DOCKED, State.MOWING] or not Game.prestige.can_prestige(): return
 	state = State.TRAVEL
 	mower.active = false
-	hud.close_prestige_prompt()
+	hud.close_prompt()
 	await hud.fade(true)
 	var awarded := Game.start_next_season()
 	for buddy in buddies: buddy.free()
@@ -439,7 +439,7 @@ func return_to_title() -> void:
 	get_tree().paused = false
 	hud.close_settings()
 	hud.close_journal()
-	hud.close_prestige_prompt()
+	hud.close_prompt()
 	if Game.persist and lawn:
 		Game.save_game(lawn.cut_data, lawn.progress())
 	mower.active = false
@@ -596,6 +596,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var press: bool = (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo()
 	if not press: return
+	if hud.is_prompt_open() and not (event is InputEventKey and event.physical_keycode == KEY_F11): return
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_ESCAPE:
@@ -640,7 +641,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _handle_gamepad_button(jb: InputEventJoypadButton) -> bool:
-	if hud.is_settings_open() or hud.is_journal_open() or hud.is_prestige_prompt_open() or state == State.TITLE:
+	if hud.is_settings_open() or hud.is_journal_open() or hud.is_prompt_open() or state == State.TITLE:
 		return false
 	if state == State.INTRO:
 		if _time > 0.6 and jb.button_index in [JOY_BUTTON_A, JOY_BUTTON_START]:
