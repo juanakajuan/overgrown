@@ -89,13 +89,22 @@ func select_tab(tab_id: StringName) -> void:
 	refresh()
 
 
+func _tab_specs() -> Array[Dictionary]:
+	var specs: Array[Dictionary] = []
+	for cat in Journal.CATEGORIES:
+		specs.append(cat)
+	specs.append({id = &"trophies", label = "Trophies", icon = "coins"})
+	return specs
+
+
 func cycle_tab(step: int) -> void:
+	var specs := _tab_specs()
 	var idx := 0
-	for i in Journal.CATEGORIES.size():
-		if Journal.CATEGORIES[i].id == _active_tab:
+	for i in specs.size():
+		if specs[i].id == _active_tab:
 			idx = i
 			break
-	var next_id: StringName = Journal.CATEGORIES[(idx + step + Journal.CATEGORIES.size()) % Journal.CATEGORIES.size()].id
+	var next_id: StringName = specs[(idx + step + specs.size()) % specs.size()].id
 	Sfx.play("click", -18, 1.15)
 	select_tab(next_id)
 	if visible and Gamepad.using_gamepad():
@@ -180,18 +189,18 @@ func _build() -> void:
 
 	# Category tabs
 	var tab_bar := HBoxContainer.new()
-	tab_bar.add_theme_constant_override("separation", 10)
+	tab_bar.add_theme_constant_override("separation", 8)
 	col.add_child(tab_bar)
 	_tab_lb = Gamepad.make_bumper_badge("LB", Ui.strong)
 	tab_bar.add_child(_tab_lb)
-	for cat in Journal.CATEGORIES:
+	for cat in _tab_specs():
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size.y = 42
+		btn.custom_minimum_size.y = 40
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.add_theme_font_override("font", Ui.strong)
-		btn.add_theme_font_size_override("font_size", Ui.TEXT)
+		btn.add_theme_font_size_override("font_size", Ui.SMALL)
 		var cat_id: StringName = cat.id
 		btn.pressed.connect(func() -> void:
 			Sfx.play("click", -18, 1.15)
@@ -240,22 +249,34 @@ func refresh() -> void:
 	_overall_bar.max_value = float(maxi(1, tot.y))
 	_overall_bar.value = float(tot.x)
 
-	for cat in Journal.CATEGORIES:
+	for cat in _tab_specs():
 		var id: StringName = cat.id
 		var btn: Button = _tab_buttons[id]
+		if id == &"trophies":
+			var tp := Game.achievements.total_progress()
+			btn.text = "%s %d/%d" % [cat.label, tp.x, tp.y]
+			Ui.style_choice(btn, id == _active_tab, Ui.GOLD.lightened(0.32) if tp.x > 0 else Ui.PAPER_DIM, Vector2(8, 7))
+			continue
 		var cp := Game.journal.category_progress(id)
 		var cat_ready := false
 		for reward in Game.journal.rewards_for_category(id):
 			if Game.journal.can_claim(reward.id):
 				cat_ready = true
 				break
-		btn.text = "%s  %d/%d%s" % [cat.label, cp.x, cp.y, "  ★" if cat_ready else ""]
+		btn.text = "%s %d/%d%s" % [cat.label, cp.x, cp.y, " ★" if cat_ready else ""]
 		var active := id == _active_tab
-		Ui.style_choice(btn, active, Ui.GOLD.lightened(0.22) if cat_ready else Ui.PAPER_DIM)
+		Ui.style_choice(btn, active, Ui.GOLD.lightened(0.22) if cat_ready else Ui.PAPER_DIM, Vector2(8, 7))
 
 	for child in _content_box.get_children():
 		child.queue_free()
 	_claim_buttons.clear()
+
+	if _active_tab == &"trophies":
+		Achievements.build_shelf_ui(_content_box)
+		Gamepad.prepare_focus_tree(self)
+		if visible and Gamepad.using_gamepad():
+			Gamepad.ensure_focus(self)
+		return
 
 	# Completion Rewards section for this tab
 	var rewards := Game.journal.rewards_for_category(_active_tab)

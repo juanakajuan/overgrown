@@ -11,9 +11,9 @@ const SOUTH_GATE := Vector2(0.0, 17.0)
 const SOLAR_PAD_RADIUS := 1.45
 const IVY_CONTACT := 0.56
 const IVY_CLEAR_SECONDS := 0.62
-const IVY_TOUGH := 158
-const TANGLE_TOUGH := 190
-const CANOPY_IVY_TOUGH := 218
+const IVY_TOUGH := 156
+const TANGLE_TOUGH := 184
+const CANOPY_IVY_TOUGH := 212
 
 const FINDS: Array[Dictionary] = [
 	{id = &"gh_watering_can", model = "watering_can_metal_01", name = "Heirloom Copper Can", line = "Still warm from the conservatory sun.", reward = 4500, spot = Vector2(-13.8, 11.5), shelf = Vector3(-3.0, 0.0, 16.5), yaw = 40.0, size = 1.35},
@@ -118,14 +118,14 @@ static func on_solar_pad(p: Vector2) -> int:
 static func battery_load(at: Vector2) -> float:
 	if on_solar_pad(at) >= 0:
 		return 0.0
-	var base := 1.72
-	return maxf(1.15, base - 0.10 * Game.levels[&"solar_canopy"])
+	var base := 2.45
+	return maxf(1.65, base - 0.16 * Game.levels[&"solar_canopy"])
 
 
 static func required_passes(tough_byte: int) -> int:
-	if tough_byte >= CANOPY_IVY_TOUGH: return 16
-	if tough_byte >= TANGLE_TOUGH: return 12
-	if tough_byte >= IVY_TOUGH: return 7
+	if tough_byte >= CANOPY_IVY_TOUGH: return 26
+	if tough_byte >= TANGLE_TOUGH: return 18
+	if tough_byte >= IVY_TOUGH: return 12
 	return 1
 
 
@@ -133,7 +133,7 @@ static func field_growth(p: Vector2, n: float, tough: float, height: float) -> V
 	var vine_band := smoothstep(-0.10, 0.52, n * 0.92 + 0.36 * absf(sin(p.x * 0.38 - p.y * 0.28)))
 	var canopy_ivy := smoothstep(0.16, 0.68, n * 0.85 + 0.34 * cos(p.x * 0.32) * sin(p.y * 0.32))
 	var quad_depth := smoothstep(3.0, HALF, p.length())
-	tough = maxf(tough, clampf(0.58 + vine_band * 0.28 + canopy_ivy * 0.18 + quad_depth * 0.08, 0.0, 1.0))
+	tough = maxf(tough, clampf(0.64 + vine_band * 0.24 + canopy_ivy * 0.16 + quad_depth * 0.08, 0.0, 1.0))
 	height += 0.22 * vine_band + 0.16 * canopy_ivy
 	return Vector2(tough, height)
 

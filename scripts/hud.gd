@@ -15,6 +15,7 @@ signal journal_claim_pressed(reward_id: StringName)
 signal reset_pressed
 signal title_pressed
 signal play_slot_requested(slot: int, is_new: bool)
+signal zen_requested
 signal quit_pressed
 signal photo_mode_pressed
 signal timelapse_pressed
@@ -51,6 +52,7 @@ var title_screen: TitleScreen
 var _journal_btn: Button
 var _journal_badge: Label
 var _journal_panel: JournalPanel
+var _achievement_toast: Achievements.ToastOverlay
 var _banner: PanelContainer
 var _banner_title: Label
 var _banner_line: Label
@@ -115,6 +117,8 @@ var _shown_coins := 0.0
 var _time := 0.0
 var _compact := false
 var _card_height := 112.0
+var _zen_mode := false
+var _zen_title := ""
 
 
 ## A rounded meter that eases toward its value.
@@ -292,6 +296,7 @@ func _ready() -> void:
 	_root.add_child(title_screen)
 	title_screen.setup()
 	title_screen.play_slot_requested.connect(play_slot_requested.emit)
+	title_screen.zen_requested.connect(zen_requested.emit)
 	title_screen.settings_requested.connect(open_settings)
 	title_screen.quit_requested.connect(quit_pressed.emit)
 	_journal_panel = JournalPanel.new()
@@ -300,6 +305,10 @@ func _ready() -> void:
 	_journal_panel.closed.connect(_on_journal_closed)
 	_journal_panel.claim_pressed.connect(journal_claim_pressed.emit)
 	Game.journal_changed.connect(refresh_journal_button)
+	Game.achievements_changed.connect(refresh_journal_button)
+	_achievement_toast = Achievements.build_toast_ui()
+	_root.add_child(_achievement_toast)
+	Game.achievement_unlocked.connect(_on_achievement_unlocked)
 	refresh_journal_button()
 	_settings_menu = SettingsMenu.new()
 	_root.add_child(_settings_menu)
@@ -316,6 +325,7 @@ func _ready() -> void:
 	Gamepad.device_changed.connect(_refresh_input_prompts)
 	_refresh_input_prompts(Gamepad.using_gamepad())
 	_banner.z_index = 10
+	_achievement_toast.z_index = 15
 	_prompt.z_index = 20
 	title_screen.z_index = 20
 	_settings_menu.z_index = 30
@@ -1225,6 +1235,7 @@ func show_title() -> void:
 	_play.visible = false
 	_play.modulate.a = 0
 	_banner.modulate.a = 0
+	if _achievement_toast: _achievement_toast.hide_now()
 	hide_onboarding_hint()
 	_settings_btn.visible = false
 	if _journal_btn: _journal_btn.visible = false
@@ -1310,6 +1321,12 @@ func _on_journal_closed() -> void:
 	refresh_journal_button()
 	if _shop and _shop.visible and Gamepad.using_gamepad():
 		Gamepad.ensure_focus(_shop)
+
+
+func _on_achievement_unlocked(id: StringName) -> void:
+	if _achievement_toast == null: return
+	if title_screen and title_screen.is_open(): return
+	_achievement_toast.enqueue(id)
 
 
 func _build_settings_button() -> void:
@@ -1506,8 +1523,27 @@ func is_patch_guide_visible() -> bool:
 	return _patch_pointer != null and _patch_pointer.visible
 
 
+func set_zen_mode(on: bool, title := "") -> void:
+	_zen_mode = on
+	_zen_title = title
+	var campaign := not on
+	for ctrl in [_coin_icon, _coin_label, _flow_bar, _flow_label, _battery_bar, _battery_icon, _found_label, _finder_btn, _play_prompts, _route_hint]:
+		if ctrl: ctrl.visible = campaign
+	if _journal_btn: _journal_btn.visible = campaign
+	if _season_badge: _season_badge.visible = campaign and (Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk())
+	if not _contract_hud.is_empty():
+		(_contract_hud.panel as Control).visible = campaign and Game.contracts.has_active()
+
+
 func tick(dt: float, coins: float, battery: float, flow: float, progress: float) -> void:
 	_time += dt
+	if _zen_mode:
+		_progress_bar.value = progress
+		_last_progress = progress
+		var z_title := "Zen · " + _zen_title if not _zen_title.is_empty() else "Zen Mode"
+		_progress_label.text = "%s  ·  %d%%" % [z_title, floori(progress * 100.0)]
+		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+		return
 	_shown_coins = lerpf(_shown_coins, coins, 1.0 - exp(-dt * 12))
 	if absf(_shown_coins - coins) < 0.6: _shown_coins = coins
 	if _shop.visible and coins >= _next_price: refresh_shop()

@@ -9,6 +9,8 @@ signal contracts_changed
 signal journal_changed
 signal cosmetics_changed
 signal buddy_styles_changed
+signal achievements_changed
+signal achievement_unlocked(id: StringName)
 
 
 const BUDDY_MODES := BuddyRoles.MODES
@@ -29,8 +31,8 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"overdrive": {name = "Flow Capacitor", icon = "lightning", base = 1800, growth = 1.95, cap = 4, t3_cap = 6, t4_cap = 8, tier = 2, desc = "Higher max flow & gentler drain"},
 	&"reed_cutter": {name = "Reed Cutter", icon = "plant", base = 3500, growth = 2.4, cap = 4, tier = 3, desc = "Slice tall reeds & skim marsh edges"},
 	&"hydro_turbine": {name = "Hydro Turbine", icon = "fan", base = 4000, growth = 2.25, cap = 3, tier = 3, desc = "Shred deep bog layers & build flow faster"},
-	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9500, growth = 2.25, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
-	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 11000, growth = 2.2, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
+	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9500, growth = 2.15, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
+	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 10500, growth = 2.15, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
 	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, t2_cap = 4, t3_cap = 5, t4_cap = 6, desc = "Share of your speed"},
 	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, t2_cap = 4, t3_cap = 5, t4_cap = 6, desc = "Share of your cut width"},
 }
@@ -60,6 +62,7 @@ var prestige := Prestige.new()
 var contracts := Contracts.new()
 var journal := Journal.new()
 var cosmetics := Cosmetics.new()
+var achievements := Achievements.new()
 
 
 func select_slot(slot: int) -> void:
@@ -208,6 +211,7 @@ func set_buddy_style(index: int, paint_id: StringName, hat_id: StringName) -> vo
 	if cur.get("paint", &"") == next_paint and cur.get("hat", &"") == next_hat: return
 	buddy_styles[index] = {paint = next_paint, hat = next_hat}
 	buddy_styles_changed.emit()
+	achievements.evaluate_state(self)
 
 
 func can_buy(id: StringName) -> bool:
@@ -253,6 +257,7 @@ func buy(id: StringName) -> bool:
 	levels[id] += 1
 	coins_changed.emit(coins)
 	upgraded.emit(id)
+	achievements.evaluate_state(self)
 	return true
 
 
@@ -268,11 +273,13 @@ func select_cosmetic(slot: StringName, id: StringName) -> int:
 	if cosmetics.is_unlocked(slot, id):
 		if cosmetics.equip(slot, id):
 			cosmetics_changed.emit()
+			achievements.evaluate_state(self)
 			return 1
 		return 0
 	if cosmetics.buy(slot, id):
 		cosmetics.equip(slot, id)
 		cosmetics_changed.emit()
+		achievements.evaluate_state(self)
 		return 2
 	return 0
 
@@ -303,6 +310,7 @@ func start_next_season() -> int:
 	prestige_changed.emit()
 	contracts_changed.emit()
 	cosmetics_changed.emit()
+	achievements.evaluate_state(self)
 	return awarded
 
 
@@ -317,7 +325,9 @@ func find_treasure(id: StringName, reward: int) -> void:
 func sync_journal(lawn: String, progress: float, silent := false) -> Array[StringName]:
 	var added := journal.sync_lawn_progress(lawn, progress, silent)
 	added.append_array(journal.sync_milestones(prestige, silent))
-	if not added.is_empty(): journal_changed.emit()
+	if not added.is_empty():
+		journal_changed.emit()
+		achievements.evaluate_state(self, silent)
 	return added
 
 
@@ -354,7 +364,7 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 		orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, greenhouse_unlocked = greenhouse_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
 		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
-		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()})
+		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict(), achievements = achievements.to_dict()})
 	SaveSlots.write_atomic(save_path, payload)
 
 
@@ -460,6 +470,9 @@ func load_game() -> PackedByteArray:
 	journal_changed.emit()
 	cosmetics.from_dict(data.get("cosmetics", null))
 	cosmetics_changed.emit()
+	achievements.from_dict(data.get("achievements", null))
+	achievements.backfill_from_game(self)
+	achievements_changed.emit()
 	return current_mask()
 
 
@@ -488,6 +501,8 @@ func clear_state() -> void:
 	journal_changed.emit()
 	cosmetics.reset()
 	cosmetics_changed.emit()
+	achievements.reset()
+	achievements_changed.emit()
 
 
 func reset() -> void:

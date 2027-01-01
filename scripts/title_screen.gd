@@ -3,12 +3,14 @@ extends Control
 ## Animated Title Screen over the 3D lawn with 3 Save Slots picker and delete confirmation.
 
 signal play_slot_requested(slot: int, is_new: bool)
+signal zen_requested
 signal settings_requested
 signal quit_requested
 
 
 var _main_view: Control
 var _play_btn: Button
+var _zen_btn: Button
 var _play_meta: Label
 var _slots_overlay: Control
 var _slots_row: HBoxContainer
@@ -337,6 +339,13 @@ func _build() -> void:
 
 	_play_meta = Ui.label("", Ui.strong, Ui.SMALL, Ui.GOLD, 5)
 	btn_col.add_child(_play_meta)
+
+	_zen_btn = Ui.button(Accessibility.t("Zen Mode"), Ui.strong, Ui.LEAD, Ui.LEAF, Ui.PAPER, Ui.R_CARD)
+	_zen_btn.custom_minimum_size = Vector2(320, 54)
+	_zen_btn.pressed.connect(func() -> void:
+		Sfx.play("click", -14, 1.15)
+		zen_requested.emit())
+	btn_col.add_child(_zen_btn)
 
 	var slots_btn := Ui.button(Accessibility.t("Save Slots"), Ui.strong, Ui.LEAD, Ui.PAPER, Ui.INK, Ui.R_CARD)
 	slots_btn.custom_minimum_size = Vector2(320, 52)

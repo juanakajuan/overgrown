@@ -17,6 +17,7 @@ var grass_finder: GrassFinder
 var hud: Hud
 var photo_mode: PhotoMode
 var timelapse: Timelapse
+var zen_mode: ZenMode
 var mower: Mower
 var buddies: Array[Mower] = []
 var camera: Camera3D
@@ -86,6 +87,8 @@ func _ready() -> void:
 	add_child(hud)
 	photo_mode = PhotoMode.new()
 	add_child(photo_mode)
+	zen_mode = ZenMode.new()
+	add_child(zen_mode)
 	timelapse = Timelapse.new()
 	timelapse.auto_play = not automated
 	add_child(timelapse)
@@ -112,9 +115,11 @@ func _ready() -> void:
 	hud.buddy_panel.style_changed.connect(_set_buddy_style)
 	hud.reset_pressed.connect(_reset)
 	hud.play_slot_requested.connect(_start_from_title)
+	hud.zen_requested.connect(enter_zen_mode)
 	hud.title_pressed.connect(return_to_title)
 	hud.quit_pressed.connect(_quit)
 	hud.photo_mode_pressed.connect(photo_mode.enter)
+	photo_mode.snapshot_saved.connect(func(_p: String) -> void: if not is_zen(): Game.achievements.record_snapshot())
 	hud.timelapse_pressed.connect(timelapse.play)
 	Settings.changed.connect(_on_setting_changed)
 	hud.travel_pressed.connect(_travel)
@@ -141,13 +146,23 @@ func _ready() -> void:
 	if "--campaign" in args: add_child((load("res://tools/campaign.gd") as GDScript).new())
 
 
+func is_zen() -> bool:
+	return zen_mode != null and zen_mode.active
+
+
+func enter_zen_mode(template: StringName = &"meadow") -> void:
+	if zen_mode:
+		zen_mode.enter(template)
+
+
 func _build_lawn(percent := 0) -> void:
 	# Freed after the new lawn is built, so shared models and textures stay cached.
 	var old: Array[Node] = [lawn, garden]
 	lawn = Lawn.new()
+	if is_zen(): lawn.zen_template = zen_mode.template_id
 	add_child(lawn)
-	lawn.setup(Game.current_mask(), percent)
-	if percent > 0:
+	lawn.setup(PackedByteArray() if is_zen() else Game.current_mask(), percent)
+	if percent > 0 and not is_zen():
 		for item in Garden.treasures():
 			if not lawn.is_uncut(item.spot): Game.found.append(item.id)
 	garden = Garden.new()
@@ -156,22 +171,24 @@ func _build_lawn(percent := 0) -> void:
 	for node in old:
 		if node: node.free()
 	_milestone = int(lawn.progress() * 4)
-	_won = lawn.progress() >= Game.GOAL
-	if Game.orchard: Game.unlock_orchard()
-	if Game.is_pond(): Game.unlock_pond()
-	if Game.is_greenhouse(): Game.unlock_greenhouse()
+	_won = false if is_zen() else lawn.progress() >= Game.GOAL
+	if not is_zen():
+		if Game.orchard: Game.unlock_orchard()
+		if Game.is_pond(): Game.unlock_pond()
+		if Game.is_greenhouse(): Game.unlock_greenhouse()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
 	lawn.cut_stroke.connect(func(c: Vector2, r: float, d: Vector2) -> void:
-		if timelapse: timelapse.record_stroke(Game.lawn_id, c, r, d))
+		if timelapse and not is_zen(): timelapse.record_stroke(Game.lawn_id, c, r, d))
 	_guide_patches.clear()
 	if grass_finder: grass_finder.clear()
 	if _won:
 		_open_reward()
 		Game.prestige.mark_lawn_completed(Game.lawn_id)
-	if percent > 0:
-		Game.journal.backfill_from_game(Game)
-	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
+	if not is_zen():
+		if percent > 0:
+			Game.journal.backfill_from_game(Game)
+		Game.sync_journal(Game.lawn_id, lawn.progress(), true)
 	if mower:
 		mower.lawn = lawn
 		mower.garden = garden
@@ -272,6 +289,7 @@ func launch() -> void:
 	trip = {coins = 0.0, start = lawn.progress(), flow = 0.0}
 	Game.contracts.ensure_board(Game.lawn_id, lawn.progress())
 	Game.contracts.begin_trip(lawn.progress(), 0.0)
+	if not is_zen(): Game.achievements.begin_trip()
 	_piles_left = lawn.routes.piles.size()
 	mower.charge = 1.0
 	mower.active = true
@@ -299,6 +317,7 @@ func _power_down() -> void:
 	if grass_finder: grass_finder.clear()
 	hud.complete_onboarding_hint(&"low_battery")
 	Game.runs += 1
+	if not is_zen(): Game.achievements.finish_trip()
 	Sfx.play("power_down", -8)
 	hud.battery_dead()
 	await get_tree().create_timer(1.15).timeout
@@ -382,6 +401,7 @@ func _on_contract_completed(c: Dictionary) -> void:
 	for i in 5:
 		Effects.burst(self, mower.position + Vector3(randf_range(-1.2, 1.2), 0.35, randf_range(-1.2, 1.2)), Color.from_hsv(randf(), 0.65, 1.0), true)
 	Game.contracts_changed.emit()
+	Achievements.check_state()
 	Game.save_game(lawn.cut_data)
 
 
@@ -474,7 +494,9 @@ func return_to_title() -> void:
 	hud.close_settings()
 	hud.close_journal()
 	hud.close_prompt()
-	if Game.persist and lawn:
+	if is_zen():
+		zen_mode.exit()
+	elif Game.persist and lawn:
 		Game.save_game(lawn.cut_data, lawn.progress())
 	mower.active = false
 	mower.want = Vector2.ZERO
@@ -515,6 +537,10 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 # ---------------------------------------------------------------- earning
 
 func _on_mowed(area: float, toughness: float, by: Mower) -> void:
+	if is_zen():
+		if by == mower and area > 0.0005 and state == State.MOWING:
+			Sfx.snip(maxf(mower.fresh(), 0.22))
+		return
 	var value := area * COINS_PER_M2 * (1.0 + 1.6 * toughness) * Game.coin_multiplier()
 	if by == mower:
 		value += by.gold_area * COINS_PER_M2 * (2 if Game.levels[&"mulch"] else 1) * Game.prestige.golden_bonus_multiplier()
@@ -523,6 +549,8 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 		_pending += value
 		_grace = 0.55
 		Game.contracts.record_mowed(by.gold_area)
+		if area > 0.0 and not is_zen():
+			Game.achievements.record_mowed(area, weather != null and weather.state == Weather.State.RAIN)
 		if area > 0.0005 and state == State.MOWING:
 			if Game.orchard and lawn.required_passes_at(mower.ground()) >= 3:
 				Sfx.play_bramble_crunch(maxf(mower.fresh(), 0.25))
@@ -534,6 +562,9 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 func _on_flower(at: Vector3, color: Color) -> void:
 	Effects.burst(self, at, color, false)
 	if state != State.MOWING: return
+	if is_zen():
+		Sfx.play("cut_4", -20, randf_range(1.2, 1.5))
+		return
 	var bonus := 2.5 * Game.coin_multiplier()
 	Game.add_coins(bonus)
 	trip.coins += bonus
@@ -561,6 +592,7 @@ func _harvest() -> void:
 			Game.add_coins(bonus)
 			if state != State.MOWING: return
 			Game.contracts.record_hazard(reeds)
+			if not is_zen(): Game.achievements.record_reed_harvest(reeds)
 			trip.coins += bonus
 			_pending += bonus
 			flow = minf(flow + 0.14 * reeds, Game.max_flow())
@@ -589,6 +621,7 @@ func _complete() -> void:
 	_open_reward()
 	Game.prestige.mark_lawn_completed(Game.lawn_id)
 	Game.sync_journal(Game.lawn_id, lawn.progress())
+	if not is_zen(): Achievements.check_state()
 	if Game.is_greenhouse():
 		Game.add_coins(6000)
 		trip.coins += 6000
@@ -665,8 +698,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 			KEY_J:
-				if state in [State.MOWING, State.DOCKED] and not hud.is_settings_open() and not (preview and preview.panel.is_visible_in_tree()):
+				if not is_zen() and state in [State.MOWING, State.DOCKED] and not hud.is_settings_open() and not (preview and preview.panel.is_visible_in_tree()):
 					hud.toggle_journal()
+					get_viewport().set_input_as_handled()
+				return
+			KEY_Z:
+				if is_zen() and state == State.MOWING and not modal_open:
+					zen_mode.toggle_toolbar()
 					get_viewport().set_input_as_handled()
 				return
 			KEY_P:
@@ -685,10 +723,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				Settings.set_value(&"window_mode", 1 if cur == 0 else 0)
 				return
 			KEY_R:
-				if state == State.MOWING and not modal_open: _power_down()
+				if not is_zen() and state == State.MOWING and not modal_open: _power_down()
 				return
 			KEY_G:
-				if state == State.MOWING and not modal_open:
+				if not is_zen() and state == State.MOWING and not modal_open:
 					trigger_grass_finder()
 					get_viewport().set_input_as_handled()
 				return
@@ -762,7 +800,7 @@ func _process(dt: float) -> void:
 	_bramble_contract_cd = maxf(0.0, _bramble_contract_cd - dt)
 	_time += dt
 	_harvest()
-	if state != State.MOWING and not _won and lawn.progress() >= Game.GOAL:
+	if not is_zen() and state != State.MOWING and not _won and lawn.progress() >= Game.GOAL:
 		_complete()
 	if state == State.MOWING:
 		if preview and preview.flying: mower.want = Vector2.ZERO
@@ -784,8 +822,9 @@ func _process(dt: float) -> void:
 		var solar_pad := Greenhouse.on_solar_pad(mower.ground()) if (Game.is_greenhouse() and garden.greenhouse) else -1
 		if Game.is_greenhouse() and garden.greenhouse:
 			garden.greenhouse.set_solar_active(solar_pad, dt)
-		if not (preview and preview.unlimited):
+		if not (preview and preview.unlimited) and not is_zen():
 			if solar_pad >= 0:
+				if not is_zen(): Game.achievements.record_solar_pad()
 				if _battery < 0.999:
 					Sfx.play_solar_charge()
 				_battery = minf(1.0, _battery + dt * Game.solar_recharge_rate())
@@ -814,6 +853,7 @@ func _process(dt: float) -> void:
 				if _bramble_contract_cd <= 0.0:
 					_bramble_contract_cd = 0.85
 					Game.contracts.record_hazard(1)
+					if not is_zen(): Game.achievements.record_bramble_cut(1)
 			else:
 				Sfx.snip(mower.fresh())
 		if Game.is_pond() and lawn.pond and mower.velocity.length() > 0.35 and _splash_fx_cd <= 0.0:
@@ -823,14 +863,16 @@ func _process(dt: float) -> void:
 				_splash_fx_cd = lerpf(0.32, 0.16, intensity)
 				Sfx.play_water_splash(intensity)
 				Effects.water_splash(self, mower.position + Vector3.UP * 0.06)
-		_track_progress()
-		var cur_piles := lawn.routes.piles.size()
-		if cur_piles < _piles_left:
-			Game.contracts.record_hazard(_piles_left - cur_piles)
-		_piles_left = cur_piles
-		var done_contract := Game.contracts.tick_trip(dt, mower, lawn, flow, trip.coins)
-		if not done_contract.is_empty():
-			_on_contract_completed(done_contract)
+		if not is_zen():
+			_track_progress()
+			var cur_piles := lawn.routes.piles.size()
+			if cur_piles < _piles_left:
+				Game.contracts.record_hazard(_piles_left - cur_piles)
+			_piles_left = cur_piles
+			var done_contract := Game.contracts.tick_trip(dt, mower, lawn, flow, trip.coins)
+			if not done_contract.is_empty():
+				_on_contract_completed(done_contract)
+			Game.achievements.tick_trip(mower, lawn, flow)
 		var zoom_axis := Gamepad.read_zoom_axis()
 		if absf(zoom_axis) > 0.0:
 			var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
@@ -838,9 +880,9 @@ func _process(dt: float) -> void:
 			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
 		var at := mower.ground()
 		var gate_edge := lawn.half - 0.5
-		if _battery <= 0:
+		if _battery <= 0 and not is_zen():
 			_power_down()
-		elif not autopilot and Lawn.at_gate(at.x):
+		elif not autopilot and not is_zen() and Lawn.at_gate(at.x):
 			if at.y < -gate_edge and mower.want.y < -0.5:
 				if Game.lawn_id == "front" and _won: _travel("orchard")
 				elif Game.lawn_id == "orchard" and _won: _travel("pond")
@@ -867,8 +909,12 @@ func _process(dt: float) -> void:
 		for b in buddies: b.weather_drag = drag_mod
 		weather.update(dt, garden, lawn, _cam_look)
 	if Game.orchard and garden.orchard: garden.orchard.clear_view(camera.position, mower.position)
-	_update_guide(dt)
-	_update_onboarding_hints()
+	if not is_zen():
+		_update_guide(dt)
+		_update_onboarding_hints()
+	else:
+		for b in _beacons: b.visible = false
+		hud.set_patch_guide(false, Vector2.ZERO, true, 0.0, false)
 
 
 func trigger_grass_finder() -> bool:

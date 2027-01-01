@@ -54,6 +54,8 @@ var dock := DOCK
 var obstacles: Array[Vector3] = OBSTACLES
 var pond: Pond
 var greenhouse: Greenhouse
+var zen_template: StringName = &""
+var _flower_nodes: Array[Node] = []
 
 const FLOWERS: Array[Dictionary] = [
 	{path = "res://assets/models/dandelion_01/dandelion_01.gltf", height = 0.36, count = 90, color = Color(1.0, 0.78, 0.1), clumps = 7},
@@ -127,8 +129,41 @@ static func path_distance(p: Vector2) -> float:
 	return absf(p.x - path_x(p.y)) / path_scale(p.y)
 
 
+func is_zen() -> bool: return zen_template != &""
+
+
+func _cache_key() -> String:
+	return "zen_" + String(zen_template) if is_zen() else Game.lawn_id
+
+
+func zen_collide(at: Vector2, radius: float) -> Vector2:
+	return ZenMode.collide_point(zen_template, at, radius) if is_zen() else at
+
+
+func regrow_all() -> void:
+	var blank := PackedInt32Array()
+	blank.resize(RES * RES)
+	blank.fill(0x00808000)
+	cut_data = blank.to_byte_array()
+	cut_cells = 0
+	var meta: Dictionary = _field_meta.get(_cache_key(), {})
+	if meta.has("bins"):
+		_uncut_bins = (meta.bins as PackedInt32Array).duplicate()
+	_last_touch.fill(-1000)
+	_dirty = true
+	flush_cut_texture()
+	if DisplayServer.get_name() != "headless":
+		for n in _flower_nodes:
+			if is_instance_valid(n): n.queue_free()
+		_flower_nodes.clear()
+		_flowers.clear()
+		_build_flowers()
+
+
 func setup(saved_mask: PackedByteArray, percent := 0) -> void:
-	if Game.is_greenhouse():
+	if is_zen():
+		ZenMode.configure_lawn(self)
+	elif Game.is_greenhouse():
 		half = Greenhouse.HALF
 		map_size = Greenhouse.SIZE
 		dock = Greenhouse.DOCK
@@ -179,9 +214,10 @@ func progress() -> float: return float(cut_cells) / mowable_cells
 # ---------------------------------------------------------------- maps
 
 func _build_maps(saved: PackedByteArray, percent := 0) -> void:
-	if not _fields.has(Game.lawn_id):
+	var key := _cache_key()
+	if not _fields.has(key):
 		var grown := _grow_field()
-		_fields[Game.lawn_id] = grown
+		_fields[key] = grown
 		var bins := PackedInt32Array()
 		bins.resize(GUIDE_BINS * GUIDE_BINS)
 		bins.fill(0)
@@ -191,9 +227,9 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 				if grown[(y * RES + x) * 4 + 3] <= 127: continue
 				mowable_count += 1
 				bins[_cell_bin(x, y)] += 1
-		_field_meta[Game.lawn_id] = {mowable = mowable_count, bins = bins}
-	field_data = _fields[Game.lawn_id]
-	var meta: Dictionary = _field_meta[Game.lawn_id]
+		_field_meta[key] = {mowable = mowable_count, bins = bins}
+	field_data = _fields[key]
+	var meta: Dictionary = _field_meta[key]
 	_last_touch.resize(RES * RES)
 	_last_touch.fill(-1000)
 	_cut_tick = 0
@@ -218,7 +254,7 @@ func _build_maps(saved: PackedByteArray, percent := 0) -> void:
 		_uncut_bins = (meta.bins as PackedInt32Array).duplicate()
 	if percent > 0 and not restore: _preview_stripes(percent)
 	add_child(routes)
-	if Game.lawn_id == "front": routes.setup(self)
+	if Game.lawn_id == "front" and not is_zen(): routes.setup(self)
 	if DisplayServer.get_name() != "headless":
 		_cut_image = Image.create_from_data(RES, RES, false, Image.FORMAT_RGBA8, cut_data)
 		_cut_tex = ImageTexture.create_from_image(_cut_image)
@@ -235,6 +271,13 @@ func _grow_field() -> PackedByteArray:
 		for x in RES:
 			var p := Vector2((x + 0.5) * cell - map_size / 2.0, z)
 			var i := (y * RES + x) * 4
+			if is_zen():
+				var zf := ZenMode.field_sample(zen_template, p, _noise, half, dock)
+				field[i] = int(clampf(zf.x, 0.0, 1.0) * 255)
+				field[i + 1] = int(clampf(zf.y, 0.0, 1.0) * 255)
+				field[i + 2] = int(clampf(zf.z, 0.0, 1.0) * 255)
+				field[i + 3] = roundi(clampf(zf.w, 0.0, 1.0) * 255)
+				continue
 			var n := _noise.get_noise_2d(p.x, p.y)
 			var far := smoothstep(4.0, half + 5.0, p.distance_to(dock))
 			var tough := clampf(smoothstep(0.30, 0.85, far * 0.95 + n * 0.75), 0.0, 1.0)
@@ -742,6 +785,7 @@ func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
 	m.set_shader_parameter(&"greenhouse", Game.is_greenhouse())
+	m.set_shader_parameter(&"zen", is_zen())
 	m.set_shader_parameter(&"dock", dock)
 	m.set_shader_parameter(&"map_size", map_size)
 	m.set_shader_parameter(&"lawn_half", half)
@@ -767,14 +811,16 @@ func _build_flowers() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
 	for kind in FLOWERS:
+		var mult := ZenMode.flower_multiplier(zen_template) if is_zen() else (3 if (Game.orchard or Game.is_pond() or Game.is_greenhouse()) else 1)
+		if mult <= 0: continue
 		var parts := Props.meshes(kind.path)
 		var lists: Array[Array] = []
 		for p in parts: lists.append([])
-		for c in kind.clumps * (3 if (Game.orchard or Game.is_pond() or Game.is_greenhouse()) else 1):
+		for c in kind.clumps * mult:
 			var center := Vector2(rng.randf_range(-half + 1.0, half - 1.0), rng.randf_range(-half + 1.0, half - 2.0))
 			for i in kind.count / kind.clumps:
 				var at := center + Vector2.from_angle(rng.randf() * TAU) * absf(rng.randfn(0, 0.95))
-				if not is_uncut(at) or path_distance(at) < 0.75: continue
+				if not is_uncut(at) or (not is_zen() and path_distance(at) < 0.75): continue
 				var part := rng.randi() % parts.size()
 				var size: Vector3 = parts[part].size
 				var s: float = kind.height * rng.randf_range(0.8, 1.15) / maxf(size.y, size.x * 0.75)
@@ -797,6 +843,7 @@ func _build_flowers() -> void:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			node.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 			add_child(node)
+			_flower_nodes.append(node)
 
 
 func _cut_flowers(center: Vector2, radius: float) -> void:
