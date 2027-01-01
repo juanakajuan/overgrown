@@ -15,7 +15,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 - Start every recipe from a clean isolated `XDG_DATA_HOME` unless the recipe explicitly seeds a save inside that scratch dir.
 - Treat every `verify-overgrown.sh` command as literal; keep flags and `--` separators intact.
 - Use headless modes (`check`, `preview-check`, `campaign`) for deterministic logic, input, and persistence assertions.
-- Use rendered modes (`preview-shot`, `preview-check --render`, `demo --render`) when verifying 3D visuals, HUD layout, shaders, or mower/garden appearance.
+- Use rendered modes (`title-shots`, `preview-batch`, `preview-shot`, `preview-check --render`, `demo --render`) when verifying 3D visuals, HUD layout, shaders, or mower/garden appearance.
 - Always run `verify-overgrown.sh cleanup --run-id <id>` after each run (pass or fail) and confirm proof files remain in `/tmp/overgrown-verify-evidence/<id>/`.
 
 ## Proof and skip reporting
@@ -38,8 +38,10 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Core mowing loop](./mowing-loop.md) covers waking up, WASD/mouse driving, grass cutting, coins, flow, treasures, brush routes, 95%+ patch guides, and 100% lawn completion.
-- [Dock shop and Little Friends](./dock-shop-and-buddies.md) covers returning to the dock, buying upgrades, spawning and directing buddies, shared buddy upgrades, and save reload.
-- [Orchard and lawn travel](./orchard-and-travel.md) covers unlocking the 97% gate, driving through the stone path or using the dock travel button, fallen apples, Orchard completion, and returning to the front lawn.
+- [Title and save slots](./title-and-slots.md) covers Play, Continue, slot management, legacy migration and returning to the title.
+- [Garden Journal](./garden-journal.md) covers discovery, reward claims and seasonal carryover.
+- [Core mowing loop](./mowing-loop.md) covers waking up, WASD/mouse driving, grass cutting, coins, flow, treasures, brush routes, weather, flow cues, 90% patch guides, and 100% lawn completion.
+- [Dock shop and Little Friends](./dock-shop-and-buddies.md) covers contracts, customization, seasonal perks, returning to the dock, buying upgrades, spawning and directing buddies, shared buddy upgrades, and save reload.
+- [Orchard and lawn travel](./orchard-and-travel.md) covers unlocking the 97% gate, driving through the stone path or using the dock travel button, fallen apples, Tier 2 and 3 upgrades, The Pond, and returning to previous lawns.
 - [Settings and pause](./settings-and-pause.md) covers opening/closing Settings via `Esc`, tabbed Video/Audio/Camera/Controls options, camera shake/FOV behavior, and settings persistence.
 - [Developer preview and F3 menu](./developer-preview.md) covers standalone `--preview` CLI configuration, in-place `F3` live edits, free camera, unlimited battery, Restore run, save isolation, and visual screenshot capture.

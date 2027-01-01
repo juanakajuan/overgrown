@@ -14,6 +14,7 @@ usage() {
 Usage:
   verify-overgrown.sh doctor
   verify-overgrown.sh check [--run-id ID] [--evidence-dir DIR]
+  verify-overgrown.sh title-shots [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh preview-check [--mode standalone|inplace] [--render] [--run-id ID] [--evidence-dir DIR]
   verify-overgrown.sh preview-shot --out FILE [--run-id ID] [--evidence-dir DIR] [-- <preview-flags...>]
   verify-overgrown.sh preview-batch --shots-file FILE [--run-id ID] [--evidence-dir DIR]
@@ -197,6 +198,23 @@ main() {
 		check)
 			run_tracked "$log_file" \
 				godot --headless --audio-driver Dummy --path . --fixed-fps 60 -- --check || exit_code=$?
+			;;
+		title-shots)
+			# The game's title fixture overwrites slots and ignores PNG write errors.
+			local shots
+			shots=$(mktemp -d "$SCRATCH_DIR/title.XXXXXX")
+			run_tracked "$log_file" \
+				gamescope --backend headless -W 1600 -H 900 -w 1600 -h 900 -- \
+				godot --display-driver x11 --audio-driver Dummy --fixed-fps 30 --path . -- \
+				"--title-shots=$shots" || exit_code=$?
+			for frame in title_screen save_slots delete_confirm settings_return_to_title; do
+				if [[ -s "$shots/$frame.png" ]]; then
+					mv "$shots/$frame.png" "$EVIDENCE_DIR/" || exit_code=1
+				else
+					echo "Missing title capture: $frame.png" >> "$log_file"
+					exit_code=1
+				fi
+			done
 			;;
 		preview-check)
 			local user_args=(--check-preview)
