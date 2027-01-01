@@ -229,6 +229,7 @@ func _run() -> void:
 	await _ui_polish_and_grass_finder()
 	await _save_slots_and_title()
 	await _gamepad()
+	await _integration_audit()
 	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -1464,9 +1465,12 @@ func _ui_polish_and_grass_finder() -> void:
 		main.weather._hud_pill.get_global_rect(),
 		(main.hud._contract_hud.panel as Control).get_global_rect(),
 		main.hud._progress_label.get_global_rect(),
+		main.hud._season_badge.get_global_rect(),
 		main.hud._fps_label.get_global_rect(),
 		main.hud._finder_btn.get_global_rect(),
+		main.hud._battery_icon.get_global_rect(),
 		main.hud._battery_bar.get_global_rect(),
+		main.hud._play_prompts.get_global_rect(),
 	]
 	var play_in := true
 	for r in play_rects:
@@ -1493,6 +1497,8 @@ func _ui_polish_and_grass_finder() -> void:
 	var travel_alt_r: Rect2 = main.hud._travel_alt.get_global_rect()
 	var prestige_r: Rect2 = main.hud._prestige_btn.get_global_rect()
 	var dock_rects: Array[Rect2] = [shop_r, buddy_r, journal_r, settings_r, travel_r, travel_alt_r, prestige_r]
+	if main.hud._dock_timelapse_btn.visible:
+		dock_rects.append(main.hud._dock_timelapse_btn.get_global_rect())
 	var dock_in := true
 	for r in dock_rects:
 		if not _rect_inside(r, bounds720): dock_in = false
@@ -1571,3 +1577,132 @@ func _ui_polish_and_grass_finder() -> void:
 	Game.load_game()
 	expect("completed onboarding hints persist across save/load",
 		&"move" in Game.hints_done and &"low_battery" in Game.hints_done and &"first_upgrade" in Game.hints_done and &"grass_finder" in Game.hints_done)
+
+
+func _integration_audit() -> void:
+	# 1. PatchPointer top margin clears Season badge + modal z-ordering sits above _banner.
+	var season_bottom: float = main.hud._season_badge.offset_bottom
+	var pointer_arrow_top: float = Hud.PatchPointer.TOP_MARGIN - 17.0 - 14.0
+	expect("PatchPointer top arrow clears Season badge without overlap", pointer_arrow_top > season_bottom)
+	expect("modals and fade layer render above toast banner",
+		main.hud._prompt.z_index > main.hud._banner.z_index
+		and main.hud.title_screen.z_index > main.hud._banner.z_index
+		and main.hud._settings_menu.z_index > main.hud._banner.z_index
+		and main.hud._fade.z_index > main.hud._settings_menu.z_index)
+
+	# 2. Mouse wheel scroll does not bleed into camera zoom on Title Screen or while prompt is open.
+	main.return_to_title()
+	await wait(0.05)
+	var zoom_before: float = main._zoom
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	Input.parse_input_event(wheel)
+	Input.flush_buffered_events()
+	await get_tree().process_frame
+	expect("mouse wheel does not zoom camera on Title Screen", is_equal_approx(main._zoom, zoom_before))
+
+	# 3. Starting a new game from Title resets transient HUD and timelapse state.
+	main.hud._hint_done = true
+	main.hud._shown_coins = 9999.0
+	main.timelapse._last_record_pos["front"] = Vector2(3.0, 4.0)
+	var prev_persist := Game.persist
+	Game.persist = false
+	main._start_from_title(3, true)
+	await wait(0.05)
+	expect("New Game from Title resets HUD hint_done, shown_coins, and timelapse cursor",
+		not main.hud._hint_done and is_equal_approx(main.hud._shown_coins, 0.0) and main.timelapse._last_record_pos.is_empty())
+	Game.persist = prev_persist
+
+	# 4. Prompt modal blocks mouse wheel zoom and hotkey bleed.
+	Gamepad.set_device_gamepad(false)
+	Game.prestige.unlock_all_for_prestige()
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud.open_prestige_prompt()
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused: focused.release_focus()
+	await get_tree().process_frame
+	zoom_before = main._zoom
+	Input.parse_input_event(wheel)
+	Input.flush_buffered_events()
+	key(KEY_SPACE, true); key(KEY_SPACE, false)
+	key(KEY_J, true); key(KEY_J, false)
+	key(KEY_P, true); key(KEY_P, false)
+	await get_tree().process_frame
+	expect("open confirmation prompt blocks wheel zoom and Space/J/P hotkey bleed",
+		is_equal_approx(main._zoom, zoom_before)
+		and main.state == main.State.DOCKED
+		and main.hud.is_prompt_open()
+		and not main.hud.is_journal_open()
+		and not main.photo_mode.active)
+	main.hud.close_prompt()
+
+	# 5. Photo Mode & Timelapse block hotkeys, close open modals, and support gamepad controls.
+	main.state = main.State.DOCKED
+	main.launch()
+	await wait(0.05)
+	main.hud.open_journal()
+	await get_tree().process_frame
+	main.photo_mode.enter()
+	await get_tree().process_frame
+	expect("Photo Mode closes open Journal modal on enter", main.photo_mode.active and not main.hud.is_journal_open())
+	key(KEY_G, true); key(KEY_G, false)
+	key(KEY_J, true); key(KEY_J, false)
+	key(KEY_R, true); key(KEY_R, false)
+	await get_tree().process_frame
+	expect("Photo Mode blocks G/J/R gameplay bleed",
+		main.photo_mode.active and not main.grass_finder.is_active() and not main.hud.is_journal_open() and main.state == main.State.MOWING)
+	var p0: int = main.photo_mode.preset_index
+	joy_btn(JOY_BUTTON_RIGHT_SHOULDER, true); joy_btn(JOY_BUTTON_RIGHT_SHOULDER, false)
+	await get_tree().process_frame
+	var p1: int = main.photo_mode.preset_index
+	joy_btn(JOY_BUTTON_Y, true); joy_btn(JOY_BUTTON_Y, false)
+	await get_tree().process_frame
+	var hid_gp: bool = main.photo_mode.ui_hidden
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await get_tree().process_frame
+	expect("Photo Mode supports gamepad RB preset cycle, Y hide UI, and B exit",
+		p1 != p0 and hid_gp and not main.photo_mode.active and not get_tree().paused)
+
+	main.timelapse.play()
+	await get_tree().process_frame
+	key(KEY_P, true); key(KEY_P, false)
+	key(KEY_G, true); key(KEY_G, false)
+	key(KEY_J, true); key(KEY_J, false)
+	await get_tree().process_frame
+	expect("Timelapse blocks P/G/J input bleed",
+		main.timelapse.active and not main.photo_mode.active and not main.grass_finder.is_active() and not main.hud.is_journal_open())
+	main.timelapse._process(1.5)
+	joy_btn(JOY_BUTTON_Y, true); joy_btn(JOY_BUTTON_Y, false)
+	await get_tree().process_frame
+	var restarted_gp: bool = main.timelapse.progress < 0.05
+	joy_btn(JOY_BUTTON_B, true); joy_btn(JOY_BUTTON_B, false)
+	await get_tree().process_frame
+	expect("Timelapse supports gamepad Y restart and B exit without opening Settings",
+		restarted_gp and not main.timelapse.active and not main.hud.is_settings_open() and not get_tree().paused)
+
+	# 6. Paused tree fades out mower motor hum.
+	Sfx._motor.volume_db = -20.0
+	get_tree().paused = true
+	Sfx._process(0.5)
+	var muted_db := Sfx._motor.volume_db
+	get_tree().paused = false
+	expect("pausing the tree fades out the mower motor loop", muted_db < -50.0)
+
+	# 7. Next Season resets lawn_progress and rebuilds 3D MowerKit to level 0 while keeping cosmetics.
+	Game.lawn_progress["front"] = 0.98
+	Game.lawn_progress["orchard"] = 0.99
+	Game.lawn_progress["pond"] = 0.97
+	Game.levels[&"battery"] = 4
+	Game.levels[&"motor"] = 4
+	Game.upgraded.emit(&"battery")
+	Game.prestige.unlock_all_for_prestige()
+	await main._start_next_season()
+	var wheel_l := main.mower._model.find_child("WheelL", true, false) as Node3D
+	expect("Next Season resets lawn_progress across all 3 lawns and strips 3D upgrade parts",
+		is_equal_approx(float(Game.lawn_progress["front"]), 0.0)
+		and is_equal_approx(float(Game.lawn_progress["orchard"]), 0.0)
+		and is_equal_approx(float(Game.lawn_progress["pond"]), 0.0)
+		and main.mower._kit._eco_lamps.is_empty()
+		and is_equal_approx(wheel_l.scale.x, 1.0))

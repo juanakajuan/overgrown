@@ -245,6 +245,7 @@ func start_next_season() -> int:
 	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
+	for id: String in lawn_progress: lawn_progress[id] = 0.0
 	found.clear()
 	hints_done.clear()
 	for id in UPGRADES:
@@ -254,6 +255,7 @@ func start_next_season() -> int:
 	coins_changed.emit(coins)
 	prestige_changed.emit()
 	contracts_changed.emit()
+	cosmetics_changed.emit()
 	return awarded
 
 

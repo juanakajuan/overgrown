@@ -389,6 +389,7 @@ func _start_next_season() -> void:
 	var awarded := Game.start_next_season()
 	for buddy in buddies: buddy.free()
 	buddies.clear()
+	if timelapse: timelapse._last_record_pos.clear()
 	_build_lawn()
 	mower.place(lawn.dock, 0)
 	_pending = 0
@@ -420,6 +421,7 @@ func _start_from_title(slot: int, is_new: bool) -> void:
 		Game.load_game()
 	for buddy in buddies: buddy.free()
 	buddies.clear()
+	if timelapse: timelapse._last_record_pos.clear()
 	_build_lawn()
 	mower.place(WAKE_SPOT if Game.lawn_id == "front" else lawn.dock, PI * 0.90 if Game.lawn_id == "front" else 0.0)
 	for i in Game.levels[&"buddy"]: _add_buddy()
@@ -427,6 +429,8 @@ func _start_from_title(slot: int, is_new: bool) -> void:
 	if weather: weather.sync_trip(Game.runs)
 	_pending = 0
 	_grace = 0
+	hud._hint_done = &"move" in Game.hints_done
+	hud._shown_coins = Game.coins
 	hud.hide_title()
 	state = State.INTRO
 	launch()
@@ -582,14 +586,16 @@ func _track_progress() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if (photo_mode and photo_mode.active) or (timelapse and timelapse.active): return
+	var modal_open: bool = hud.is_prompt_open() or hud.is_settings_open() or hud.is_journal_open() or (preview != null and preview.panel.is_visible_in_tree())
 	if event is InputEventMouseButton and event.pressed:
-		var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_zoom = clampf(_zoom - 0.08 * inv, 0.6, 1.6)
-			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
-			Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+		if state == State.MOWING and not modal_open:
+			var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
+			if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_zoom = clampf(_zoom - 0.08 * inv, 0.6, 1.6)
+				Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_zoom = clampf(_zoom + 0.08 * inv, 0.6, 1.6)
+				Settings.set_value(&"camera_zoom", roundi(_zoom * 100.0), false)
 	if event is InputEventJoypadButton and event.pressed:
 		if _handle_gamepad_button(event as InputEventJoypadButton):
 			get_viewport().set_input_as_handled()
@@ -628,14 +634,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				Settings.set_value(&"window_mode", 1 if cur == 0 else 0)
 				return
 			KEY_R:
-				if state == State.MOWING: _power_down()
+				if state == State.MOWING and not modal_open: _power_down()
 				return
 			KEY_G:
-				if state == State.MOWING and not hud.is_settings_open() and not hud.is_journal_open() and not (preview and preview.panel.is_visible_in_tree()):
+				if state == State.MOWING and not modal_open:
 					trigger_grass_finder()
 					get_viewport().set_input_as_handled()
 				return
-	if state == State.TITLE: return
+	if state == State.TITLE or modal_open: return
 	if state == State.INTRO and _time > 0.6: launch()
 	elif state == State.DOCKED and event is InputEventKey and event.physical_keycode in [KEY_SPACE, KEY_ENTER]: launch()
 

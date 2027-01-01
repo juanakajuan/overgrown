@@ -136,6 +136,9 @@ func play() -> void:
 	if active or main.lawn == null: return
 	if main.photo_mode and main.photo_mode.active:
 		main.photo_mode.exit()
+	main.hud.close_settings()
+	main.hud.close_journal()
+	main.hud.close_prompt()
 	active = true
 	completed = false
 	_elapsed = 0.0
@@ -356,6 +359,15 @@ func _process(dt: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not active: return
+	if event is InputEventJoypadButton and event.pressed:
+		var btn := (event as InputEventJoypadButton).button_index
+		if btn in [JOY_BUTTON_B, JOY_BUTTON_A, JOY_BUTTON_START]:
+			stop()
+			get_viewport().set_input_as_handled()
+		elif btn in [JOY_BUTTON_Y, JOY_BUTTON_X]:
+			restart()
+			get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode in [KEY_ESCAPE, KEY_SPACE, KEY_ENTER]:
 			stop()
