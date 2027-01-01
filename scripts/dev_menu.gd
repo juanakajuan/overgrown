@@ -14,6 +14,8 @@ var season_slider := HSlider.new()
 var tokens_slider := HSlider.new()
 var perks: Dictionary[StringName, HSlider] = {}
 var unlock_prestige_btn := Button.new()
+var weather_choice := OptionButton.new()
+var golden_slider := HSlider.new()
 var battery := CheckBox.new()
 var fly := CheckBox.new()
 var badge: Label
@@ -100,6 +102,14 @@ func _ready() -> void:
 	unlock_prestige_btn.pressed.connect(_on_unlock_prestige)
 	right.add_child(unlock_prestige_btn)
 	right.add_child(HSeparator.new())
+	right.add_child(hud._label("Weather & Time of Day", hud._strong, 21, Hud.INK))
+	for item in ["Auto (Cycle)", "Clear / Sunbeams", "Morning Dew", "Gentle Rain"]:
+		weather_choice.add_item(item)
+	weather_choice.item_selected.connect(_on_weather_selected)
+	right.add_child(weather_choice)
+	_slider_auto(right, "Golden Hour", golden_slider)
+	golden_slider.value_changed.connect(_on_golden_changed)
+	right.add_child(HSeparator.new())
 	for toggle in [battery, fly]:
 		toggle.text = "Unlimited battery" if toggle == battery else "Free camera"
 		toggle.add_theme_font_override("font", hud._strong)
@@ -177,6 +187,9 @@ func _capture_snapshot() -> void:
 		mower_heading = main.mower._heading,
 		mower_active = main.mower.active,
 		buddies = buddy_states,
+		weather_override = main.weather.override_state,
+		weather_golden = main.weather.golden_override,
+		weather_state = main.weather.state,
 	}
 
 
@@ -298,6 +311,21 @@ func _on_unlock_prestige() -> void:
 		main.hud.refresh_shop()
 
 
+func _on_weather_selected(idx: int) -> void:
+	if _syncing or not main.weather: return
+	_mark_dirty()
+	main.weather.set_override(idx - 1)
+	main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+
+
+func _on_golden_changed(val: float) -> void:
+	if _syncing or not main.weather: return
+	_mark_dirty()
+	var g := -1.0 if int(val) < 0 else clampf(val / 100.0, 0.0, 1.0)
+	main.weather.set_golden_override(g)
+	main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
+
+
 func _on_battery_toggled(on: bool) -> void:
 	if _syncing: return
 	_mark_dirty()
@@ -334,6 +362,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	season_slider.value = 1
 	tokens_slider.value = 0
 	for slider in perks.values(): slider.value = 0
+	weather_choice.selected = 0
+	golden_slider.value = -1
 	fly.button_pressed = false
 	battery.button_pressed = false
 	if "--max-upgrades" in args:
@@ -368,6 +398,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				open_dock = true
 			"--shop-tab" when value in ["upgrades", "perks"]:
 				shop_tab = value
+			"--weather" when value == "auto" or value in Weather.IDS:
+				weather_choice.selected = 0 if value == "auto" else Weather.IDS.find(value) + 1
+			"--golden" when value == "auto" or (value.is_valid_int() and int(value) >= 0 and int(value) <= 100):
+				golden_slider.value = -1 if value == "auto" else int(value)
 			"--prestige-prompt" when arg == option:
 				open_prompt = true
 				open_dock = true
@@ -400,6 +434,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		Game.prestige.perks[id] = int(perks[id].value)
 	if unlock_prestige: Game.prestige.unlock_all_for_prestige()
 	Game.prestige_changed.emit()
+	if main.weather:
+		main.weather.set_override(weather_choice.selected - 1)
+		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
+		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
 	if open_dock:
 		main.mower.place(main.lawn.dock, 0)
 		main.state = main.State.DOCKED
@@ -537,6 +575,30 @@ func _slider(box: VBoxContainer, title: String, slider: HSlider, cap: int) -> vo
 	update.call(0)
 
 
+func _slider_auto(box: VBoxContainer, title: String, slider: HSlider) -> void:
+	var hud: Hud = main.hud
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var label := hud._label(title, hud._strong, 21, Hud.INK)
+	label.custom_minimum_size.x = 176
+	row.add_child(label)
+	slider.min_value = -1
+	slider.max_value = 100
+	slider.value = -1
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.add_theme_stylebox_override("slider", hud._box(Color("c9bea7"), 4, Vector2(0, 4)))
+	slider.add_theme_stylebox_override("grabber_area", hud._box(Hud.LEAF, 4, Vector2(0, 4)))
+	row.add_child(slider)
+	var value := hud._label("Auto", hud._strong, 20, Hud.INK)
+	value.custom_minimum_size.x = 56
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value)
+	var update := func(n: float) -> void: value.text = "Auto" if int(n) < 0 else ("%d%%" % int(n))
+	slider.value_changed.connect(update)
+	update.call(-1)
+
+
 func _toggle(open: bool) -> void:
 	panel.get_parent().visible = open
 	badge.visible = not open and (standalone or dirty)
@@ -556,6 +618,9 @@ func _toggle(open: bool) -> void:
 	season_slider.value = Game.prestige.season
 	tokens_slider.value = Game.prestige.tokens
 	for id in perks: perks[id].value = Game.prestige.perk_level(id)
+	if main.weather:
+		weather_choice.selected = main.weather.override_state + 1
+		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
 	battery.button_pressed = unlimited
 	fly.button_pressed = flying
 	_syncing = false
@@ -633,6 +698,12 @@ func _restore_run() -> void:
 			main.hud._play.modulate.a = 1.0
 	main._snap_camera()
 	main._move_camera(0.0)
+	if main.weather:
+		main.weather.override_state = _snapshot.weather_override
+		main.weather.golden_override = _snapshot.weather_golden
+		main.weather.state = _snapshot.weather_state
+		main.weather._snap_weights()
+		main.weather.update(0.0, main.garden, main.lawn, main._cam_look)
 	_snapshot.clear()
 	dirty = false
 	_update_status()
