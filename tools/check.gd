@@ -129,7 +129,7 @@ func _run() -> void:
 	await wait(0.1)
 	var buddy: Mower = main.buddies[0]
 	expect("buddy upgrades stay below player stats", is_equal_approx(buddy.speed_scale, 0.69) and is_equal_approx(buddy.cut_scale, 0.69))
-	var pause: Button = main.hud.buddy_panel._buttons[2]
+	var pause: Button = main.hud.buddy_panel.mode_button(0, "Pause")
 	center = pause.get_global_rect().get_center()
 	click(center, true); await wait(0.05); click(center, false)
 	await wait(0.1)
@@ -229,6 +229,7 @@ func _run() -> void:
 	await _ui_polish_and_grass_finder()
 	await _save_slots_and_title()
 	await _gamepad()
+	await _buddy_personalities()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -1533,3 +1534,173 @@ func _ui_polish_and_grass_finder() -> void:
 	Game.load_game()
 	expect("completed onboarding hints persist across save/load",
 		&"move" in Game.hints_done and &"low_battery" in Game.hints_done and &"first_upgrade" in Game.hints_done and &"grass_finder" in Game.hints_done)
+
+
+func _buddy_personalities() -> void:
+	var prev_path := Game.save_path
+	var prev_persist := Game.persist
+	Game.persist = true
+	Game.save_path = "user://check.json"
+
+	# 1. Setup Front lawn with 2 buddies for role & cosmetic tests
+	main.hud.hide_title(true)
+	main.hud.close_settings()
+	main.hud.close_journal()
+	main.hud.close_prompt()
+	Game.clear_state()
+	for buddy in main.buddies: buddy.free()
+	main.buddies.clear()
+	Game.levels[&"buddy"] = 2
+	main._build_lawn(0)
+	main._add_buddy()
+	main._add_buddy()
+	var b0: Mower = main.buddies[0]
+	var b1: Mower = main.buddies[1]
+	expect("5 buddy modes registered", Game.BUDDY_MODES == ["Roam", "Edges", "Sweeper", "Hunter", "Pause"])
+
+	# Roam role
+	main._set_buddy_mode(0, "Roam")
+	b0.place(Vector2(0.0, 5.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Roam buddy picks an uncut grass target", b0.active and b0._target != Vector2.INF and main.lawn.is_uncut(b0._target))
+
+	# Edges role: fence first, then obstacle perimeter
+	main._set_buddy_mode(0, "Edges")
+	b0.place(Vector2(0.0, 5.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Edges buddy prioritizes fence borders", b0._target != Vector2.INF and is_equal_approx(maxf(absf(b0._target.x), absf(b0._target.y)), Lawn.HALF - 0.55))
+
+	# Sweeper role on Front lawn: targets brush piles first
+	main._set_buddy_mode(0, "Sweeper")
+	b0.place(Vector2(0.0, 5.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Sweeper targets brush pile on front lawn", b0._target != Vector2.INF and main.lawn.routes.piles.has(b0._target))
+
+	# Hunter role on Front lawn: targets golden routes
+	main._set_buddy_mode(1, "Hunter")
+	b1.place(Vector2(-2.5, 5.5), 0.0)
+	b1.steer_self(0.016)
+	var hi: int = main.lawn._index(b1._target)
+	expect("Hunter targets golden grass route on front lawn", b1._target != Vector2.INF and (main.lawn.cut_data[hi + 3] & 128) != 0)
+
+	# Pause role: parks neatly at dock, stops movement, runs idle breathing & charging LED glow
+	b0.place(Vector2(3.5, -2.0), 1.2)
+	main._set_buddy_mode(0, "Pause")
+	await wait(0.15)
+	var expected_dock := BuddyRoles.dock_spot(main.lawn, 0)
+	expect("Pause parks buddy neatly at dock and halts velocity",
+		not b0.active and b0.velocity == Vector2.ZERO and b0.ground().distance_to(expected_dock) < 0.05)
+	expect("Paused buddy pulses charging LEDs at dock",
+		b0._leds[0].emission.g > 0.8 and b0._leds[0].emission.b > 0.6 and b0._leds[0].emission_energy_multiplier > 0.5)
+
+	# 2. Orchard checks: Sweeper targets thick overgrowth/brambles, Hunter targets fallen apples
+	Game.unlock_orchard()
+	Game.lawn_id = "orchard"
+	Game.masks["orchard"] = PackedByteArray()
+	main._build_lawn(0)
+	main._set_buddy_mode(0, "Sweeper")
+	b0.place(Vector2(0.0, 0.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Sweeper targets thick overgrowth/brambles on Orchard",
+		b0._target != Vector2.INF and main.lawn.required_passes_at(b0._target) >= 2)
+	main._set_buddy_mode(1, "Hunter")
+	b1.place(Vector2(-5.0, 9.5), 0.0)
+	b1.steer_self(0.016)
+	expect("Hunter targets fallen apples on Orchard",
+		b1._target != Vector2.INF and main.garden.orchard._fallen.has(b1._target))
+
+	# Morning Dew sparkles: Hunter targets dew when apples/gold are absent
+	main.garden.orchard._fallen.clear()
+	main.weather.set_override(Weather.State.DEW)
+	b1._target = Vector2.INF
+	b1.steer_self(0.016)
+	expect("Hunter targets uncut grass under Morning Dew sparkles",
+		b1._target != Vector2.INF and main.lawn.is_uncut(b1._target))
+	main.weather.set_override(-1)
+
+	# 3. Pond check: Sweeper targets tall reeds
+	Game.unlock_pond()
+	Game.lawn_id = "pond"
+	Game.masks["pond"] = PackedByteArray()
+	main._build_lawn(0)
+	main._set_buddy_mode(0, "Sweeper")
+	b0.place(Vector2(0.0, 12.0), 0.0)
+	b0.steer_self(0.016)
+	expect("Sweeper targets tall reeds on Pond",
+		b0._target != Vector2.INF and main.lawn.pond.reeds.has(b0._target))
+
+	# 4. Buddy Panel real UI clicks for Paint & Hat + 3D Hat rendering + Match Player
+	Game.lawn_id = "front"
+	Game.masks["front"] = PackedByteArray()
+	main._build_lawn(0)
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var paint_btn: Button = main.hud.buddy_panel._paint_buttons[0]
+	var hat_btn: Button = main.hud.buddy_panel._hat_buttons[0]
+	var pc := paint_btn.get_global_rect().get_center()
+	click(pc, true); await wait(0.05); click(pc, false)
+	var hc := hat_btn.get_global_rect().get_center()
+	click(hc, true); await wait(0.05); click(hc, false)
+	await wait(0.1)
+	expect("clicking BuddyPanel paint & hat cycles buddy 1 style",
+		Game.buddy_style(0).paint == &"match_player" and Game.buddy_style(0).hat == &"sprout_cap")
+	expect("buddy 3D kit spawns BuddyHat node when hat equipped",
+		b0._kit != null and b0._kit.get_node_or_null("BuddyHat") != null)
+	Game.set_buddy_style(1, &"buttercup", &"hard_hat")
+	await get_tree().process_frame
+	expect("buddy 2 renders distinct paint and Hard Hat",
+		Game.buddy_style(1).paint == &"buttercup" and Game.buddy_style(1).hat == &"hard_hat" and b1._kit.get_node_or_null("BuddyHat") != null)
+
+	# 5. Persistence & Save Slot isolation
+	var slot_dir := "user://check_buddy_slots"
+	DirAccess.make_dir_recursive_absolute(slot_dir)
+	var s1 := slot_dir + "/slot_1.json"
+	var s2 := slot_dir + "/slot_2.json"
+	Game.save_path = s1
+	Game.buddy_modes = ["Sweeper", "Hunter"]
+	Game.set_buddy_style(0, &"match_player", &"sprout_cap")
+	Game.set_buddy_style(1, &"berry_coral", &"straw_hat")
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+
+	Game.save_path = s2
+	Game.clear_state()
+	Game.levels[&"buddy"] = 2
+	Game.buddy_modes = ["Edges", "Pause"]
+	Game.set_buddy_style(0, &"lavender", &"hard_hat")
+	Game.set_buddy_style(1, &"mint_leaf", &"none")
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+
+	Game.save_path = s1
+	Game.load_game()
+	expect("slot 1 restores buddy roles and styles cleanly",
+		Game.buddy_modes == ["Sweeper", "Hunter"] and Game.buddy_style(0).paint == &"match_player" and Game.buddy_style(0).hat == &"sprout_cap" and Game.buddy_style(1).paint == &"berry_coral" and Game.buddy_style(1).hat == &"straw_hat")
+
+	Game.save_path = s2
+	Game.load_game()
+	expect("slot 2 stays isolated with its own buddy roles and styles",
+		Game.buddy_modes == ["Edges", "Pause"] and Game.buddy_style(0).paint == &"lavender" and Game.buddy_style(0).hat == &"hard_hat" and Game.buddy_style(1).paint == &"mint_leaf" and Game.buddy_style(1).hat == &"none")
+
+	# 6. Legacy save compatibility (no buddy_styles field, old buddy_modes)
+	var legacy_path := slot_dir + "/legacy.json"
+	var lf := FileAccess.open(legacy_path, FileAccess.WRITE)
+	lf.store_string(JSON.stringify({
+		coins = 900.0,
+		levels = {buddy = 2, blades = 2},
+		found = [],
+		runs = 4,
+		buddy_modes = ["Edges", "UnknownOldMode"],
+	}))
+	lf.close()
+	Game.save_path = legacy_path
+	Game.load_game()
+	expect("legacy save without buddy_styles loads with safe defaults",
+		Game.buddy_modes == ["Edges", "Roam"] and Game.buddy_style(0).paint == &"sky_blue" and Game.buddy_style(0).hat == &"none" and Game.buddy_style(1).paint == &"sky_blue" and Game.buddy_style(1).hat == &"none")
+
+	DirAccess.remove_absolute(s1)
+	DirAccess.remove_absolute(s2)
+	DirAccess.remove_absolute(legacy_path)
+	DirAccess.remove_absolute(slot_dir)
+	Game.save_path = prev_path
+	Game.persist = prev_persist
