@@ -66,7 +66,7 @@ func _check_routes() -> void:
 	player.gold_area = 1.0
 	var before := Game.coins
 	main._on_mowed(1.0, 0.0, player)
-	expect("collector doubles the golden bonus", is_equal_approx(Game.coins - before, (8.0 * Game.coin_multiplier() + 16.0) * (1.0 + main.flow)))
+	expect("collector doubles the golden bonus", is_equal_approx(Game.coins - before, (8.0 * Game.coin_multiplier() + 16.0) * (1.0 + main.flow) * main.weather.coin_multiplier()))
 
 
 func _run() -> void:
@@ -175,6 +175,7 @@ func _run() -> void:
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
 	_check_audio_and_feel()
+	_check_weather()
 	await _orchard()
 	await _pond()
 	await _prestige()
@@ -182,7 +183,7 @@ func _run() -> void:
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
-	expect("shutdown stops motor and ambient loops", not Sfx._motor.playing and not Sfx._breeze_player.playing and not Sfx._water_amb_player.playing)
+	expect("shutdown stops motor and ambient loops", not Sfx._motor.playing and not Sfx._breeze_player.playing and not Sfx._water_amb_player.playing and not Sfx._rain_player.playing)
 	get_tree().quit(mini(failed, 1))
 
 
@@ -242,6 +243,61 @@ func _check_audio_and_feel() -> void:
 	expect("ambience volume 0 mutes the Ambience bus", AudioServer.is_bus_mute(amb_bus))
 	Settings.set_value(&"ambience_volume", 100)
 	expect("ambience volume 100 unmutes the Ambience bus", not AudioServer.is_bus_mute(amb_bus))
+
+
+func _check_weather() -> void:
+	var w: Weather = main.weather
+	expect("weather system and HUD pill exist", w != null and w.hud_visible())
+	w.set_override(-1)
+	w.set_golden_override(-1.0)
+	w.sync_trip(0)
+	var s0 := w.state
+	w.sync_trip(1)
+	var s1 := w.state
+	w.sync_trip(2)
+	var s2 := w.state
+	w.sync_trip(3)
+	var s3 := w.state
+	expect("weather cycles Clear -> Morning Dew -> Gentle Rain across trips", s0 == Weather.State.CLEAR and s1 == Weather.State.DEW and s2 == Weather.State.RAIN and s3 == Weather.State.CLEAR)
+
+	# Morning Dew coin & flow bonus on fresh cuts.
+	w.set_override(Weather.State.CLEAR)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	main.mower.gold_area = 0.0
+	var c0 := Game.coins
+	main._on_mowed(1.0, 0.0, main.mower)
+	var clear_pay := Game.coins - c0
+	w.set_override(Weather.State.DEW)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	var c1 := Game.coins
+	main._on_mowed(1.0, 0.0, main.mower)
+	var dew_pay := Game.coins - c1
+	expect("Morning Dew boosts fresh-cut coins and flow", dew_pay > clear_pay and w.coin_multiplier() > 1.0 and w.flow_multiplier() > 1.0 and "Morning Dew" in w.hud_text())
+
+	# Gentle Rain drag modifier & procedural rain ambience respecting Settings volume.
+	w.set_override(Weather.State.RAIN)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	main._process(0.016)
+	expect("Gentle Rain applies wet grass drag and raises rain ambience", w.drag_modifier() < 1.0 and main.mower.weather_drag < 1.0 and Sfx.ambient_rain_db > -25.0 and Sfx._rain_player.bus == &"Ambience" and "Gentle Rain" in w.hud_text())
+	w.set_override(Weather.State.CLEAR)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	expect("Clear weather silences rain ambience", Sfx.ambient_rain_db <= -55.0)
+
+	# Golden-hour progression toward 97% completion.
+	w.set_golden_override(-1.0)
+	expect("golden hour progresses smoothly toward 97% completion", w.compute_golden(0.0) == 0.0 and w.compute_golden(0.76) > 0.2 and w.compute_golden(0.76) < 0.8 and is_equal_approx(w.compute_golden(Game.GOAL), 1.0))
+	w.set_golden_override(0.85)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	expect("golden hour override updates progress and HUD pill", is_equal_approx(w.golden_progress, 0.85) and "Golden" in w.hud_text())
+
+	# Weather particle factories instantiate cleanly.
+	for fx in [Effects.dew_sparkles(), Effects.rain(), Effects.rain_splashes()]:
+		expect("weather particle effect builds cleanly", fx is GPUParticles3D)
+		fx.free()
+	w.set_override(-1)
+	w.set_golden_override(-1.0)
+	w.sync_trip(Game.runs)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
 
 
 func _orchard() -> void:
@@ -471,6 +527,17 @@ func _pond() -> void:
 	expect("dock travels from Pond to Front lawn", Game.lawn_id == "front")
 	await main._travel("pond")
 	expect("returning to Pond preserves cuts without repaying", Game.is_pond() and main.lawn.cut_cells == pond_cells and is_equal_approx(Game.coins, pond_coins))
+	# Pond water ripples respond to Gentle Rain.
+	main.weather.set_override(Weather.State.RAIN)
+	main.weather.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	var rip_rain: float = float(main.garden.pond.water_material.get_shader_parameter(&"rain_intensity"))
+	main.weather.set_override(Weather.State.CLEAR)
+	main.weather.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	var rip_clear: float = float(main.garden.pond.water_material.get_shader_parameter(&"rain_intensity"))
+	main.weather.set_override(-1)
+	main.weather.sync_trip(Game.runs)
+	main.weather.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	expect("Pond water shader ripples activate in Gentle Rain", rip_rain > 0.9 and rip_clear < 0.05)
 	# Pond completion.
 	main.lawn.cut(Vector2.ZERO, 36.0, Vector2.UP, 12)
 	await wait(0.2)

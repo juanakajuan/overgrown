@@ -549,3 +549,94 @@ static func patch_beacon() -> Node3D:
 	glow.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	root.add_child(glow)
 	return root
+
+
+## Cool sparkling dew motes drifting over uncut morning grass.
+static func dew_sparkles() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 140
+	p.lifetime = 3.2
+	p.preprocess = 3.0
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-10, -1, -10), Vector3(20, 4, 20))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents = Vector3(8.0, 0.25, 8.0)
+	m.emission_shape_offset = Vector3(0, 0.32, 0)
+	m.gravity = Vector3.ZERO
+	m.direction = Vector3(0.2, 1.0, 0.1)
+	m.spread = 35.0
+	m.initial_velocity_min = 0.03
+	m.initial_velocity_max = 0.12
+	m.scale_min = 0.5
+	m.scale_max = 1.4
+	m.scale_curve = _curve([Vector2(0, 0), Vector2(0.3, 1), Vector2(0.7, 0.9), Vector2(1, 0)])
+	m.color_ramp = _ramp({0.0: Color(0.78, 0.96, 1.0, 0), 0.35: Color(0.86, 0.98, 1.0, 0.9), 0.75: Color(0.95, 1.0, 0.85, 0.8), 1.0: Color(0.8, 0.95, 1.0, 0)})
+	p.process_material = m
+	p.draw_pass_1 = _sprite(0.032, true, 0.9)
+	return p
+
+
+## Gentle falling rain streaks following the camera target.
+static func rain() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 460
+	p.lifetime = 0.85
+	p.preprocess = 1.2
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-12, -2, -12), Vector3(24, 14, 24))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents = Vector3(9.5, 0.5, 9.5)
+	m.emission_shape_offset = Vector3(0, 7.2, 0)
+	m.direction = Vector3(0.14, -1.0, 0.08)
+	m.spread = 4.0
+	m.initial_velocity_min = 10.5
+	m.initial_velocity_max = 13.0
+	m.gravity = Vector3(0, -4.0, 0)
+	m.scale_min = 0.75
+	m.scale_max = 1.2
+	m.color_ramp = _ramp({0.0: Color(0.78, 0.88, 0.98, 0.0), 0.15: Color(0.82, 0.91, 1.0, 0.52), 0.85: Color(0.76, 0.88, 0.98, 0.45), 1.0: Color(0.76, 0.88, 0.98, 0.0)})
+	p.process_material = m
+	var q := QuadMesh.new()
+	q.size = Vector2(0.014, 0.44)
+	var s := StandardMaterial3D.new()
+	s.albedo_texture = _soft_dot()
+	s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	s.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	s.vertex_color_use_as_albedo = true
+	s.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	s.cull_mode = BaseMaterial3D.CULL_DISABLED
+	s.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	q.material = s
+	p.draw_pass_1 = q
+	return p
+
+
+## Subtle ground impact specks during gentle rain.
+static func rain_splashes() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 110
+	p.lifetime = 0.35
+	p.preprocess = 0.5
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-10, -1, -10), Vector3(20, 3, 20))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents = Vector3(8.5, 0.04, 8.5)
+	m.emission_shape_offset = Vector3(0, 0.08, 0)
+	m.direction = Vector3.UP
+	m.spread = 48.0
+	m.initial_velocity_min = 0.35
+	m.initial_velocity_max = 0.85
+	m.gravity = Vector3(0, -4.5, 0)
+	m.scale_min = 0.5
+	m.scale_max = 1.1
+	m.scale_curve = _curve([Vector2(0, 0.4), Vector2(0.35, 1.0), Vector2(1, 0)])
+	m.color_ramp = _ramp({0.0: Color(0.84, 0.93, 1.0, 0.45), 1.0: Color(0.84, 0.93, 1.0, 0.0)})
+	p.process_material = m
+	p.draw_pass_1 = _droplet_mesh(0.036)
+	return p

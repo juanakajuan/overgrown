@@ -21,8 +21,9 @@ var orchard: Orchard
 var pond: Pond
 var gate: MeshInstance3D
 var environment: Environment
+var sun: DirectionalLight3D
+var sky_sun_yaw := 0.0
 var _lost: Dictionary[StringName, Dictionary] = {}   ## id -> {node, glint, def}
-var _sun: DirectionalLight3D
 var _lamp: OmniLight3D
 var _blossom: ShaderMaterial
 static var _outer_tree_meshes: Dictionary[String, ArrayMesh] = {}
@@ -97,21 +98,21 @@ func _celebrate(entry: Dictionary) -> void:
 
 
 func _build_light(lawn: Lawn) -> void:
-	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(SUN_PITCH, SUN_YAW, 0)
-	_sun.light_color = Color(1.0, 0.76, 0.47)
-	_sun.light_energy = 2.7
-	_sun.light_angular_distance = 0.6
-	_sun.light_volumetric_fog_energy = 1.4
-	_sun.shadow_enabled = bool(Settings.get_value(&"shadows"))
-	_sun.shadow_bias = 0.02
-	_sun.shadow_normal_bias = 0.6
-	_sun.shadow_blur = 1.2
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 24.0 * lawn.half / Lawn.HALF
-	_sun.directional_shadow_split_1 = 0.30
-	_sun.directional_shadow_blend_splits = false
-	add_child(_sun)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(SUN_PITCH, SUN_YAW, 0)
+	sun.light_color = Color(1.0, 0.76, 0.47)
+	sun.light_energy = 2.7
+	sun.light_angular_distance = 0.6
+	sun.light_volumetric_fog_energy = 1.4
+	sun.shadow_enabled = bool(Settings.get_value(&"shadows"))
+	sun.shadow_bias = 0.02
+	sun.shadow_normal_bias = 0.6
+	sun.shadow_blur = 1.2
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 24.0 * lawn.half / Lawn.HALF
+	sun.directional_shadow_split_1 = 0.30
+	sun.directional_shadow_blend_splits = false
+	add_child(sun)
 
 	var e := Environment.new()
 	environment = e
@@ -121,7 +122,8 @@ func _build_light(lawn: Lawn) -> void:
 	sky.sky_material = pano
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
-	e.sky_rotation.y = deg_to_rad(SUN_YAW - _panorama_sun_yaw(pano.panorama))
+	sky_sun_yaw = _panorama_sun_yaw(pano.panorama)
+	e.sky_rotation.y = deg_to_rad(SUN_YAW - sky_sun_yaw)
 	e.background_energy_multiplier = 0.6
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 1.5
@@ -391,5 +393,5 @@ func dock_glow(on: bool) -> void:
 
 
 func _on_setting_changed(key: StringName, value: Variant) -> void:
-	if key == &"shadows" and _sun:
-		_sun.shadow_enabled = bool(value)
+	if key == &"shadows" and sun:
+		sun.shadow_enabled = bool(value)

@@ -17,6 +17,7 @@ var charge := 1.0
 var is_buddy := false
 var cut_scale := 1.0
 var speed_scale := 1.0
+var weather_drag := 1.0
 var strain := 0.0             ## 0..1, how hard the grass is resisting
 
 var gold_area := 0.0
@@ -126,7 +127,7 @@ func _physics_process(dt: float) -> void:
 		var target := atan2(-want.x, -want.y)
 		var diff := angle_difference(_heading, target)
 		_heading += clampf(diff, -5.2 * dt, 5.2 * dt) * (0.35 + 0.65 * minf(absf(diff) * 2.0, 1.0))
-		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain)
+		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain) * weather_drag
 		if lawn.pond and Pond.is_shallow(ground()):
 			goal_speed *= Game.shallow_speed()
 	velocity = velocity.lerp(forward() * goal_speed, 1.0 - exp(-dt * (6.5 if throttle > 0.05 else 4.5)))
