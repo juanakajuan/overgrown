@@ -56,6 +56,7 @@ const BRIDGES: Array[Rect2] = [
 const STEPPING_STONES := Rect2(-16.2, -4.0, 2.4, 5.0)  # west stepping stones
 
 var reeds: Dictionary[Vector2, Node3D] = {}
+var water_material: ShaderMaterial
 var _reed_work: Dictionary[Vector2, float] = {}
 var _cleared_reeds := 0
 var _lawn: Lawn
@@ -274,6 +275,7 @@ func _build_water() -> void:
 	fn.frequency = 0.028
 	noise.noise = fn
 	mat.set_shader_parameter(&"noise_tex", noise)
+	water_material = mat
 	var mesh := MeshInstance3D.new()
 	mesh.mesh = plane
 	mesh.material_override = mat

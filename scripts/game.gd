@@ -6,6 +6,8 @@ signal upgraded(id: StringName)
 signal treasure_found(id: StringName, reward: int)
 signal prestige_changed
 signal contracts_changed
+signal journal_changed
+signal cosmetics_changed
 
 
 const BUDDY_MODES := ["Roam", "Edges", "Pause"]
@@ -47,6 +49,8 @@ var persist := true
 var save_path := "user://overgrown.json"
 var prestige := Prestige.new()
 var contracts := Contracts.new()
+var journal := Journal.new()
+var cosmetics := Cosmetics.new()
 
 
 func _ready() -> void:
@@ -199,12 +203,28 @@ func buy(id: StringName) -> bool:
 
 func buy_perk(id: StringName) -> bool:
 	if not prestige.buy_perk(id): return false
+	if journal.sync_milestones(prestige).size() > 0: journal_changed.emit()
 	prestige_changed.emit()
 	return true
 
 
+## Returns 0 if locked/unaffordable, 1 if equipped, 2 if bought and equipped.
+func select_cosmetic(slot: StringName, id: StringName) -> int:
+	if cosmetics.is_unlocked(slot, id):
+		if cosmetics.equip(slot, id):
+			cosmetics_changed.emit()
+			return 1
+		return 0
+	if cosmetics.buy(slot, id):
+		cosmetics.equip(slot, id)
+		cosmetics_changed.emit()
+		return 2
+	return 0
+
+
 ## Spend a completed season. Standard progress resets; perks and seeds stay.
 func start_next_season() -> int:
+	cosmetics.record_milestones()
 	var awarded := prestige.advance_season()
 	if awarded <= 0: return 0
 	buddy_modes.fill("Roam")
@@ -219,6 +239,7 @@ func start_next_season() -> int:
 	for id in UPGRADES:
 		levels[id] = 0
 	contracts.on_season_changed()
+	if journal.sync_milestones(prestige).size() > 0: journal_changed.emit()
 	coins_changed.emit(coins)
 	prestige_changed.emit()
 	contracts_changed.emit()
@@ -228,8 +249,28 @@ func start_next_season() -> int:
 func find_treasure(id: StringName, reward: int) -> void:
 	if id in found: return
 	found.append(id)
+	if journal.discover(id): journal_changed.emit()
 	add_coins(reward)
 	treasure_found.emit(id, reward)
+
+
+func sync_journal(lawn: String, progress: float, silent := false) -> Array[StringName]:
+	var added := journal.sync_lawn_progress(lawn, progress, silent)
+	added.append_array(journal.sync_milestones(prestige, silent))
+	if not added.is_empty(): journal_changed.emit()
+	return added
+
+
+func claim_journal_reward(reward_id: StringName) -> Dictionary:
+	var res := journal.claim_reward(reward_id)
+	if not res.get("ok", false): return res
+	if int(res.coins) > 0: add_coins(float(res.coins))
+	if int(res.seeds) > 0:
+		prestige.tokens += int(res.seeds)
+		prestige.total_tokens_earned += int(res.seeds)
+		prestige_changed.emit()
+	journal_changed.emit()
+	return res
 
 
 func current_mask() -> PackedByteArray:
@@ -249,7 +290,7 @@ func save_game(lawn_mask: PackedByteArray) -> void:
 		coins = coins, levels = levels, found = found, runs = runs,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
-		prestige = prestige.to_dict(), contracts = contracts.to_dict()}))
+		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
 
 
 func load_game() -> PackedByteArray:
@@ -306,6 +347,11 @@ func load_game() -> PackedByteArray:
 		for i in mini(modes.size(), levels[&"buddy"]):
 			if modes[i] in BUDDY_MODES: buddy_modes[i] = modes[i]
 	found.assign(data.found.map(func(x: String) -> StringName: return StringName(x)))
+	journal.from_dict(data.get("journal", null))
+	journal.backfill_from_game(self)
+	journal_changed.emit()
+	cosmetics.from_dict(data.get("cosmetics", null))
+	cosmetics_changed.emit()
 	return current_mask()
 
 
@@ -317,12 +363,16 @@ func reset() -> void:
 	unlocked = ["front"]
 	orchard_unlocked = false
 	pond_unlocked = false
-	pond_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	found.clear()
 	for id in UPGRADES:
 		levels[id] = 0
 	prestige.reset()
 	contracts.reset()
+	contracts_changed.emit()
+	journal.reset()
+	journal_changed.emit()
+	cosmetics.reset()
+	cosmetics_changed.emit()
 	if persist and FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)

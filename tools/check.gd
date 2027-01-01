@@ -66,7 +66,7 @@ func _check_routes() -> void:
 	player.gold_area = 1.0
 	var before := Game.coins
 	main._on_mowed(1.0, 0.0, player)
-	expect("collector doubles the golden bonus", is_equal_approx(Game.coins - before, (8.0 * Game.coin_multiplier() + 16.0) * (1.0 + main.flow)))
+	expect("collector doubles the golden bonus", is_equal_approx(Game.coins - before, (8.0 * Game.coin_multiplier() + 16.0) * (1.0 + main.flow) * main.weather.coin_multiplier()))
 
 
 func _run() -> void:
@@ -175,14 +175,17 @@ func _run() -> void:
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
 	_check_audio_and_feel()
+	_check_weather()
 	await _orchard()
 	await _pond()
 	await _prestige()
+	await _cosmetics()
+	await _journal()
 	await _contracts()
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
-	expect("shutdown stops motor and ambient loops", not Sfx._motor.playing and not Sfx._breeze_player.playing and not Sfx._water_amb_player.playing)
+	expect("shutdown stops motor and ambient loops", not Sfx._motor.playing and not Sfx._breeze_player.playing and not Sfx._water_amb_player.playing and not Sfx._rain_player.playing)
 	get_tree().quit(mini(failed, 1))
 
 
@@ -242,6 +245,61 @@ func _check_audio_and_feel() -> void:
 	expect("ambience volume 0 mutes the Ambience bus", AudioServer.is_bus_mute(amb_bus))
 	Settings.set_value(&"ambience_volume", 100)
 	expect("ambience volume 100 unmutes the Ambience bus", not AudioServer.is_bus_mute(amb_bus))
+
+
+func _check_weather() -> void:
+	var w: Weather = main.weather
+	expect("weather system and HUD pill exist", w != null and w.hud_visible())
+	w.set_override(-1)
+	w.set_golden_override(-1.0)
+	w.sync_trip(0)
+	var s0 := w.state
+	w.sync_trip(1)
+	var s1 := w.state
+	w.sync_trip(2)
+	var s2 := w.state
+	w.sync_trip(3)
+	var s3 := w.state
+	expect("weather cycles Clear -> Morning Dew -> Gentle Rain across trips", s0 == Weather.State.CLEAR and s1 == Weather.State.DEW and s2 == Weather.State.RAIN and s3 == Weather.State.CLEAR)
+
+	# Morning Dew coin & flow bonus on fresh cuts.
+	w.set_override(Weather.State.CLEAR)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	main.mower.gold_area = 0.0
+	var c0 := Game.coins
+	main._on_mowed(1.0, 0.0, main.mower)
+	var clear_pay := Game.coins - c0
+	w.set_override(Weather.State.DEW)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	var c1 := Game.coins
+	main._on_mowed(1.0, 0.0, main.mower)
+	var dew_pay := Game.coins - c1
+	expect("Morning Dew boosts fresh-cut coins and flow", dew_pay > clear_pay and w.coin_multiplier() > 1.0 and w.flow_multiplier() > 1.0 and "Morning Dew" in w.hud_text())
+
+	# Gentle Rain drag modifier & procedural rain ambience respecting Settings volume.
+	w.set_override(Weather.State.RAIN)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	main._process(0.016)
+	expect("Gentle Rain applies wet grass drag and raises rain ambience", w.drag_modifier() < 1.0 and main.mower.weather_drag < 1.0 and Sfx.ambient_rain_db > -25.0 and Sfx._rain_player.bus == &"Ambience" and "Gentle Rain" in w.hud_text())
+	w.set_override(Weather.State.CLEAR)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	expect("Clear weather silences rain ambience", Sfx.ambient_rain_db <= -55.0)
+
+	# Golden-hour progression toward 97% completion.
+	w.set_golden_override(-1.0)
+	expect("golden hour progresses smoothly toward 97% completion", w.compute_golden(0.0) == 0.0 and w.compute_golden(0.76) > 0.2 and w.compute_golden(0.76) < 0.8 and is_equal_approx(w.compute_golden(Game.GOAL), 1.0))
+	w.set_golden_override(0.85)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	expect("golden hour override updates progress and HUD pill", is_equal_approx(w.golden_progress, 0.85) and "Golden" in w.hud_text())
+
+	# Weather particle factories instantiate cleanly.
+	for fx in [Effects.dew_sparkles(), Effects.rain(), Effects.rain_splashes()]:
+		expect("weather particle effect builds cleanly", fx is GPUParticles3D)
+		fx.free()
+	w.set_override(-1)
+	w.set_golden_override(-1.0)
+	w.sync_trip(Game.runs)
+	w.update(0.0, main.garden, main.lawn, Vector3.ZERO)
 
 
 func _orchard() -> void:
@@ -471,6 +529,17 @@ func _pond() -> void:
 	expect("dock travels from Pond to Front lawn", Game.lawn_id == "front")
 	await main._travel("pond")
 	expect("returning to Pond preserves cuts without repaying", Game.is_pond() and main.lawn.cut_cells == pond_cells and is_equal_approx(Game.coins, pond_coins))
+	# Pond water ripples respond to Gentle Rain.
+	main.weather.set_override(Weather.State.RAIN)
+	main.weather.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	var rip_rain: float = float(main.garden.pond.water_material.get_shader_parameter(&"rain_intensity"))
+	main.weather.set_override(Weather.State.CLEAR)
+	main.weather.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	var rip_clear: float = float(main.garden.pond.water_material.get_shader_parameter(&"rain_intensity"))
+	main.weather.set_override(-1)
+	main.weather.sync_trip(Game.runs)
+	main.weather.update(0.0, main.garden, main.lawn, Vector3.ZERO)
+	expect("Pond water shader ripples activate in Gentle Rain", rip_rain > 0.9 and rip_clear < 0.05)
 	# Pond completion.
 	main.lawn.cut(Vector2.ZERO, 36.0, Vector2.UP, 12)
 	await wait(0.2)
@@ -555,6 +624,173 @@ func _prestige() -> void:
 	expect("Season 2 to 3 awards 5 seeds and keeps permanent perks",
 		Game.prestige.season == 3 and Game.prestige.tokens == tokens_after + 5 and Game.prestige.perk_level(&"head_start_battery") == 1 and Game.prestige.perk_level(&"golden_grass_rate") == 1 and Game.prestige.perk_level(&"buddy_turbo") == 1 and Game.prestige.perk_level(&"harvest_multiplier") == 1)
 	expect("Season 3 resets standard upgrades and coins", Game.levels[&"blades"] == 0 and is_zero_approx(Game.coins) and Game.lawn_id == "front" and main.lawn.progress() == 0)
+
+
+func _journal() -> void:
+	# 1. Catalog counts across all 4 categories.
+	expect("journal catalog tracks 14 treasures, 8 wildlife, 7 botanicals, 7 milestones",
+		Game.journal.category_progress(&"treasures").y == 14
+		and Game.journal.category_progress(&"wildlife").y == 8
+		and Game.journal.category_progress(&"botanicals").y == 7
+		and Game.journal.category_progress(&"milestones").y == 7
+		and Game.journal.total_progress().y == 36)
+
+	# 2. Legacy save without journal block auto-backfills found treasures & restored lawns.
+	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({
+		coins = 250, levels = Game.levels, runs = 4,
+		found = ["gnome", "duck", "pail", "pond_duck"],
+		orchard_unlocked = true, pond_unlocked = true,
+		unlocked = ["front", "orchard", "pond"],
+	}))
+	legacy.close()
+	Game.journal.reset()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy save backfills found treasures into journal",
+		Game.journal.is_discovered(&"gnome") and Game.journal.is_discovered(&"duck")
+		and Game.journal.is_discovered(&"pail") and Game.journal.is_discovered(&"pond_duck"))
+	expect("legacy save backfills restored lawn wildlife, botanicals and milestones",
+		Game.journal.is_discovered(&"wildlife_front_butterfly") and Game.journal.is_discovered(&"wildlife_front_songbird")
+		and Game.journal.is_discovered(&"botanical_front_daisy") and Game.journal.is_discovered(&"botanical_orchard_apple")
+		and Game.journal.is_discovered(&"milestone_front_restored") and Game.journal.is_discovered(&"milestone_orchard_restored"))
+
+	# 3. Live discovery updates unread badge and unlocks rewards.
+	Game.reset()
+	main._build_lawn()
+	main.state = main.State.MOWING
+	expect("fresh reset starts with empty journal", Game.journal.total_progress().x == 0 and Game.journal.claimable_count() == 0)
+	for def in Garden.TREASURES:
+		Game.find_treasure(def.id, def.reward)
+	expect("finding all 7 Front Lawn treasures makes Front Lawn Finds claimable",
+		Game.journal.can_claim(&"reward_front_treasures") and Game.journal.claimable_count() >= 1 and main.hud._journal_badge.visible)
+
+	# 4. Open Journal via J key, verify modal pauses tree, switch tabs, and click Claim button.
+	key(KEY_J, true); key(KEY_J, false)
+	await wait(0.1)
+	expect("J opens Garden Journal modal and pauses the tree", main.hud.is_journal_open() and get_tree().paused and Game.journal.unread_count() == 0)
+	var claim_btn: Button = main.hud._journal_panel.get_claim_button(&"reward_front_treasures")
+	expect("claimable reward renders a Claim button in the modal", claim_btn != null)
+	var coins_before := Game.coins
+	if claim_btn:
+		claim_btn.pressed.emit()
+		await wait(0.05)
+	expect("claiming Front Lawn Finds awards +350 coins and marks it claimed",
+		is_equal_approx(Game.coins - coins_before, 350.0)
+		and Game.journal.is_claimed(&"reward_front_treasures")
+		and not Game.journal.can_claim(&"reward_front_treasures")
+		and main.hud._banner_title.text == "Front Lawn Finds")
+	# Duplicate claim is rejected.
+	var dup := Game.claim_journal_reward(&"reward_front_treasures")
+	expect("already-claimed reward cannot be claimed twice", not dup.get("ok", false) and is_equal_approx(Game.coins - coins_before, 350.0))
+
+	# 5. Wildlife completion reward awards both coins and Season Seeds.
+	Game.sync_journal("front", 0.5)
+	Game.sync_journal("orchard", 0.5)
+	Game.sync_journal("pond", 0.5)
+	expect("restoring all 3 lawns to 50% discovers all 8 wildlife and 7 botanicals",
+		Game.journal.category_progress(&"wildlife").x == 8 and Game.journal.category_progress(&"botanicals").x == 7)
+	main.hud._journal_panel.select_tab(&"wildlife")
+	await wait(0.05)
+	var seeds_before := Game.prestige.tokens
+	coins_before = Game.coins
+	var wild_btn: Button = main.hud._journal_panel.get_claim_button(&"reward_all_wildlife")
+	if wild_btn:
+		wild_btn.pressed.emit()
+		await wait(0.05)
+	expect("Wildlife Sanctuary reward awards +900 coins and +1 Season Seed",
+		is_equal_approx(Game.coins - coins_before, 900.0)
+		and Game.prestige.tokens == seeds_before + 1
+		and Game.journal.is_claimed(&"reward_all_wildlife"))
+
+	# Close Journal via Esc.
+	key(KEY_ESCAPE, true); key(KEY_ESCAPE, false)
+	await wait(0.1)
+	expect("Esc closes Garden Journal and unpauses the tree", not main.hud.is_journal_open() and not get_tree().paused)
+
+	# 6. Save/load persistence of journal discoveries and claimed rewards.
+	var disc_before := Game.journal.total_progress().x
+	Game.save_game(main.lawn.cut_data)
+	Game.journal.reset()
+	expect("journal reset clears memory before reload test", Game.journal.total_progress().x == 0)
+	Game.load_game()
+	expect("save/load restores exact journal discoveries and claimed rewards",
+		Game.journal.total_progress().x == disc_before
+		and Game.journal.is_claimed(&"reward_front_treasures")
+		and Game.journal.is_claimed(&"reward_all_wildlife"))
+
+	# 7. Next Season preserves journal discoveries and unlocks Season 2 milestone.
+	Game.prestige.unlock_all_for_prestige()
+	await main._start_next_season()
+	expect("Next Season preserves journal progress and discovers Season 2 milestone",
+		Game.journal.is_discovered(&"gnome")
+		and Game.journal.is_claimed(&"reward_front_treasures")
+		and Game.journal.is_discovered(&"milestone_season_2"))
+
+
+func _cosmetics() -> void:
+	# 1. Legacy save without cosmetics loads with defaults.
+	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy.store_string(JSON.stringify({coins = 100, levels = Game.levels, runs = 1, found = []}))
+	legacy.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("legacy save without cosmetics loads defaults",
+		Game.cosmetics.equipped_id(&"paint") == &"classic_cream" and Game.cosmetics.equipped_id(&"decal") == &"none" and Game.cosmetics.equipped_id(&"headlight") == &"standard" and Game.cosmetics.equipped_id(&"topper") == &"none")
+	expect("milestone cosmetics stay locked on fresh save",
+		not Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and not Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and not Game.cosmetics.is_unlocked(&"paint", &"midnight_gold") and not Game.cosmetics.is_unlocked(&"decal", &"daisy_trim"))
+	# 2. Paint & Style tab in dock shop + coin purchase + 3D application.
+	Game.coins = 1500.0
+	Game.levels[&"blades"] = 3
+	Game.levels[&"battery"] = 3
+	Game.upgraded.emit(&"blades")
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	main.hud._tab_style.emit_signal("pressed")
+	await wait(0.05)
+	expect("Paint & Style tab opens in dock shop", main.hud.get_shop_tab() == "style" and (main.hud._style_ui.root as Control).visible)
+	var before_coins := Game.coins
+	(main.hud._style_ui.cards[&"paint"][&"meadow_sage"].button as Button).emit_signal("pressed")
+	await wait(0.05)
+	var body := main.mower._model.find_child("Body", true, false) as MeshInstance3D
+	expect("buying Meadow Sage deducts 250 coins, equips paint, and tints Body",
+		Game.cosmetics.equipped_id(&"paint") == &"meadow_sage" and is_equal_approx(Game.coins, before_coins - 250.0) and body.material_override != null)
+	# Buy decal, headlight, topper and check 3D attachments alongside upgrades.
+	main._select_cosmetic(&"decal", &"racing_stripe")
+	main._select_cosmetic(&"headlight", &"warm_lantern")
+	main._select_cosmetic(&"topper", &"sprout_leaf")
+	await wait(0.05)
+	var kit: MowerKit = main.mower._kit
+	var antenna := main.mower._model.find_child("Antenna", true, false) as Node3D
+	expect("cosmetic 3D meshes attach cleanly alongside upgrade parts",
+		kit.get_node_or_null("CosmeticDecal") != null and kit.get_node_or_null("CosmeticHeadlights") != null and antenna.get_node_or_null("CosmeticTopper") != null and kit._eco_lamps.size() == 2)
+	# 3. Progression milestones & Season Seed purchase.
+	Game.found.assign([&"gnome", &"ball", &"teapot", &"boots"])
+	Game.unlock_pond()
+	Game.prestige.season = 2
+	Game.prestige.tokens = 2
+	expect("milestones unlock Orchard Red, Pond Teal, Midnight Gold, Daisy Trim, Twin Rally, Tiny Flag, Golden Apple",
+		Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and Game.cosmetics.is_unlocked(&"paint", &"midnight_gold") and Game.cosmetics.is_unlocked(&"decal", &"daisy_trim") and Game.cosmetics.is_unlocked(&"headlight", &"twin_rally") and Game.cosmetics.is_unlocked(&"topper", &"tiny_flag") and Game.cosmetics.is_unlocked(&"topper", &"golden_apple"))
+	main._select_cosmetic(&"decal", &"golden_leaf")
+	main._select_cosmetic(&"paint", &"midnight_gold")
+	main._select_cosmetic(&"headlight", &"twin_rally")
+	main._select_cosmetic(&"topper", &"golden_apple")
+	await wait(0.05)
+	expect("Season Seed buys Golden Leaf and equips Midnight Gold + Twin Rally + Golden Apple",
+		Game.prestige.tokens == 1 and Game.cosmetics.equipped_id(&"decal") == &"golden_leaf" and Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.equipped_id(&"headlight") == &"twin_rally" and Game.cosmetics.equipped_id(&"topper") == &"golden_apple" and is_equal_approx(main.mower._headlight.spot_range, 4.8))
+	# 4. Save and reload persistence.
+	Game.save_game(main.lawn.cut_data)
+	Game.cosmetics.reset()
+	Game.cosmetics_changed.emit()
+	expect("cosmetics reset returns to defaults", Game.cosmetics.equipped_id(&"paint") == &"classic_cream" and Game.cosmetics.equipped_id(&"topper") == &"none")
+	Game.load_game()
+	await wait(0.05)
+	expect("save restores equipped and purchased cosmetics",
+		Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.equipped_id(&"decal") == &"golden_leaf" and Game.cosmetics.equipped_id(&"headlight") == &"twin_rally" and Game.cosmetics.equipped_id(&"topper") == &"golden_apple" and Game.cosmetics.is_unlocked(&"paint", &"meadow_sage"))
+	# 5. Prestige keeps cosmetics and recorded milestones.
+	Game.prestige.unlock_all_for_prestige()
+	await main._start_next_season()
+	expect("Next Season keeps equipped cosmetics and earned Orchard/Pond milestones",
+		Game.cosmetics.equipped_id(&"paint") == &"midnight_gold" and Game.cosmetics.is_unlocked(&"paint", &"orchard_red") and Game.cosmetics.is_unlocked(&"paint", &"pond_teal") and Game.cosmetics.is_unlocked(&"topper", &"golden_apple"))
 
 
 func _contracts() -> void:

@@ -12,6 +12,7 @@ var preview: CanvasLayer
 var state := State.INTRO
 var lawn: Lawn
 var garden: Garden
+var weather: Weather
 var hud: Hud
 var mower: Mower
 var buddies: Array[Mower] = []
@@ -75,12 +76,19 @@ func _ready() -> void:
 	_zoom = clampf(float(Settings.get_value(&"camera_zoom")) / 100.0, 0.6, 1.6)
 	hud = Hud.new()
 	add_child(hud)
+	weather = Weather.new()
+	add_child(weather)
+	weather.attach_hud(hud)
+	weather.sync_trip(Game.runs)
+	weather.update(0.0, garden, lawn, _cam_look)
 	hud.launch_pressed.connect(launch)
 	hud.buy_pressed.connect(_buy)
 	hud.perk_buy_pressed.connect(_buy_perk)
+	hud.cosmetic_selected.connect(_select_cosmetic)
 	hud.next_season_pressed.connect(_start_next_season)
 	hud.contract_selected.connect(_select_contract)
 	hud.contracts_rotated.connect(_rotate_contracts)
+	hud.journal_claim_pressed.connect(_claim_journal_reward)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
 	hud.reset_pressed.connect(_reset)
 	hud.quit_pressed.connect(_quit)
@@ -124,7 +132,11 @@ func _build_lawn(percent := 0) -> void:
 	if _won:
 		_open_reward()
 		Game.prestige.mark_lawn_completed(Game.lawn_id)
+	if percent > 0:
+		Game.journal.backfill_from_game(Game)
+	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
 	if mower: mower.lawn = lawn
+	if weather: weather.update(0.0, garden, lawn, _cam_look)
 	for i in buddies.size():
 		buddies[i].lawn = lawn
 		buddies[i].place(lawn.dock + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
@@ -203,6 +215,7 @@ func launch() -> void:
 	_battery = 1.0
 	flow = 0.0
 	Sfx.reset_flow()
+	if weather: weather.sync_trip(Game.runs)
 	trip = {coins = 0.0, start = lawn.progress(), flow = 0.0}
 	Game.contracts.ensure_board(Game.lawn_id, lawn.progress())
 	Game.contracts.begin_trip(lawn.progress(), 0.0)
@@ -301,6 +314,31 @@ func _on_contract_completed(c: Dictionary) -> void:
 	Game.save_game(lawn.cut_data)
 
 
+func _claim_journal_reward(reward_id: StringName) -> void:
+	var res := Game.claim_journal_reward(reward_id)
+	if not res.get("ok", false): return
+	Sfx.play("find", -5, 1.08)
+	var parts: Array[String] = []
+	if int(res.coins) > 0: parts.append("+%d" % int(res.coins))
+	if int(res.seeds) > 0: parts.append("+%d %s" % [int(res.seeds), "seed" if int(res.seeds) == 1 else "seeds"])
+	hud.announce(res.name, res.desc, " · ".join(parts))
+	if state == State.DOCKED: hud.refresh_shop()
+	Game.save_game(lawn.cut_data)
+
+
+func _select_cosmetic(slot: StringName, id: StringName) -> void:
+	var result := Game.select_cosmetic(slot, id)
+	if result == 0:
+		Sfx.play("click", -6, 0.7)
+		return
+	Sfx.play("upgrade" if result == 2 else "click", -8, randf_range(0.98, 1.12))
+	mower.cheer()
+	if result == 2:
+		Effects.burst(self, mower.position + Vector3.UP * 0.25, Color(1.0, 0.82, 0.42), true)
+	hud.refresh_shop()
+	Game.save_game(lawn.cut_data)
+
+
 func _start_next_season() -> void:
 	if state not in [State.DOCKED, State.MOWING] or not Game.prestige.can_prestige(): return
 	state = State.TRAVEL
@@ -357,7 +395,7 @@ func _on_mowed(area: float, toughness: float, by: Mower) -> void:
 	var value := area * COINS_PER_M2 * (1.0 + 1.6 * toughness) * Game.coin_multiplier()
 	if by == mower:
 		value += by.gold_area * COINS_PER_M2 * (2 if Game.levels[&"mulch"] else 1) * Game.prestige.golden_bonus_multiplier()
-		value *= 1.0 + flow
+		value *= (1.0 + flow) * (weather.coin_multiplier() if weather else 1.0)
 		trip.coins += value
 		_pending += value
 		_grace = 0.55
@@ -406,6 +444,7 @@ func _complete() -> void:
 	_won = true
 	_open_reward()
 	Game.prestige.mark_lawn_completed(Game.lawn_id)
+	Game.sync_journal(Game.lawn_id, lawn.progress())
 	if Game.is_pond():
 		Game.add_coins(3000)
 		trip.coins += 3000
@@ -431,6 +470,7 @@ func _track_progress() -> void:
 		Sfx.play("find", -5)
 		mower.cheer()
 	var p := lawn.progress()
+	Game.sync_journal(Game.lawn_id, p)
 	if not _won and p >= Game.GOAL:
 		_complete()
 	elif int(p * 4) > _milestone and p < Game.GOAL:
@@ -458,11 +498,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		match event.physical_keycode:
 			KEY_ESCAPE:
-				hud.toggle_settings()
+				if hud.is_journal_open():
+					hud.close_journal()
+				else:
+					hud.toggle_settings()
 				get_viewport().set_input_as_handled()
 				return
+			KEY_J:
+				if state in [State.MOWING, State.DOCKED] and not hud.is_settings_open() and not (preview and preview.panel.is_visible_in_tree()):
+					hud.toggle_journal()
+					get_viewport().set_input_as_handled()
+				return
 			KEY_F3:
-				if OS.is_debug_build() and not preview and not hud.is_settings_open() and state not in [State.DYING, State.TRAVEL]:
+				if OS.is_debug_build() and not preview and not hud.is_settings_open() and not hud.is_journal_open() and state not in [State.DYING, State.TRAVEL]:
 					preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
 					add_child(preview)
 					get_viewport().set_input_as_handled()
@@ -516,7 +564,8 @@ func _process(dt: float) -> void:
 			_battery -= dt * mower.battery_drain() / Game.battery_seconds()
 		mower.charge = _battery
 		_grace -= dt
-		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
+		var w_flow := weather.flow_multiplier() if weather else 1.0
+		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() * w_flow if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		Sfx.update_flow(flow, Game.max_flow())
 		_pop_timer -= dt
@@ -571,6 +620,11 @@ func _process(dt: float) -> void:
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
 	if preview and preview.flying and state == State.MOWING: preview.move_camera(dt)
 	else: _move_camera(dt)
+	if weather:
+		var drag_mod := weather.drag_modifier()
+		mower.weather_drag = drag_mod
+		for b in buddies: b.weather_drag = drag_mod
+		weather.update(dt, garden, lawn, _cam_look)
 	if Game.orchard: garden.orchard.clear_view(camera.position, mower.position)
 	_update_guide(dt)
 

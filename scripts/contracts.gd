@@ -491,7 +491,7 @@ static func build_hud_tracker(hud: Hud, parent: Control) -> Dictionary:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", hud._box(Color(0.11, 0.13, 0.08, 0.80), 18, Vector2(14, 9), 10))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud._pin(panel, parent, Vector2(1, 0), Vector2(-344, 88), Vector2(300, 88))
+	hud._pin(panel, parent, Vector2(1, 0), Vector2(-344, 126), Vector2(300, 88))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 4)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
