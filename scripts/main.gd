@@ -15,6 +15,8 @@ var garden: Garden
 var weather: Weather
 var grass_finder: GrassFinder
 var hud: Hud
+var photo_mode: PhotoMode
+var timelapse: Timelapse
 var mower: Mower
 var buddies: Array[Mower] = []
 var camera: Camera3D
@@ -81,6 +83,11 @@ func _ready() -> void:
 	_zoom = clampf(float(Settings.get_value(&"camera_zoom")) / 100.0, 0.6, 1.6)
 	hud = Hud.new()
 	add_child(hud)
+	photo_mode = PhotoMode.new()
+	add_child(photo_mode)
+	timelapse = Timelapse.new()
+	timelapse.auto_play = not automated
+	add_child(timelapse)
 	weather = Weather.new()
 	add_child(weather)
 	weather.attach_hud(hud)
@@ -103,6 +110,8 @@ func _ready() -> void:
 	hud.play_slot_requested.connect(_start_from_title)
 	hud.title_pressed.connect(return_to_title)
 	hud.quit_pressed.connect(_quit)
+	hud.photo_mode_pressed.connect(photo_mode.enter)
+	hud.timelapse_pressed.connect(timelapse.play)
 	Settings.changed.connect(_on_setting_changed)
 	hud.travel_pressed.connect(_travel)
 	Game.treasure_found.connect(func(id: StringName, _r: int) -> void: if id == &"boombox": Sfx.start_music())
@@ -148,6 +157,8 @@ func _build_lawn(percent := 0) -> void:
 	if Game.is_pond(): Game.unlock_pond()
 	_guide_announced = lawn.progress() >= GUIDE_THRESHOLD
 	lawn.flower_cut.connect(_on_flower)
+	lawn.cut_stroke.connect(func(c: Vector2, r: float, d: Vector2) -> void:
+		if timelapse: timelapse.record_stroke(Game.lawn_id, c, r, d))
 	_guide_patches.clear()
 	if grass_finder: grass_finder.clear()
 	if _won:
@@ -423,6 +434,8 @@ func _start_from_title(slot: int, is_new: bool) -> void:
 
 func return_to_title() -> void:
 	if state == State.TITLE: return
+	if photo_mode and photo_mode.active: photo_mode.exit()
+	if timelapse and timelapse.active: timelapse.stop()
 	get_tree().paused = false
 	hud.close_settings()
 	hud.close_journal()
@@ -528,18 +541,20 @@ func _complete() -> void:
 	if Game.is_pond():
 		Game.add_coins(3000)
 		trip.coins += 3000
-		hud.announce("Pond restored", "A golden lotus blooms · Next Season unlocked at the dock!" if Game.prestige.can_prestige() else "A golden lotus blooms at the dock.", "+3000")
+		hud.announce("Pond restored", "A golden lotus blooms · Next Season unlocked at the dock!" if Game.prestige.can_prestige() else "A golden lotus blooms at the dock.", "+3000", true)
 	elif Game.orchard:
 		Game.add_coins(1500)
 		trip.coins += 1500
-		hud.announce("Harvest complete", "Golden apple earned · The Pond is open to the north.", "+1500")
+		hud.announce("Harvest complete", "Golden apple earned · The Pond is open to the north.", "+1500", true)
 	else:
-		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "")
+		hud.announce("The Orchard is open", "Follow the stone path or visit from the dock.", "", true)
 	Game.save_game(lawn.cut_data, lawn.progress())
 	Sfx.play("find", -4, 0.8)
 	for i in 9:
 		Effects.burst(self, mower.position + Vector3(randf_range(-2, 2), 0.4, randf_range(-2, 2)), Color.from_hsv(randf(), 0.6, 1.0), true)
 	if state == State.DOCKED: hud.show_shop(trip, lawn.progress())
+	elif timelapse and timelapse.auto_play and state == State.MOWING:
+		timelapse.play()
 
 
 func _track_progress() -> void:
@@ -566,6 +581,7 @@ func _track_progress() -> void:
 # ---------------------------------------------------------------- frame
 
 func _unhandled_input(event: InputEvent) -> void:
+	if (photo_mode and photo_mode.active) or (timelapse and timelapse.active): return
 	if event is InputEventMouseButton and event.pressed:
 		var inv := -1.0 if bool(Settings.get_value(&"invert_zoom")) else 1.0
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -593,6 +609,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_J:
 				if state in [State.MOWING, State.DOCKED] and not hud.is_settings_open() and not (preview and preview.panel.is_visible_in_tree()):
 					hud.toggle_journal()
+					get_viewport().set_input_as_handled()
+				return
+			KEY_P:
+				if state in [State.MOWING, State.DOCKED] and not hud.is_settings_open() and not hud.is_journal_open() and not (preview and preview.panel.is_visible_in_tree()):
+					photo_mode.enter()
 					get_viewport().set_input_as_handled()
 				return
 			KEY_F3:
