@@ -175,6 +175,7 @@ func _run() -> void:
 	await wait(0.1)
 	expect("Esc closes settings and unpauses the tree", not main.hud.is_settings_open() and not get_tree().paused)
 	_check_audio_and_feel()
+	_check_music()
 	_check_weather()
 	await _orchard()
 	await _pond()
@@ -186,7 +187,10 @@ func _run() -> void:
 	DirAccess.remove_absolute(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
+	Music.shutdown()
 	expect("shutdown stops motor and ambient loops", not Sfx._motor.playing and not Sfx._breeze_player.playing and not Sfx._water_amb_player.playing and not Sfx._rain_player.playing)
+	var music_bus := AudioServer.get_bus_index("Music")
+	expect("music shutdown clears decks, streams, and bus filter", not Music._decks[0].playing and not Music._decks[1].playing and Music._decks[0].stream == null and Music._decks[1].stream == null and Music._lowpass == null and (music_bus == -1 or AudioServer.get_bus_effect_count(music_bus) == 0))
 	get_tree().quit(mini(failed, 1))
 
 
@@ -246,6 +250,49 @@ func _check_audio_and_feel() -> void:
 	expect("ambience volume 0 mutes the Ambience bus", AudioServer.is_bus_mute(amb_bus))
 	Settings.set_value(&"ambience_volume", 100)
 	expect("ambience volume 100 unmutes the Ambience bus", not AudioServer.is_bus_mute(amb_bus))
+
+
+func _check_music() -> void:
+	var bus := AudioServer.get_bus_index("Music")
+	expect("dedicated Music bus exists and routes to Master", bus != -1 and AudioServer.get_bus_send(bus) == &"Master")
+	expect("Music bus has low-pass filter attached", bus != -1 and AudioServer.get_bus_effect_count(bus) >= 1 and Music._lowpass != null)
+	Music.set_track_override(&"")
+	Music.set_context("front", false, false, 0.1)
+	var front_stream := Music.active_player().stream
+	expect("front lawn loads front_lawn.ogg as looping stream", Music.current_track == &"front" and front_stream is AudioStreamOggVorbis and (front_stream as AudioStreamOggVorbis).loop and front_stream.resource_path.ends_with("front_lawn.ogg"))
+	var fades_before := Music.crossfade_count
+	Music.play_lawn("orchard", 0.1)
+	var orchard_stream := Music.active_player().stream
+	expect("switching to orchard crossfades to orchard.ogg", Music.current_track == &"orchard" and Music.crossfade_count == fades_before + 1 and orchard_stream is AudioStreamOggVorbis and orchard_stream.resource_path.ends_with("orchard.ogg"))
+	Music.play_lawn("pond", 0.1)
+	var pond_stream := Music.active_player().stream
+	expect("switching to pond crossfades to pond.ogg", Music.current_track == &"pond" and Music.crossfade_count == fades_before + 2 and pond_stream is AudioStreamOggVorbis and pond_stream.resource_path.ends_with("pond.ogg"))
+	Music.set_title_mode(true, "front", 0.1)
+	expect("title mode softens cutoff and mix db", Music.title_mode and Music.target_cutoff_hz < Music.CUTOFF_OPEN_HZ and Music.target_mix_db < Music.BASE_DB)
+	Music.set_context("front", false, false, 0.1)
+	var open_db := Music.target_mix_db
+	Music.set_docked(true)
+	expect("docking ducks music volume and lowers low-pass cutoff", Music.docked and Music.target_cutoff_hz <= Music.CUTOFF_DOCK_HZ and Music.target_mix_db < open_db - 2.0)
+	Music.set_docked(false)
+	Music.set_flow(0.0, 1.0)
+	var idle_db := Music.target_mix_db
+	Music.set_flow(1.0, 1.0)
+	expect("high mowing flow gently lifts music energy", Music.flow_intensity >= 0.99 and Music.target_mix_db > idle_db + 1.5)
+	Music.set_flow(0.0, 1.0)
+	# Music Volume persistence + Master mute interaction
+	Settings.set_value(&"music_volume", 35)
+	Settings.save_settings()
+	Settings.set_value(&"music_volume", 100, false)
+	Settings.load_settings()
+	expect("music_volume persists across save/load", int(Settings.get_value(&"music_volume")) == 35)
+	Settings.set_value(&"music_volume", 0)
+	expect("music_volume 0 mutes Music bus", AudioServer.is_bus_mute(bus))
+	Settings.set_value(&"music_volume", 100)
+	expect("music_volume 100 unmutes Music bus", not AudioServer.is_bus_mute(bus))
+	var master_bus := AudioServer.get_bus_index("Master")
+	Settings.set_value(&"master_volume", 0)
+	expect("master_volume 0 mutes Master bus (silencing Music)", AudioServer.is_bus_mute(master_bus))
+	Settings.reset_defaults()
 
 
 func _check_weather() -> void:

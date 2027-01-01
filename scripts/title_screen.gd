@@ -149,6 +149,7 @@ func _capture_shots(out_dir: String) -> void:
 	get_viewport().get_texture().get_image().save_png(out_dir.path_join("settings_return_to_title.png"))
 	get_tree().paused = false
 	Sfx.shutdown()
+	Music.shutdown()
 	get_tree().quit(0)
 
 

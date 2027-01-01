@@ -21,7 +21,7 @@ const SCHEMA: Array[Dictionary] = [
 
 	{key = &"master_volume", tab = &"audio", label = "Master Volume", desc = "Overall game volume", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 50},
 	{key = &"sfx_volume", tab = &"audio", label = "Sound Effects", desc = "Mower motor, grass cutting, coins, and UI", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 100},
-	{key = &"music_volume", tab = &"audio", label = "Music", desc = "Boombox soundtrack volume", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 100},
+	{key = &"music_volume", tab = &"audio", label = "Music Volume", desc = "Adaptive garden soundtrack volume", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 100},
 	{key = &"ambience_volume", tab = &"audio", label = "Ambience", desc = "Birds, breeze, and garden atmosphere", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 100},
 
 	{key = &"camera_shake", tab = &"camera", label = "Camera Shake", desc = "Camera lead, sway, and speed zoom while driving", kind = &"slider", min = 0, max = 100, step = 5, suffix = "%", default = 100},

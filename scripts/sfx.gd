@@ -9,8 +9,6 @@ const FLOW_HYSTERESIS := 0.08
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _motor: AudioStreamPlayer
-var _music: AudioStreamPlayer
-var _music_filter: AudioEffectLowPassFilter
 var _last_cut := 0.0
 
 var _amb_pool: Array[AudioStreamPlayer] = []
@@ -59,14 +57,6 @@ func _ready() -> void:
 		_amb_pool.append(ap)
 	_motor = _loop("motor_loop", -60, &"SFX")
 	_ambience_base = _loop("ambience", -13, &"Ambience")
-	var bus := AudioServer.get_bus_index("Music")
-	if bus == -1:
-		bus = AudioServer.bus_count
-		AudioServer.add_bus(bus)
-		AudioServer.set_bus_name(bus, "Music")
-	_music_filter = AudioEffectLowPassFilter.new()
-	_music_filter.cutoff_hz = 20000
-	AudioServer.add_bus_effect(bus, _music_filter)
 	_build_procedural_streams()
 	_breeze_player = _loop_wav(_proc_streams[&"breeze"], -26.0, &"Ambience")
 	_water_amb_player = _loop_wav(_proc_streams[&"water_lap"], -60.0, &"Ambience")
@@ -641,19 +631,13 @@ func motor(throttle: float, load_: float) -> void:
 
 func start_music() -> void:
 	if _shutting_down: return
-	if _music: return
-	_music = _loop("music", -40, &"Music")
-	var tw := create_tween()
-	tw.tween_property(_music, "volume_db", -15.0, 2.5)
-	_track_tween(tw)
+	Music.play_lawn(Game.lawn_id)
 
 
-## The boombox sounds far away while the shop is open.
+## The soundtrack softens while the shop is open.
 func muffle(on: bool) -> void:
 	if _shutting_down: return
-	var tw := create_tween()
-	tw.tween_property(_music_filter, "cutoff_hz", 900.0 if on else 20000.0, 0.6)
-	_track_tween(tw)
+	Music.set_docked(on)
 
 
 func shutdown() -> void:
@@ -671,16 +655,10 @@ func shutdown() -> void:
 		if p:
 			p.stop()
 			p.stream = null
-	for p in [_motor, _music, _ambience_base, _breeze_player, _water_amb_player, _rain_player]:
+	for p in [_motor, _ambience_base, _breeze_player, _water_amb_player, _rain_player]:
 		if p:
 			p.stop()
 			p.stream = null
-	var bus := AudioServer.get_bus_index("Music")
-	if bus != -1 and _music_filter:
-		for i in range(AudioServer.get_bus_effect_count(bus) - 1, -1, -1):
-			if AudioServer.get_bus_effect(bus, i) == _music_filter:
-				AudioServer.remove_bus_effect(bus, i)
-	_music_filter = null
 	_proc_streams.clear()
 	flow_tier = 0
 

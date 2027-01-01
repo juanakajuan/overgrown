@@ -105,11 +105,13 @@ func _ready() -> void:
 		state = State.INTRO
 		_snap_camera()
 		hud.show_intro(not saved.is_empty())
+		Music.set_context(Game.lawn_id, false, false)
 	else:
 		state = State.TITLE
 		for b in buddies: b.active = false
 		_snap_camera()
 		hud.show_title()
+		Music.set_context(Game.lawn_id, true, false)
 	if "--preview" in args:
 		Settings.persist = false
 		preview = (load("res://scripts/dev_menu.gd") as GDScript).new()
@@ -150,6 +152,7 @@ func _build_lawn(percent := 0) -> void:
 	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
 	if mower: mower.lawn = lawn
 	if weather: weather.update(0.0, garden, lawn, _cam_look)
+	Music.set_context(Game.lawn_id, state == State.TITLE, state == State.DOCKED)
 	for i in buddies.size():
 		buddies[i].lawn = lawn
 		buddies[i].place(lawn.dock + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
@@ -239,6 +242,8 @@ func launch() -> void:
 	_cam_blend = 0.0
 	Sfx.play("power_up", -9)
 	Sfx.muffle(false)
+	Music.play_lawn(Game.lawn_id)
+	Music.set_docked(false)
 	garden.dock_glow(false)
 	hud.show_play(Game.runs == 0)
 	if Game.is_pond():
@@ -419,6 +424,7 @@ func return_to_title() -> void:
 	Sfx.reset_flow()
 	Sfx.muffle(false)
 	state = State.TITLE
+	Music.set_title_mode(true, Game.lawn_id)
 	_cam_blend = 0.0
 	hud.show_title()
 
@@ -432,6 +438,7 @@ func _quit() -> void:
 	get_tree().paused = false
 	if state not in [State.MOWING, State.TITLE]: Game.save_game(lawn.cut_data, lawn.progress())
 	Sfx.shutdown()
+	Music.shutdown()
 	get_tree().quit()
 
 
@@ -624,6 +631,7 @@ func _process(dt: float) -> void:
 		flow = clampf(flow + (dt * 0.11 * mower.fresh() * Game.flow_gain_scale() * w_flow if _grace > 0.3 else (-dt * 0.45 if _grace < 0 else 0.0)), 0, Game.max_flow())
 		trip.flow = maxf(trip.flow, flow)
 		Sfx.update_flow(flow, Game.max_flow())
+		Music.set_flow(flow, Game.max_flow())
 		_pop_timer -= dt
 		if _pending >= 5.0 and _pop_timer <= 0:
 			hud.pop_coins(_pending, camera.unproject_position(mower.position + Vector3.UP * 0.35))
@@ -671,6 +679,7 @@ func _process(dt: float) -> void:
 		mower.want = Vector2.ZERO
 		flow = 0.0
 		Sfx.reset_flow()
+		Music.set_flow(0.0, 1.0)
 	Sfx.motor(minf(mower.velocity.length() / 2.5, 1.0) * 0.8 + 0.2 if mower.active else 0.0, mower.strain)
 	Sfx.set_ambient_state(Game.lawn_id, lawn.progress())
 	hud.tick(dt, Game.coins, _battery, flow, lawn.progress())
