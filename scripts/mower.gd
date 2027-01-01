@@ -9,6 +9,8 @@ const BODY_RADIUS := 0.30
 const BLADE_MODEL_RADIUS := 0.262
 
 var lawn: Lawn
+var garden: Garden
+var weather: Weather
 var slot := 0                 ## which grass pusher this mower owns
 var active := false
 var want := Vector2.ZERO      ## requested direction on the ground plane, length 0..1
@@ -73,10 +75,9 @@ func _ready() -> void:
 	glass.metallic_specular = 0.8
 	glass.clearcoat_enabled = true
 	(_parts.Glass as MeshInstance3D).material_override = glass
-	if is_buddy: _tint_body()
-	else:
-		_kit = MowerKit.new()
-		_model.add_child(_kit)
+	_kit = MowerKit.new()
+	if is_buddy: _kit.buddy_index = slot - 1
+	_model.add_child(_kit)
 	_headlight = SpotLight3D.new()
 	_headlight.position = Vector3(0, 0.19, -0.30)
 	_headlight.rotation.x = deg_to_rad(-9)
@@ -90,14 +91,6 @@ func _ready() -> void:
 	add_child(_clippings)
 	_dust = Effects.dust()
 	add_child(_dust)
-
-
-func _tint_body() -> void:
-	for m: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
-		if m.material_override: continue
-		var mat := (m.mesh.surface_get_material(0) as BaseMaterial3D).duplicate() as BaseMaterial3D
-		mat.albedo_color = Color(0.62, 0.86, 0.95)
-		m.material_override = mat
 
 
 func place(at: Vector2, heading: float) -> void:
@@ -185,25 +178,20 @@ func configure_buddy() -> void:
 	want = Vector2.ZERO
 	_target = Vector2.INF
 	_edge_retry = 0.0
-	if not active: velocity = Vector2.ZERO
+	if not active:
+		velocity = Vector2.ZERO
+		if lawn: place(BuddyRoles.dock_spot(lawn, slot - 1), BuddyRoles.dock_heading(slot - 1))
 
 
-## Sample just inside the fence. When a tree blocks the route, roam for a while.
-func _edge_target(at: Vector2) -> Vector2:
-	var best := Vector2.INF
-	var distance := INF
-	var steps := int(lawn.half * 2) - 1
-	for side in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN, Vector2.LEFT]:
-		for step in range(-steps, steps + 1):
-			var p: Vector2 = side * (lawn.half - 0.55) + side.orthogonal() * step * 0.5
-			var d := at.distance_squared_to(p)
-			if d < distance and d > 0.04 and lawn.is_uncut(p):
-				best = p
-				distance = d
-	return best
+func _target_valid(mode: String, p: Vector2) -> bool:
+	if p == Vector2.INF: return false
+	if mode == "Sweeper":
+		if lawn.routes and lawn.routes.piles.has(p): return true
+		if lawn.pond and lawn.pond.reeds.has(p): return true
+	return lawn.is_uncut(p)
 
 
-## Heads for uncut grass, preferring to keep going straight.
+## Heads for uncut grass, preferring role-specific targets for buddies.
 func steer_self(dt: float) -> void:
 	if lawn.cut_cells >= lawn.mowable_cells:
 		want = Vector2.ZERO
@@ -211,15 +199,16 @@ func steer_self(dt: float) -> void:
 	_retarget -= dt
 	_edge_retry -= dt
 	var at := ground()
-	if is_buddy and Game.buddy_modes[slot - 1] == "Edges" and _edge_retry <= 0:
-		if _target != Vector2.INF and lawn.is_uncut(_target) and _retarget <= 0:
-			_edge_retry = 6.0
-		elif _target == Vector2.INF or not lawn.is_uncut(_target):
-			_target = _edge_target(at)
+	var mode := Game.buddy_modes[slot - 1] if is_buddy else "Roam"
+	if is_buddy and mode != "Roam" and _edge_retry <= 0:
+		if _target != Vector2.INF and _target_valid(mode, _target) and _retarget <= 0:
+			_edge_retry = 5.0
+		elif not _target_valid(mode, _target):
+			_target = BuddyRoles.pick_target(self, mode, at)
 			_retarget = 5.0
-			if _target == Vector2.INF: _edge_retry = 10.0
+			if _target == Vector2.INF: _edge_retry = 6.0
 	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if lawn.pond else 0.15
-	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not lawn.is_uncut(_target):
+	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not _target_valid(mode, _target):
 		_retarget = 5.0
 		_target = Vector2.INF
 		# prefer something nearby and ahead, widen the search when the area is done
@@ -262,12 +251,17 @@ func _process(dt: float) -> void:
 	_joy = maxf(0, _joy - dt * 1.4)
 	_bounce = maxf(0.0, _bounce - dt * 2.2)
 	var hop := absf(sin(_joy * PI * 2.5)) * _joy * 0.12
+	var dock_paused := is_buddy and not active
 	if _bounce > 0.0:
 		var wave := sin(_bounce * PI * 2.0)
 		hop = maxf(hop, absf(wave) * _bounce * 0.16)
 		var stretch := 1.0 + wave * _bounce * 0.10
 		var squash := 1.0 / sqrt(maxf(stretch, 0.5))
 		_model.scale = Vector3(squash, stretch, squash)
+	elif dock_paused:
+		var breath := sin(t * 2.4 + slot * 1.4)
+		hop = maxf(hop, (0.5 + 0.5 * breath) * 0.016)
+		_model.scale = Vector3(1.0 + breath * 0.018, 1.0 - breath * 0.022, 1.0 + breath * 0.018)
 	elif _model.scale != Vector3.ONE:
 		_model.scale = _model.scale.lerp(Vector3.ONE, 1.0 - exp(-dt * 16.0))
 	_model.position.y = hop
@@ -275,7 +269,10 @@ func _process(dt: float) -> void:
 	_wobble_vel += (-_wobble * 190.0 - _wobble_vel * 5.0 - Vector2(accel.dot(side), accel.dot(forward())) * 1.6) * dt
 	_wobble += _wobble_vel * dt
 	_wobble = _wobble.limit_length(0.6)
-	_parts.Antenna.rotation = Vector3(0.24 - _wobble.y, 0, 0.1 - _wobble.x)
+	if dock_paused:
+		_parts.Antenna.rotation = Vector3(0.20 + sin(t * 1.8 + slot) * 0.05, 0, 0.08 + cos(t * 1.5 + slot) * 0.04)
+	else:
+		_parts.Antenna.rotation = Vector3(0.24 - _wobble.y, 0, 0.1 - _wobble.x)
 
 	# eyes
 	_blink -= dt
@@ -290,15 +287,22 @@ func _process(dt: float) -> void:
 		var s := lerpf(eye.scale.y, lid, 1.0 - exp(-dt * 26))
 		eye.scale = Vector3(1, s, 1)
 		eye.position.y = c.y * (1 - s)
-	var glow := 1.0 if active else 0.12
+	var glow := 1.0 if active else (0.35 + 0.18 * sin(t * 2.4 + slot) if dock_paused else 0.12)
 	_eye_mat.emission_energy_multiplier = lerpf(_eye_mat.emission_energy_multiplier, 3.4 * glow, dt * 5)
 	_headlight.light_energy = lerpf(_headlight.light_energy, 0.7 if active else 0.0, dt * 4)
+	if _kit and is_buddy:
+		_kit.set_charge_glow(0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2.4 + slot)) if dock_paused else 0.0)
 	for i in 5:
-		var on := charge > i / 5.0
-		var low := charge < 0.25
-		var pulse := 1.0 if not low else 0.5 + 0.5 * sin(t * 10)
-		_leds[i].emission = Color(1.0, 0.22, 0.10) if low else Color(0.45, 1.0, 0.35)
-		_leds[i].emission_energy_multiplier = (2.2 * pulse) if on else 0.03
+		if dock_paused:
+			var charge_wave := 0.30 + 0.70 * (0.5 + 0.5 * sin(t * 3.2 - i * 0.65))
+			_leds[i].emission = Color(0.32, 0.96, 0.80)
+			_leds[i].emission_energy_multiplier = 2.6 * charge_wave
+		else:
+			var on := charge > i / 5.0
+			var low := charge < 0.25
+			var pulse := 1.0 if not low else 0.5 + 0.5 * sin(t * 10)
+			_leds[i].emission = Color(1.0, 0.22, 0.10) if low else Color(0.45, 1.0, 0.35)
+			_leds[i].emission_energy_multiplier = (2.2 * pulse) if on else 0.03
 
 	_clippings.amount_ratio = clampf(_fresh, 0.0, 1.0)
 	_clippings.emitting = active and _fresh > 0.04

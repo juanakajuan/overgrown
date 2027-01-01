@@ -94,6 +94,8 @@ func _ready() -> void:
 	hud.register_weather_pill(weather._hud_pill)
 	weather.sync_trip(Game.runs)
 	weather.update(0.0, garden, lawn, _cam_look)
+	mower.weather = weather
+	for b in buddies: b.weather = weather
 	grass_finder = GrassFinder.new()
 	add_child(grass_finder)
 	hud.launch_pressed.connect(launch)
@@ -106,6 +108,7 @@ func _ready() -> void:
 	hud.contracts_rotated.connect(_rotate_contracts)
 	hud.journal_claim_pressed.connect(_claim_journal_reward)
 	hud.buddy_panel.selected.connect(_set_buddy_mode)
+	hud.buddy_panel.style_changed.connect(_set_buddy_style)
 	hud.reset_pressed.connect(_reset)
 	hud.play_slot_requested.connect(_start_from_title)
 	hud.title_pressed.connect(return_to_title)
@@ -167,12 +170,17 @@ func _build_lawn(percent := 0) -> void:
 	if percent > 0:
 		Game.journal.backfill_from_game(Game)
 	Game.sync_journal(Game.lawn_id, lawn.progress(), true)
-	if mower: mower.lawn = lawn
+	if mower:
+		mower.lawn = lawn
+		mower.garden = garden
+		mower.weather = weather
 	if weather: weather.update(0.0, garden, lawn, _cam_look)
 	Music.set_context(Game.lawn_id, state == State.TITLE, state == State.DOCKED)
 	for i in buddies.size():
 		buddies[i].lawn = lawn
-		buddies[i].place(lawn.dock + Vector2(-1.3 + 2.6 * i, -0.6), 0.4)
+		buddies[i].garden = garden
+		buddies[i].weather = weather
+		buddies[i].place(BuddyRoles.dock_spot(lawn, i), BuddyRoles.dock_heading(i))
 
 
 func _open_reward() -> void:
@@ -223,6 +231,8 @@ func _travel(target := "") -> void:
 func _make_mower(slot: int, buddy: bool) -> Mower:
 	var m := Mower.new()
 	m.lawn = lawn
+	m.garden = garden
+	m.weather = weather
 	m.slot = slot
 	m.is_buddy = buddy
 	add_child(m)
@@ -232,10 +242,11 @@ func _make_mower(slot: int, buddy: bool) -> Mower:
 
 func _add_buddy() -> void:
 	if buddies.size() >= 2: return
-	var b := _make_mower(buddies.size() + 1, true)
+	var idx := buddies.size()
+	var b := _make_mower(idx + 1, true)
 	b.scale = Vector3.ONE * 0.62
 	b.configure_buddy()
-	b.place(lawn.dock + Vector2(-1.3 + 2.6 * buddies.size(), -0.6), 0.4)
+	b.place(BuddyRoles.dock_spot(lawn, idx), BuddyRoles.dock_heading(idx))
 	b.cheer()
 	buddies.append(b)
 
@@ -292,8 +303,16 @@ func _power_down() -> void:
 
 
 func _set_buddy_mode(index: int, mode: String) -> void:
-	Game.buddy_modes[index] = mode
-	buddies[index].configure_buddy()
+	Game.buddy_modes[index] = BuddyRoles.normalize_mode(mode)
+	if index >= 0 and index < buddies.size():
+		buddies[index].configure_buddy()
+	Game.save_game(lawn.cut_data, lawn.progress())
+
+
+func _set_buddy_style(index: int, paint_id: StringName, hat_id: StringName) -> void:
+	Game.set_buddy_style(index, paint_id, hat_id)
+	if index >= 0 and index < buddies.size():
+		buddies[index].cheer()
 	Game.save_game(lawn.cut_data, lawn.progress())
 
 

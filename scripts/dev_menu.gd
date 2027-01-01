@@ -23,6 +23,9 @@ var journal_fill_btn := Button.new()
 var journal_reset_btn := Button.new()
 var cosmetic_choices: Dictionary[StringName, OptionButton] = {}
 var unlock_cosmetics := CheckBox.new()
+var buddy_mode_choices: Array[OptionButton] = []
+var buddy_paint_choices: Array[OptionButton] = []
+var buddy_hat_choices: Array[OptionButton] = []
 var weather_choice := OptionButton.new()
 var golden_slider := HSlider.new()
 var music_choice := OptionButton.new()
@@ -162,6 +165,33 @@ func _ready() -> void:
 			btn.add_theme_stylebox_override(style, Ui.box(Ui.LEAF if style == "normal" else Ui.LEAF.lightened(0.14), Ui.R_CONTROL, Vector2(10, 7)))
 		btn.pressed.connect(pair[2])
 		contract_row.add_child(btn)
+	mid.add_child(HSeparator.new())
+	mid.add_child(Ui.label("Buddy Roles & Style", Ui.strong, Ui.LEAD, Ui.INK))
+	for b_idx in Game.buddy_modes.size():
+		var b_row := HBoxContainer.new()
+		b_row.add_theme_constant_override("separation", 6)
+		mid.add_child(b_row)
+		var b_lbl := Ui.label("B%d" % (b_idx + 1), Ui.strong, Ui.SMALL, Ui.INK)
+		b_lbl.custom_minimum_size.x = 24
+		b_row.add_child(b_lbl)
+		var m_opt := OptionButton.new()
+		m_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for mode_name in BuddyRoles.MODES: m_opt.add_item(mode_name)
+		m_opt.item_selected.connect(_on_buddy_mode_selected.bind(b_idx))
+		b_row.add_child(m_opt)
+		buddy_mode_choices.append(m_opt)
+		var p_opt := OptionButton.new()
+		p_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for pid in BuddyRoles.PAINT_IDS: p_opt.add_item(BuddyRoles.paint_name(pid))
+		p_opt.item_selected.connect(_on_buddy_paint_selected.bind(b_idx))
+		b_row.add_child(p_opt)
+		buddy_paint_choices.append(p_opt)
+		var h_opt := OptionButton.new()
+		h_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for hid in BuddyRoles.HAT_IDS: h_opt.add_item(BuddyRoles.hat_name(hid))
+		h_opt.item_selected.connect(_on_buddy_hat_selected.bind(b_idx))
+		b_row.add_child(h_opt)
+		buddy_hat_choices.append(h_opt)
 	right.add_child(Ui.label("Mower Cosmetics", Ui.strong, Ui.LEAD, Ui.INK))
 	var cos_grid := GridContainer.new()
 	cos_grid.columns = 2
@@ -250,6 +280,9 @@ func _ready() -> void:
 			button.pressed.connect(main._quit if standalone else _restore_run)
 	var choices: Array = [lawn_choice, contract_choice, weather_choice, music_choice]
 	choices.append_array(cosmetic_choices.values())
+	choices.append_array(buddy_mode_choices)
+	choices.append_array(buddy_paint_choices)
+	choices.append_array(buddy_hat_choices)
 	for choice: OptionButton in choices:
 		Ui.style_button(choice, Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK, Ui.R_TAG, Vector2(10, 5))
 		choice.add_theme_color_override("arrow_modulate", Ui.INK)
@@ -296,6 +329,7 @@ func _capture_snapshot() -> void:
 		found = Game.found.duplicate(),
 		runs = Game.runs,
 		buddy_modes = Game.buddy_modes.duplicate(),
+		buddy_styles = BuddyRoles.styles_to_json(Game.buddy_styles),
 		prestige = Game.prestige.to_dict(),
 		contracts = Game.contracts.to_dict(),
 		journal = Game.journal.to_dict(),
@@ -589,6 +623,34 @@ func _on_photo_mode() -> void:
 	if main.photo_mode: main.photo_mode.enter()
 
 
+func _on_buddy_mode_selected(idx: int, buddy_idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	var mode := BuddyRoles.MODES[clampi(idx, 0, BuddyRoles.MODES.size() - 1)]
+	Game.buddy_modes[buddy_idx] = mode
+	if buddy_idx < main.buddies.size():
+		main.buddies[buddy_idx].configure_buddy()
+	main.hud.buddy_panel.refresh()
+
+
+func _on_buddy_paint_selected(idx: int, buddy_idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	var pid := BuddyRoles.PAINT_IDS[clampi(idx, 0, BuddyRoles.PAINT_IDS.size() - 1)]
+	var cur := Game.buddy_style(buddy_idx)
+	Game.set_buddy_style(buddy_idx, pid, cur.get("hat", &"none"))
+	main.hud.buddy_panel.refresh()
+
+
+func _on_buddy_hat_selected(idx: int, buddy_idx: int) -> void:
+	if _syncing: return
+	_mark_dirty()
+	var hid := BuddyRoles.HAT_IDS[clampi(idx, 0, BuddyRoles.HAT_IDS.size() - 1)]
+	var cur := Game.buddy_style(buddy_idx)
+	Game.set_buddy_style(buddy_idx, cur.get("paint", &"sky_blue"), hid)
+	main.hud.buddy_panel.refresh()
+
+
 func _on_timelapse() -> void:
 	_toggle(false)
 	if main.timelapse: main.timelapse.play()
@@ -622,6 +684,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var mower_override := Vector2.INF
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
+	var buddy_mode_overrides: Dictionary[int, String] = {}
+	var buddy_paint_overrides: Dictionary[int, StringName] = {}
+	var buddy_hat_overrides: Dictionary[int, StringName] = {}
+	var buddy_pos_overrides: Dictionary[int, Vector2] = {}
 	var open_photo_mode := false
 	var photo_filter := &""
 	var photo_hide_ui := false
@@ -687,6 +753,35 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				cos_overrides[&"headlight"] = StringName(value)
 			"--topper" when Cosmetics.CATALOG[&"topper"].has(StringName(value)):
 				cos_overrides[&"topper"] = StringName(value)
+			"--buddy1-mode", "--buddy2-mode":
+				var b_idx := 0 if option == "--buddy1-mode" else 1
+				var matched := ""
+				for m in BuddyRoles.MODES:
+					if m.to_lower() == value.to_lower():
+						matched = m
+						break
+				if matched.is_empty():
+					printerr("Invalid buddy mode: ", value)
+					return {ok = false}
+				buddy_mode_overrides[b_idx] = matched
+			"--buddy1-paint", "--buddy2-paint":
+				var b_idx := 0 if option == "--buddy1-paint" else 1
+				var pid := StringName(value)
+				if not BuddyRoles.PAINTS.has(pid):
+					printerr("Invalid buddy paint: ", value)
+					return {ok = false}
+				buddy_paint_overrides[b_idx] = pid
+			"--buddy1-hat", "--buddy2-hat":
+				var b_idx := 0 if option == "--buddy1-hat" else 1
+				var hid := StringName(value)
+				if not BuddyRoles.HATS.has(hid):
+					printerr("Invalid buddy hat: ", value)
+					return {ok = false}
+				buddy_hat_overrides[b_idx] = hid
+			"--buddy1-pos", "--buddy2-pos" when value.split(",").size() == 2 and value.split(",")[0].is_valid_float() and value.split(",")[1].is_valid_float():
+				var b_idx := 0 if option == "--buddy1-pos" else 1
+				var bp := value.split(",")
+				buddy_pos_overrides[b_idx] = Vector2(float(bp[0]), float(bp[1]))
 			"--weather" when value == "auto" or value in Weather.IDS:
 				weather_choice.selected = 0 if value == "auto" else Weather.IDS.find(value) + 1
 			"--golden" when value == "auto" or (value.is_valid_int() and int(value) >= 0 and int(value) <= 100):
@@ -790,6 +885,20 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 		Game.cosmetics.equipped[slot] = cos_overrides[slot]
 	if unlock_all_cos or not cos_overrides.is_empty():
 		Game.cosmetics_changed.emit()
+	for b_idx: int in buddy_mode_overrides:
+		Game.buddy_modes[b_idx] = buddy_mode_overrides[b_idx]
+		if b_idx < main.buddies.size():
+			main.buddies[b_idx].configure_buddy()
+	for b_idx in Game.buddy_modes.size():
+		if buddy_paint_overrides.has(b_idx) or buddy_hat_overrides.has(b_idx):
+			var cur := Game.buddy_style(b_idx)
+			var pid: StringName = buddy_paint_overrides.get(b_idx, cur.get("paint", &"sky_blue"))
+			var hid: StringName = buddy_hat_overrides.get(b_idx, cur.get("hat", &"none"))
+			Game.set_buddy_style(b_idx, pid, hid)
+	for b_idx: int in buddy_pos_overrides:
+		if b_idx < main.buddies.size():
+			main.buddies[b_idx].place(buddy_pos_overrides[b_idx], 0.0)
+	main.hud.buddy_panel.refresh()
 	if main.weather:
 		main.weather.set_override(weather_choice.selected - 1)
 		main.weather.set_golden_override(-1.0 if int(golden_slider.value) < 0 else golden_slider.value / 100.0)
@@ -1064,6 +1173,11 @@ func _toggle(open: bool) -> void:
 		var ids := Game.cosmetics.slot_ids(slot)
 		cosmetic_choices[slot].selected = maxi(0, ids.find(Game.cosmetics.equipped_id(slot)))
 	unlock_cosmetics.button_pressed = Game.cosmetics.unlock_all
+	for b_idx in Game.buddy_modes.size():
+		buddy_mode_choices[b_idx].selected = maxi(0, BuddyRoles.MODES.find(Game.buddy_modes[b_idx]))
+		var st := Game.buddy_style(b_idx)
+		buddy_paint_choices[b_idx].selected = maxi(0, BuddyRoles.PAINT_IDS.find(st.get("paint", &"sky_blue")))
+		buddy_hat_choices[b_idx].selected = maxi(0, BuddyRoles.HAT_IDS.find(st.get("hat", &"none")))
 	if main.weather:
 		weather_choice.selected = main.weather.override_state + 1
 		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
@@ -1096,6 +1210,8 @@ func _restore_run() -> void:
 	Game.found.assign(_snapshot.found)
 	Game.runs = _snapshot.runs
 	Game.buddy_modes.assign(_snapshot.buddy_modes)
+	Game.buddy_styles = BuddyRoles.sanitize_styles(_snapshot.get("buddy_styles", null), Game.buddy_modes.size())
+	Game.buddy_styles_changed.emit()
 	Game.prestige.from_dict(_snapshot.prestige)
 	Game.journal.from_dict(_snapshot.get("journal", null))
 	Game.journal_changed.emit()
