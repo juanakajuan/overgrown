@@ -31,8 +31,8 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"overdrive": {name = "Flow Capacitor", icon = "lightning", base = 1800, growth = 1.95, cap = 4, t3_cap = 6, t4_cap = 8, tier = 2, desc = "Higher max flow & gentler drain"},
 	&"reed_cutter": {name = "Reed Cutter", icon = "plant", base = 3500, growth = 2.4, cap = 4, tier = 3, desc = "Slice tall reeds & skim marsh edges"},
 	&"hydro_turbine": {name = "Hydro Turbine", icon = "fan", base = 4000, growth = 2.25, cap = 3, tier = 3, desc = "Shred deep bog layers & build flow faster"},
-	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9500, growth = 2.25, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
-	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 11000, growth = 2.2, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
+	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9500, growth = 2.15, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
+	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 10500, growth = 2.15, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
 	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, t2_cap = 4, t3_cap = 5, t4_cap = 6, desc = "Share of your speed"},
 	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, t2_cap = 4, t3_cap = 5, t4_cap = 6, desc = "Share of your cut width"},
 }

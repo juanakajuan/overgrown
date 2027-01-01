@@ -763,6 +763,10 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var open_timelapse := false
 	var timelapse_at := -1
 	var show_completion_banner := false
+	var zen_template := &""
+	var zen_toolbar := ""
+	var zen_preset := &""
+	var zen_stripes := false
 	_syncing = true
 	lawn_choice.selected = 0
 	progress.value = 0
@@ -894,6 +898,14 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 				open_settings = true
 			"--title" when arg == option:
 				open_title = true
+			"--zen" when ZenMode.is_valid_template(StringName(value)):
+				zen_template = StringName(value)
+			"--zen-toolbar" when value in ["open", "closed"]:
+				zen_toolbar = value
+			"--zen-preset" when value in ["cozy", "wide", "turbo"]:
+				zen_preset = StringName(value)
+			"--zen-stripes" when arg == option:
+				zen_stripes = true
 			"--grass-finder" when arg == option:
 				pulse_finder = true
 			"--hint" when value in ["move", "low_battery", "first_upgrade", "grass_finder"]:
@@ -1047,7 +1059,31 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	if cam_override.size() == 6:
 		main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
 	main.hud._fade.visible = false
-	if open_photo_mode and main.photo_mode:
+	if zen_template != &"" and main.zen_mode:
+		badge.visible = false
+		main.enter_zen_mode(zen_template)
+		if int(progress.value) > 0:
+			main.lawn._preview_stripes(int(progress.value))
+			main.lawn.flush_cut_texture()
+		if zen_stripes:
+			ZenMode.paint_demo_stripes(main.lawn)
+		if zen_preset != &"":
+			main.zen_mode.set_preset_by_id(zen_preset)
+		if weather_choice.selected > 0:
+			main.zen_mode.set_weather(weather_choice.selected - 1)
+		if int(golden_slider.value) >= 0:
+			main.zen_mode.set_golden(golden_slider.value / 100.0)
+		if not zen_toolbar.is_empty():
+			main.zen_mode.set_toolbar_open(zen_toolbar == "open")
+		if mower_override.is_finite():
+			main.mower.place(mower_override, 0.0)
+			main._snap_camera()
+			main._move_camera(0.0)
+		if cam_override.size() == 6:
+			main.camera.look_at_from_position(Vector3(cam_override[0], cam_override[1], cam_override[2]), Vector3(cam_override[3], cam_override[4], cam_override[5]))
+		main.hud._play.modulate.a = 1.0
+		main.hud._fade.visible = false
+	elif open_photo_mode and main.photo_mode:
 		badge.visible = false
 		main.photo_mode.enter()
 		if photo_filter != &"": main.photo_mode.set_preset_by_id(photo_filter)
@@ -1110,6 +1146,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 
 
 func _capture_png(path: String, open_menu: bool, wait_sec: float) -> Error:
+	if not open_menu: badge.visible = false
 	if wait_sec > 0.0:
 		await get_tree().create_timer(wait_sec).timeout
 	else:

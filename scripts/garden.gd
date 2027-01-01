@@ -42,11 +42,12 @@ func setup(lawn: Lawn) -> void:
 	if not headless: _build_light(lawn)
 	_build_fence(lawn)
 	_build_trees(lawn)
-	_build_props(lawn.dock)
+	_build_props(lawn.dock, lawn.is_zen())
 	var restoration := GardenRestoration.new()
 	add_child(restoration)
 	restoration.setup(lawn)
 	Settings.changed.connect(_on_setting_changed)
+	if lawn.is_zen(): return
 	for t in treasures():
 		var node: Node3D
 		if headless:
@@ -289,7 +290,10 @@ func _tree(at: Vector3, yaw: float, size: float, shadows: bool) -> Node3D:
 
 func _build_trees(lawn: Lawn) -> void:
 	var headless := DisplayServer.get_name() == "headless"
-	if Game.is_greenhouse():
+	if lawn.is_zen():
+		ZenMode.build_props(self, lawn)
+		if headless: return
+	elif Game.is_greenhouse():
 		greenhouse = Greenhouse.new()
 		add_child(greenhouse)
 		greenhouse.setup(lawn)
@@ -391,9 +395,9 @@ func _front_props() -> void:
 	add_child(shelf_light)
 
 
-func _build_props(dock: Vector2) -> void:
+func _build_props(dock: Vector2, is_zen := false) -> void:
 	if DisplayServer.get_name() != "headless":
-		if Game.lawn_id == "front": _front_props()
+		if Game.lawn_id == "front" and not is_zen: _front_props()
 		Props.place("res://assets/models/mower/dock.glb", self, Vector3(dock.x, 0, dock.y))
 	_lamp = OmniLight3D.new()
 	_lamp.position = Vector3(dock.x, 0.26, dock.y + 0.18)

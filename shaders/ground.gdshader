@@ -16,6 +16,7 @@ uniform bool ground_detail;
 uniform bool orchard;
 uniform bool pond = false;
 uniform bool greenhouse = false;
+uniform bool zen = false;
 uniform vec2 dock;
 uniform vec2 tree_at = vec2(6.4, -6.2);
 uniform float map_size = 30.0;
@@ -102,7 +103,7 @@ void fragment() {
 	vec3 stone = texture(stone_d, pu).rgb;
 	vec3 stone_arm = texture(stone_r, pu).rgb;
 	float pad = length((wp.xz - dock) / vec2(1.05, 1.15)) * 0.55;
-	float inside = greenhouse ? (step(-(lawn_half + 0.25), wp.z) * step(wp.z, lawn_half + 0.25)) : (pond ? (step(4.8, wp.z) * step(wp.z, lawn_half + 0.25)) : (orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7)));
+	float inside = zen ? 0.0 : (greenhouse ? (step(-(lawn_half + 0.25), wp.z) * step(wp.z, lawn_half + 0.25)) : (pond ? (step(4.8, wp.z) * step(wp.z, lawn_half + 0.25)) : (orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7))));
 	float d = min(mix(9.0, path_dist(wp.xz), inside), pad);
 	float k = smoothstep(0.66, 0.46, d + (n - 0.5) * 0.28);
 	// stones win over soil by their own height, so the edge follows the cobbles
@@ -123,7 +124,7 @@ void fragment() {
 	vec3 col = mix(under, stone, k);
 	// fallen blossom under the jacaranda
 	float litter = smoothstep(0.60, 0.72, texture(noise_tex, wp.xz * 1.7).r + 0.32 * smoothstep(5.2, 1.0, distance(wp.xz, tree_at)) - 0.14);
-	if (!orchard && !pond && !greenhouse) col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
+	if (!zen && !orchard && !pond && !greenhouse) col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
 	ALBEDO = col;
 	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
 	NORMAL_MAP_DEPTH = 1.1;
