@@ -51,7 +51,7 @@ func _build_ui() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 	var dock := PanelContainer.new()
-	dock.add_theme_stylebox_override("panel", hud._box(Hud.PAPER, 26, Vector2(26, 16), 24))
+	dock.add_theme_stylebox_override("panel", Ui.box(Ui.PAPER, Ui.R_PANEL, Vector2(26, 16), 24))
 	dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hud._pin(dock, _root, Vector2(0.5, 1), Vector2(-390, -116), Vector2(780, 86))
 
@@ -68,44 +68,28 @@ func _build_ui() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
 	left.add_child(head)
-	_title_label = hud._label("Lawn Timelapse", hud._display, 24, Hud.INK)
+	_title_label = Ui.label("Lawn Timelapse", Ui.display, Ui.ACTION, Ui.INK)
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title_label)
-	_pct_label = hud._label("0%", hud._strong, 20, Hud.LEAF)
+	_pct_label = Ui.label("0%", Ui.strong, Ui.LEAD, Ui.LEAF)
 	head.add_child(_pct_label)
 
 	_bar = Hud.Bar.new()
-	_bar.color = Hud.LEAF
+	_bar.color = Ui.LEAF
 	_bar.custom_minimum_size = Vector2(360, 14)
 	left.add_child(_bar)
 
-	_replay_btn = _make_btn("Replay", hud._strong, 17, Hud.PAPER_DIM, Hud.INK)
+	_replay_btn = Ui.button("Replay", Ui.strong, Ui.TEXT, Ui.PAPER_DIM, Ui.INK)
 	_replay_btn.custom_minimum_size = Vector2(114, 46)
 	_replay_btn.pressed.connect(func() -> void:
 		Sfx.play("click", -16, 1.1)
 		restart())
 	row.add_child(_replay_btn)
 
-	_skip_btn = _make_btn("Skip", hud._display, 20, Hud.CORAL, Hud.PAPER)
+	_skip_btn = Ui.button("Skip", Ui.display, Ui.LEAD, Ui.CORAL, Ui.PAPER)
 	_skip_btn.custom_minimum_size = Vector2(114, 46)
 	_skip_btn.pressed.connect(stop)
 	row.add_child(_skip_btn)
-
-
-func _make_btn(text: String, font: Font, size: int, bg: Color, fg: Color) -> Button:
-	var hud: Hud = main.hud
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.add_theme_font_override("font", font)
-	b.add_theme_font_size_override("font_size", size)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(s, fg)
-	b.add_theme_stylebox_override("normal", hud._box(bg, 18, Vector2(16, 8)))
-	b.add_theme_stylebox_override("hover", hud._box(bg.lightened(0.09), 18, Vector2(16, 8)))
-	b.add_theme_stylebox_override("pressed", hud._box(bg.darkened(0.10), 18, Vector2(16, 8)))
-	return b
 
 
 # ---------------------------------------------------------------- stroke recording

@@ -158,7 +158,7 @@ func compute_golden(progress: float) -> float:
 func attach_hud(hud: Hud) -> void:
 	if _hud_pill: return
 	_hud_pill = PanelContainer.new()
-	_hud_pill.add_theme_stylebox_override("panel", hud._box(Hud.NIGHT, 15, Vector2(12, 4)))
+	_hud_pill.add_theme_stylebox_override("panel", Ui.box(Ui.NIGHT, Ui.R_CONTROL, Vector2(12, 4)))
 	_hud_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud._pin(_hud_pill, hud._play, Vector2(1, 0), Vector2(-244, 84), Vector2(200, 32))
 	var row := HBoxContainer.new()
@@ -170,7 +170,7 @@ func attach_hud(hud: Hud) -> void:
 	_hud_icon.custom_minimum_size = Vector2(22, 22)
 	_hud_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_hud_icon)
-	_hud_label = hud._label("Clear", hud._strong, 15, Hud.PAPER)
+	_hud_label = Ui.label("Clear", Ui.strong, Ui.SMALL, Ui.PAPER)
 	_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_hud_label)
 	_update_hud()

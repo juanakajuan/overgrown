@@ -1392,6 +1392,9 @@ func _ui_polish_and_grass_finder() -> void:
 		expect("Grass Finder HUD button highlights above 80%% on %s" % lawn_id,
 			main.hud._finder_highlight and main.hud._finder_btn.visible)
 
+	expect("small windows get a smaller canvas so text keeps its size",
+		Ui.canvas_size(Vector2(1280, 720)) == Vector2i(1280, 720) and Ui.canvas_size(Vector2(3840, 2160)) == Vector2i(1600, 900) and Ui.canvas_size(Vector2(640, 360)) == Vector2i(1280, 720))
+
 	# 2. 1280x720 layout non-overlap bounds checks (Play HUD, Dock Shop, Journal Modal).
 	var win := get_window()
 	var prev_size := win.size

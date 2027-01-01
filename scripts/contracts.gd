@@ -489,7 +489,7 @@ func from_dict(raw: Variant) -> void:
 
 static func build_hud_tracker(hud: Hud, parent: Control) -> Dictionary:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", hud._box(Color(0.11, 0.13, 0.08, 0.80), 18, Vector2(14, 9), 10))
+	panel.add_theme_stylebox_override("panel", Ui.box(Ui.NIGHT_SOLID, Ui.R_CARD, Vector2(14, 9), 10))
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud._pin(panel, parent, Vector2(1, 0), Vector2(-344, 126), Vector2(300, 88))
 	var col := VBoxContainer.new()
@@ -500,18 +500,18 @@ static func build_hud_tracker(hud: Hud, parent: Control) -> Dictionary:
 	top.add_theme_constant_override("separation", 6)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(top)
-	var title := hud._label("Contract", hud._strong, 15, Hud.GOLD)
+	var title := Ui.label("Contract", Ui.strong, Ui.SMALL, Ui.GOLD)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	top.add_child(title)
-	var status := hud._label("", hud._strong, 14, Hud.PAPER)
+	var status := Ui.label("", Ui.strong, Ui.CAPTION, Ui.PAPER)
 	top.add_child(status)
-	var desc := hud._label("", hud._body, 13, Hud.PAPER_DIM)
+	var desc := Ui.label("", Ui.body, Ui.CAPTION, Ui.PAPER_DIM)
 	desc.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	col.add_child(desc)
 	var bar := Hud.Bar.new()
 	bar.custom_minimum_size = Vector2(0, 10)
-	bar.color = Hud.GOLD
+	bar.color = Ui.GOLD
 	col.add_child(bar)
 	panel.visible = false
 	return {panel = panel, title = title, status = status, desc = desc, bar = bar}
@@ -528,11 +528,11 @@ static func update_hud_tracker(ui: Dictionary) -> void:
 	(ui.title as Label).text = str(c.get("title", "Contract"))
 	var st: Label = ui.status
 	st.text = Contracts.progress_text(c)
-	st.label_settings.font_color = Hud.CORAL if failed else Hud.PAPER
+	st.label_settings.font_color = Ui.CORAL if failed else Ui.PAPER
 	(ui.desc as Label).text = str(c.get("desc", ""))
 	var bar: Hud.Bar = ui.bar
 	bar.value = Game.contracts.progress_ratio(c)
-	bar.color = Hud.CORAL if failed else Hud.GOLD
+	bar.color = Ui.CORAL if failed else Ui.GOLD
 
 
 static func build_dock_panel(hud: Hud, on_accept: Callable, on_rotate: Callable) -> Dictionary:
@@ -543,20 +543,12 @@ static func build_dock_panel(hud: Hud, on_accept: Callable, on_rotate: Callable)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	box.add_child(head)
-	var summary := hud._label("", hud._strong, 17, Hud.LEAF)
+	var summary := Ui.label("", Ui.strong, Ui.TEXT, Ui.LEAF)
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(summary)
 	var rotate_btn := Button.new()
 	rotate_btn.text = "New Board"
-	rotate_btn.focus_mode = Control.FOCUS_NONE
-	rotate_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	rotate_btn.add_theme_font_override("font", hud._strong)
-	rotate_btn.add_theme_font_size_override("font_size", 15)
-	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		rotate_btn.add_theme_color_override(s, Hud.INK)
-	rotate_btn.add_theme_stylebox_override("normal", hud._box(Hud.PAPER_DIM, 14, Vector2(14, 5)))
-	rotate_btn.add_theme_stylebox_override("hover", hud._box(Hud.GOLD, 14, Vector2(14, 5)))
-	rotate_btn.add_theme_stylebox_override("pressed", hud._box(Hud.GOLD.darkened(0.1), 14, Vector2(14, 5)))
+	Ui.style_button(rotate_btn, Ui.strong, Ui.SMALL, Ui.PAPER_DIM, Ui.INK, Ui.R_CONTROL, Vector2(14, 5))
 	rotate_btn.pressed.connect(on_rotate)
 	head.add_child(rotate_btn)
 
@@ -585,15 +577,15 @@ static func build_dock_panel(hud: Hud, on_accept: Callable, on_rotate: Callable)
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top.add_theme_constant_override("separation", 8)
 		col.add_child(top)
-		var icon := hud._icon("fan", 24, Hud.CORAL)
+		var icon := hud._icon("fan", 24, Ui.CORAL)
 		top.add_child(icon)
-		var title := hud._label("", hud._strong, 19, Hud.INK)
+		var title := Ui.label("", Ui.strong, Ui.TEXT, Ui.INK)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(title)
-		var tier := hud._label("STANDARD", hud._strong, 12, Hud.INK)
-		tier.add_theme_stylebox_override("normal", hud._box(Hud.PAPER_DIM, 8, Vector2(8, 2)))
+		var tier := Ui.label("STANDARD", Ui.strong, Ui.CAPTION, Ui.INK)
+		tier.add_theme_stylebox_override("normal", Ui.box(Ui.PAPER_DIM, Ui.R_TAG, Vector2(8, 2)))
 		top.add_child(tier)
-		var desc := hud._label("", hud._body, 15, Hud.INK_SOFT)
+		var desc := Ui.label("", Ui.body, Ui.SMALL, Ui.INK_SOFT)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		col.add_child(desc)
 		var gap := Control.new()
@@ -604,10 +596,10 @@ static func build_dock_panel(hud: Hud, on_accept: Callable, on_rotate: Callable)
 		bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bottom.add_theme_constant_override("separation", 8)
 		col.add_child(bottom)
-		var reward := hud._label("", hud._strong, 17, Hud.LEAF)
+		var reward := Ui.label("", Ui.strong, Ui.TEXT, Ui.LEAF)
 		reward.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bottom.add_child(reward)
-		var action := hud._label("Accept", hud._strong, 16, Hud.CORAL)
+		var action := Ui.label("Accept", Ui.strong, Ui.SMALL, Ui.CORAL_TEXT)
 		bottom.add_child(action)
 		var idx := i
 		b.pressed.connect(func() -> void: on_accept.call(idx))
@@ -641,28 +633,28 @@ static func refresh_dock_panel(hud: Hud, ui: Dictionary, lawn_progress: float) -
 		var tier_str := str(c.get("tier", "easy"))
 		var tier_lbl: Label = card.tier
 		tier_lbl.text = Contracts.tier_label(tier_str)
-		var tier_bg := Hud.CORAL if tier_str == "hard" else (Hud.GOLD if tier_str == "medium" else Hud.PAPER_DIM)
-		tier_lbl.label_settings.font_color = Hud.PAPER if tier_str == "hard" else Hud.INK
-		tier_lbl.add_theme_stylebox_override("normal", hud._box(tier_bg, 8, Vector2(8, 2)))
+		var tier_bg := Ui.CORAL_TEXT if tier_str == "hard" else (Ui.GOLD if tier_str == "medium" else Ui.PAPER_DIM)
+		tier_lbl.label_settings.font_color = Ui.PAPER if tier_str == "hard" else Ui.INK
+		tier_lbl.add_theme_stylebox_override("normal", Ui.box(tier_bg, Ui.R_TAG, Vector2(8, 2)))
 		var act_lbl: Label = card.action
 		if is_done:
 			act_lbl.text = "Completed ✓"
-			act_lbl.label_settings.font_color = Hud.LEAF
+			act_lbl.label_settings.font_color = Ui.LEAF
 		elif is_active:
 			act_lbl.text = "Tracking ✓"
-			act_lbl.label_settings.font_color = Hud.LEAF
+			act_lbl.label_settings.font_color = Ui.LEAF
 		else:
 			act_lbl.text = "Accept"
-			act_lbl.label_settings.font_color = Hud.CORAL
-		(card.content as Control).modulate.a = 0.58 if is_done else 1.0
-		var normal := hud._box(Color("fffaf0") if not is_done else Hud.PAPER_DIM, 20, Vector2.ZERO, 7 if not is_done else 0)
+			act_lbl.label_settings.font_color = Ui.CORAL_TEXT
+		(card.content as Control).modulate.a = Ui.UNAVAILABLE_ALPHA if is_done else 1.0
+		var normal := Ui.box(Ui.CARD if not is_done else Ui.PAPER_DIM, Ui.R_CARD, Vector2.ZERO, 7 if not is_done else 0)
 		if is_active:
 			normal.set_border_width_all(3)
-			normal.border_color = Hud.LEAF
+			normal.border_color = Ui.LEAF
 		var hover := normal.duplicate() as StyleBoxFlat
 		if not is_done:
 			hover.set_border_width_all(3)
-			hover.border_color = Hud.LEAF if is_active else Hud.CORAL
+			hover.border_color = Ui.LEAF if is_active else Ui.CORAL
 		b.add_theme_stylebox_override("normal", normal)
 		b.add_theme_stylebox_override("hover", hover)
 		b.add_theme_stylebox_override("pressed", hover)

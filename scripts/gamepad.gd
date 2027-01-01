@@ -254,13 +254,13 @@ func make_bumper_badge(text: String, font: Font) -> Label:
 	var s := LabelSettings.new()
 	s.font = font
 	s.font_size = 13
-	s.font_color = Hud.PAPER
+	s.font_color = Ui.PAPER
 	lbl.label_settings = s
 	var box := StyleBoxFlat.new()
-	box.bg_color = Hud.INK
+	box.bg_color = Ui.INK
 	box.set_corner_radius_all(9)
 	box.set_border_width_all(2)
-	box.border_color = Hud.GOLD
+	box.border_color = Ui.GOLD
 	box.content_margin_left = 7
 	box.content_margin_right = 7
 	box.content_margin_top = 3
@@ -281,7 +281,7 @@ func focus_ring(radius := 18, bright := false) -> StyleBoxFlat:
 	sb.set_corner_radius_all(radius)
 	sb.corner_detail = 12
 	sb.set_border_width_all(4)
-	sb.border_color = Hud.GOLD if bright else Hud.CORAL
+	sb.border_color = Ui.GOLD if bright else Ui.CORAL
 	sb.expand_margin_left = 3.0
 	sb.expand_margin_right = 3.0
 	sb.expand_margin_top = 3.0
