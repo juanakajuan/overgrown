@@ -38,7 +38,7 @@ func setup(lawn: Lawn) -> void:
 		for y in range(first.y, last.y + 1):
 			for x in range(first.x, last.x + 1):
 				var p := (Vector2(x, y) + Vector2.ONE * 0.5) * Lawn.CELL - Vector2.ONE * Lawn.SIZE / 2
-				var edge := 0.48 + 0.075 * sin(p.dot(Vector2(5, 4)))
+				var edge := (0.48 + 0.075 * sin(p.dot(Vector2(5, 4)))) * Game.prestige.golden_width_scale()
 				if p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) < edge:
 					lawn.cut_data[(y * Lawn.RES + x) * 4 + 3] |= 128
 
@@ -70,7 +70,8 @@ func hint(mower: Mower) -> String:
 		if at.distance_squared_to(center) < 1.6:
 			return "Brush cutter ready" if Game.levels[&"sharp"] else "Keep pushing to clear brush"
 	if mower.gold_area > 0:
-		return "Golden grass   +16 / m²" if Game.levels[&"mulch"] else "Golden grass   +8 / m²"
+		var rate := roundi(8.0 * (2.0 if Game.levels[&"mulch"] else 1.0) * Game.prestige.golden_bonus_multiplier())
+		return "Golden grass   +%d / m²" % rate
 	return ""
 
 

@@ -83,10 +83,18 @@ func _run_standalone() -> void:
 	main.launch()
 	await get_tree().create_timer(0.5).timeout
 	assert(main._battery < 1)
+	menu.season_slider.value = 2
+	menu.tokens_slider.value = 5
+	var battery_before := Game.battery_seconds()
+	menu.perks[&"head_start_battery"].value = 2
+	assert(Game.prestige.season == 2 and Game.prestige.tokens == 5 and Game.prestige.perk_level(&"head_start_battery") == 2)
+	assert(is_equal_approx(Game.battery_seconds() - battery_before, 12.0) and Game.prestige.toughness_bonus() > 0)
+	assert(not menu.dirty and not Game.persist and not Settings.persist)
+	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
 	Settings.save_settings()
 	Game.reset()
 	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))
-	print("PASS standalone preview: save isolation, live rebuild, flight, battery, buddies, docking and reset")
+	print("PASS standalone preview: save isolation, live rebuild, flight, battery, buddies, prestige, docking and reset")
 	main._quit()
 
 
@@ -119,6 +127,13 @@ func _run_inplace() -> void:
 	assert(main.mower.ground().is_equal_approx(pos_before))
 	menu.upgrades[&"buddy"].value = test_buddies
 	assert(main.buddies.size() == test_buddies)
+	var season_before := Game.prestige.season
+	var harvest_before := Game.prestige.perk_level(&"harvest_multiplier")
+	var test_season := 3 if season_before != 3 else 2
+	var test_harvest := 2 if harvest_before != 2 else 1
+	menu.season_slider.value = test_season
+	menu.perks[&"harvest_multiplier"].value = test_harvest
+	assert(Game.prestige.season == test_season and Game.prestige.perk_level(&"harvest_multiplier") == test_harvest and menu.dirty and Game.prestige.toughness_bonus() > 0 and Game.prestige.harvest_coin_multiplier() > 1.0)
 	menu.battery.button_pressed = true
 	assert(main._battery == 1.0)
 	menu._apply()
@@ -133,6 +148,7 @@ func _run_inplace() -> void:
 	menu._restore_run()
 	assert(not get_tree().paused and not menu.dirty and Game.persist and Settings.persist)
 	assert(Game.levels[&"blades"] == blades_before and main.buddies.size() == buddies_before and not menu.badge.visible)
+	assert(Game.prestige.season == season_before and Game.prestige.perk_level(&"harvest_multiplier") == harvest_before and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk())
 	assert(main.mower.ground().is_equal_approx(pos_before) and is_equal_approx(Game.coins, coins_before))
 	assert(main.lawn.cut_cells == cells_before and is_equal_approx(main._battery, bat_before))
 	assert(save == _digest(Game.save_path) and settings == _digest(Settings.config_path))

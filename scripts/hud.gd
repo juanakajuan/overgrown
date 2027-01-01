@@ -5,6 +5,8 @@ extends CanvasLayer
 signal travel_pressed(target: String)
 signal launch_pressed
 signal buy_pressed(id: StringName)
+signal perk_buy_pressed(id: StringName)
+signal next_season_pressed
 signal reset_pressed
 signal quit_pressed
 
@@ -55,6 +57,21 @@ var _hint_done := false
 var _patch_pointer: PatchPointer
 var _cards: Dictionary[StringName, Dictionary] = {}
 var _summary: Label
+var _season_badge: PanelContainer
+var _season_label: Label
+var _shop_tabs: HBoxContainer
+var _tab_upgrades: Button
+var _tab_perks: Button
+var _shop_tab := "upgrades"
+var _upgrades_grid: GridContainer
+var _perks_box: VBoxContainer
+var _perks_summary: Label
+var _perk_cards: Dictionary[StringName, Dictionary] = {}
+var _prestige_btn := Button.new()
+var _prestige_modal: Control
+var _prestige_title: Label
+var _prestige_body: Label
+var _prestige_confirm: Button
 var _next_price := INF
 var _shown_coins := 0.0
 var _time := 0.0
@@ -193,6 +210,7 @@ func _ready() -> void:
 	_build_intro()
 	_build_shop()
 	_build_banner()
+	_build_prestige_modal()
 	_fps_label = _label("", _strong, 17, PAPER, 6)
 	_fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_fps_label.visible = bool(Settings.get_value(&"show_fps"))
@@ -331,6 +349,14 @@ func _build_play() -> void:
 	_patch_pointer = PatchPointer.new()
 	_patch_pointer.font = _strong
 	_play.add_child(_patch_pointer)
+	_season_badge = PanelContainer.new()
+	_season_badge.add_theme_stylebox_override("panel", _box(Color(0.14, 0.17, 0.09, 0.78), 14, Vector2(14, 3)))
+	_season_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pin(_season_badge, _play, Vector2(0.5, 0), Vector2(-170, 88), Vector2(340, 28))
+	_season_label = _label("", _strong, 15, GOLD)
+	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_season_badge.add_child(_season_label)
+	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
 	_play.modulate.a = 0
 
 
@@ -461,14 +487,42 @@ func _build_shop() -> void:
 	head.add_theme_constant_override("separation", 12)
 	_summary = _label("", _body, 20, INK_SOFT)
 	col.add_child(_summary)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 10)
-	col.add_child(grid)
+	_shop_tabs = HBoxContainer.new()
+	_shop_tabs.add_theme_constant_override("separation", 10)
+	col.add_child(_shop_tabs)
+	_tab_upgrades = _tab_button("Upgrades")
+	_tab_upgrades.pressed.connect(func() -> void:
+		Sfx.play("click", -16, 1.1)
+		set_shop_tab("upgrades"))
+	_shop_tabs.add_child(_tab_upgrades)
+	_tab_perks = _tab_button("Season Perks")
+	_tab_perks.pressed.connect(func() -> void:
+		Sfx.play("click", -16, 1.1)
+		set_shop_tab("perks"))
+	_shop_tabs.add_child(_tab_perks)
+	_upgrades_grid = GridContainer.new()
+	_upgrades_grid.columns = 2
+	_upgrades_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_upgrades_grid.add_theme_constant_override("h_separation", 12)
+	_upgrades_grid.add_theme_constant_override("v_separation", 10)
+	col.add_child(_upgrades_grid)
 	for id in Game.UPGRADES:
-		if id not in Game.BUDDY_PARTS: grid.add_child(_card(id))
+		if id not in Game.BUDDY_PARTS: _upgrades_grid.add_child(_card(id))
+	_perks_box = VBoxContainer.new()
+	_perks_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_perks_box.add_theme_constant_override("separation", 12)
+	_perks_box.visible = false
+	col.add_child(_perks_box)
+	_perks_summary = _label("", _strong, 17, LEAF)
+	_perks_box.add_child(_perks_summary)
+	var perks_grid := GridContainer.new()
+	perks_grid.columns = 2
+	perks_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	perks_grid.add_theme_constant_override("h_separation", 12)
+	perks_grid.add_theme_constant_override("v_separation", 10)
+	_perks_box.add_child(perks_grid)
+	for id in Prestige.PERKS:
+		perks_grid.add_child(_perk_card(id))
 	_pin(buddy_panel, _shop, Vector2.ZERO, Vector2(48, 90), Vector2(668, 0))
 	buddy_panel.setup(self)
 	var go := Button.new()
@@ -494,6 +548,18 @@ func _build_shop() -> void:
 	_pin(_travel, _shop, Vector2(0, 1), Vector2(48, -154), Vector2(320, 62))
 	_pin(_travel_alt, _shop, Vector2(0, 1), Vector2(48, -228), Vector2(320, 62))
 	_travel_alt.visible = false
+	_prestige_btn.focus_mode = Control.FOCUS_NONE
+	_prestige_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_prestige_btn.add_theme_font_override("font", _display)
+	_prestige_btn.add_theme_font_size_override("font_size", 25)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_prestige_btn.add_theme_color_override(s, INK)
+	_prestige_btn.add_theme_stylebox_override("normal", _box(GOLD, 24, Vector2(20, 10)))
+	_prestige_btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.1), 24, Vector2(20, 10)))
+	_prestige_btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 24, Vector2(20, 10)))
+	_prestige_btn.pressed.connect(open_prestige_prompt)
+	_pin(_prestige_btn, _shop, Vector2(0, 1), Vector2(48, -302), Vector2(320, 62))
+	_prestige_btn.visible = false
 	var again := Button.new()
 	again.text = "Start over"
 	again.flat = true
@@ -570,6 +636,70 @@ func _card(id: StringName) -> Button:
 	return b
 
 
+func _tab_button(title: String) -> Button:
+	var b := Button.new()
+	b.text = title
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.add_theme_font_override("font", _strong)
+	b.add_theme_font_size_override("font_size", 17)
+	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
+	return b
+
+
+func _perk_card(id: StringName) -> Button:
+	var p := Prestige.PERKS[id]
+	var b := Button.new()
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b.focus_mode = Control.FOCUS_NONE
+	b.pivot_offset = Vector2(145, 80)
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for s: String in ["margin_left", "margin_right"]: m.add_theme_constant_override(s, 15)
+	for s: String in ["margin_top", "margin_bottom"]: m.add_theme_constant_override(s, 10)
+	b.add_child(m)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 2)
+	m.add_child(col)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("separation", 8)
+	col.add_child(top)
+	top.add_child(_icon(p.icon, 26, GOLD.darkened(0.18)))
+	var name_label := _label(p.name, _strong, 19, INK)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_label)
+	var desc := _label(p.desc, _body, 15, INK_SOFT)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(desc)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(gap)
+	var bottom := HBoxContainer.new()
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_theme_constant_override("separation", 7)
+	col.add_child(bottom)
+	var effect := _label("", _strong, 17, LEAF)
+	effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	effect.size_flags_vertical = Control.SIZE_SHRINK_END
+	bottom.add_child(effect)
+	var price := _label("", _display, 22, INK)
+	price.size_flags_vertical = Control.SIZE_SHRINK_END
+	bottom.add_child(price)
+	b.pressed.connect(func() -> void:
+		perk_buy_pressed.emit(id)
+		b.scale = Vector2.ONE * 0.95
+		create_tween().tween_property(b, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		refresh_shop())
+	b.mouse_entered.connect(func() -> void: Sfx.play("click", -20, 1.3))
+	_perk_cards[id] = {button = b, effect = effect, price = price, content = m}
+	return b
+
+
 func refresh_shop() -> void:
 	buddy_panel.refresh()
 	_next_price = INF
@@ -596,6 +726,132 @@ func refresh_shop() -> void:
 		b.add_theme_stylebox_override("hover", hover)
 		b.add_theme_stylebox_override("pressed", hover)
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
+	var show_tabs := Game.prestige.is_perks_tab_visible()
+	_shop_tabs.visible = show_tabs
+	if not show_tabs: _shop_tab = "upgrades"
+	_tab_perks.text = "Season Perks (%d)" % Game.prestige.tokens
+	_style_tabs()
+	_upgrades_grid.visible = _shop_tab == "upgrades"
+	_perks_box.visible = _shop_tab == "perks"
+	_perks_summary.text = "Season %d  ·  %d Season Seeds  ·  Grass +%d%% tough  ·  ×%.2f coins" % [Game.prestige.season, Game.prestige.tokens, roundi(Game.prestige.toughness_bonus() * 100.0), Game.prestige.total_coin_multiplier()]
+	for id in _perk_cards:
+		var c := _perk_cards[id]
+		var b: Button = c.button
+		var maxed := Game.prestige.perk_maxed(id)
+		var can := Game.prestige.can_buy_perk(id)
+		(c.effect as Label).text = Game.prestige.perk_effect_text(id)
+		var price := c.price as Label
+		price.text = "Max" if maxed else "%d seeds" % Game.prestige.perk_cost(id)
+		price.label_settings.font_color = GOLD.darkened(0.25) if maxed else INK
+		(c.content as Control).modulate.a = 0.52 if (not maxed and not can) else 1.0
+		var normal := _box(Color("fffaf0") if can else PAPER_DIM, 20, Vector2.ZERO, 7 if can else 0)
+		var hover := normal.duplicate() as StyleBoxFlat
+		if can:
+			hover.set_border_width_all(3)
+			hover.border_color = GOLD.darkened(0.2)
+		b.add_theme_stylebox_override("normal", normal)
+		b.add_theme_stylebox_override("hover", hover)
+		b.add_theme_stylebox_override("pressed", hover)
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
+	_prestige_btn.visible = Game.prestige.can_prestige()
+	_prestige_btn.text = "Next Season (+%d seeds)" % Game.prestige.next_season_reward()
+
+
+func _style_tabs() -> void:
+	for pair: Array in [[_tab_upgrades, "upgrades"], [_tab_perks, "perks"]]:
+		var btn: Button = pair[0]
+		var active: bool = _shop_tab == pair[1]
+		for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			btn.add_theme_color_override(s, INK if active else INK_SOFT)
+		btn.add_theme_stylebox_override("normal", _box(GOLD if active else PAPER_DIM, 16, Vector2(18, 7)))
+		btn.add_theme_stylebox_override("hover", _box(GOLD.lightened(0.12) if active else PAPER_DIM.lightened(0.05), 16, Vector2(18, 7)))
+		btn.add_theme_stylebox_override("pressed", _box(GOLD.darkened(0.1), 16, Vector2(18, 7)))
+
+
+func set_shop_tab(tab: String) -> void:
+	_shop_tab = "perks" if tab == "perks" else "upgrades"
+	_upgrades_grid.visible = _shop_tab == "upgrades"
+	_perks_box.visible = _shop_tab == "perks"
+	_style_tabs()
+
+
+func get_shop_tab() -> String:
+	return _shop_tab
+
+
+func _build_prestige_modal() -> void:
+	_prestige_modal = Control.new()
+	_prestige_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_prestige_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.add_child(_prestige_modal)
+	var dim := ColorRect.new()
+	dim.color = Color(0.06, 0.07, 0.04, 0.68)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prestige_modal.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(PAPER, 30, Vector2(36, 30), 28))
+	_pin(panel, _prestige_modal, Vector2(0.5, 0.5), Vector2(-320, -215), Vector2(640, 430))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 16)
+	panel.add_child(col)
+	_prestige_title = _label("", _display, 40, INK)
+	col.add_child(_prestige_title)
+	_prestige_body = _label("", _body, 20, INK_SOFT)
+	_prestige_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prestige_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(_prestige_body)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	col.add_child(row)
+	var cancel := Button.new()
+	cancel.text = "Not yet"
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel.custom_minimum_size.y = 62
+	cancel.focus_mode = Control.FOCUS_NONE
+	cancel.add_theme_font_override("font", _display)
+	cancel.add_theme_font_size_override("font_size", 25)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		cancel.add_theme_color_override(s, INK)
+	cancel.add_theme_stylebox_override("normal", _box(PAPER_DIM, 22, Vector2(20, 10)))
+	cancel.add_theme_stylebox_override("hover", _box(PAPER_DIM.lightened(0.08), 22, Vector2(20, 10)))
+	cancel.add_theme_stylebox_override("pressed", _box(PAPER_DIM.darkened(0.08), 22, Vector2(20, 10)))
+	cancel.pressed.connect(close_prestige_prompt)
+	row.add_child(cancel)
+	_prestige_confirm = Button.new()
+	_prestige_confirm.text = "Next Season"
+	_prestige_confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prestige_confirm.custom_minimum_size.y = 62
+	_prestige_confirm.focus_mode = Control.FOCUS_NONE
+	_prestige_confirm.add_theme_font_override("font", _display)
+	_prestige_confirm.add_theme_font_size_override("font_size", 25)
+	for s: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_prestige_confirm.add_theme_color_override(s, PAPER)
+	_prestige_confirm.add_theme_stylebox_override("normal", _box(CORAL, 22, Vector2(20, 10)))
+	_prestige_confirm.add_theme_stylebox_override("hover", _box(CORAL.lightened(0.10), 22, Vector2(20, 10)))
+	_prestige_confirm.add_theme_stylebox_override("pressed", _box(CORAL.darkened(0.12), 22, Vector2(20, 10)))
+	_prestige_confirm.pressed.connect(next_season_pressed.emit)
+	row.add_child(_prestige_confirm)
+	_prestige_modal.visible = false
+
+
+func open_prestige_prompt() -> void:
+	if _prestige_modal == null: return
+	var next := Game.prestige.season + 1
+	var tough := minf(0.45, float(next - 1) * 0.12)
+	var coins := 1.0 + float(next - 1) * 0.35
+	_prestige_title.text = "Begin Season %d?" % next
+	_prestige_confirm.text = "Start Season %d" % next
+	_prestige_body.text = "The lawns regrow and every coin and upgrade resets. Your permanent perks stay, and you bank +%d Season Seeds.\n\nGrass grows %d%% tougher and every coin pays ×%.2f. Three restored lawns unlock the season again." % [Game.prestige.next_season_reward(), roundi(tough * 100.0), coins]
+	_prestige_modal.visible = true
+
+
+func close_prestige_prompt() -> void:
+	if _prestige_modal: _prestige_modal.visible = false
+
+
+func is_prestige_prompt_open() -> bool:
+	return _prestige_modal != null and _prestige_modal.visible
 
 
 func show_intro(returning: bool) -> void:
@@ -708,6 +964,8 @@ func tick(dt: float, coins: float, battery: float, flow: float, progress: float)
 	_battery_bar.color = CORAL if low else PAPER
 	_battery_icon.modulate = CORAL if low and fmod(_time, 0.5) < 0.25 else PAPER
 	_progress_bar.value = progress
+	_season_badge.visible = Game.prestige.season > 1 or Game.prestige.tokens > 0 or Game.prestige.has_any_perk()
+	_season_label.text = "Season %d  ·  ×%.2f coins  ·  %d seeds" % [Game.prestige.season, Game.prestige.total_coin_multiplier(), Game.prestige.tokens]
 	var title := Game.lawn_title(Game.lawn_id)
 	if progress >= 1.0:
 		_progress_label.text = title + "  100%"
