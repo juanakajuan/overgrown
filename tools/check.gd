@@ -232,6 +232,7 @@ func _run() -> void:
 	await _gamepad()
 	await _integration_audit()
 	await _buddy_personalities()
+	await _achievements()
 	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -1995,3 +1996,177 @@ func _integration_audit() -> void:
 		and is_equal_approx(float(Game.lawn_progress["pond"]), 0.0)
 		and main.mower._kit._eco_lamps.is_empty()
 		and is_equal_approx(wheel_l.scale.x, 1.0))
+
+
+func _achievements() -> void:
+	# 1. Catalog has all 18 Steam-ready achievements with required metadata.
+	var ids: Array[StringName] = []
+	var valid_meta := Achievements.CATALOG.size() == 18
+	for entry in Achievements.CATALOG:
+		if not entry.has_all(["id", "title", "desc", "category", "icon"]):
+			valid_meta = false
+		if entry.id in ids:
+			valid_meta = false
+		ids.append(entry.id)
+	expect("achievements catalog defines 18 unique Steam-ready entries with metadata", valid_meta)
+
+	# 2. Unlock API, toast emission, non-blocking mouse filter, and z-order below Settings/Fade.
+	Game.clear_state()
+	main.hud._achievement_toast.hide_now()
+	var emitted: Array[StringName] = []
+	var on_unlock := func(id: StringName) -> void: emitted.append(id)
+	Game.achievement_unlocked.connect(on_unlock)
+	var first_ok := Achievements.unlock(&"first_cut")
+	var dup_ok := Achievements.unlock(&"first_cut")
+	await get_tree().process_frame
+	var toast: Achievements.ToastOverlay = main.hud._achievement_toast
+	expect("Achievements.unlock unlocks once, emits signal, and shows non-blocking toast below Settings/Fade",
+		first_ok and not dup_ok and emitted == [&"first_cut"]
+		and toast.is_showing() and toast.current_id() == &"first_cut"
+		and toast.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		and toast.z_index < main.hud._settings_menu.z_index
+		and toast.z_index < main.hud._fade.z_index)
+	Game.achievement_unlocked.disconnect(on_unlock)
+	toast.hide_now()
+
+	# 3. Gameplay & state triggers unlock all remaining achievements.
+	Game.achievements.begin_trip()
+	Game.achievements.record_mowed(1.2, true)
+	Game.achievements.tick_trip(main.mower, main.lawn, Game.max_flow())
+	Game.achievements.finish_trip()
+	Game.achievements.record_bramble_cut(5)
+	Game.achievements.record_reed_harvest(5)
+	Game.achievements.record_solar_pad()
+	Game.achievements.record_snapshot()
+	Game.levels[&"buddy"] = 2
+	Game.set_buddy_style(0, &"mint_leaf", &"straw_hat")
+	Game.cosmetics.unlock_all = true
+	Game.cosmetics.equip(&"paint", &"orchard_red")
+	Game.cosmetics.equip(&"topper", &"sprout_leaf")
+	Game.contracts.completed_count = 3
+	for entry in Game.journal.entries_for_category(&"milestones"):
+		Game.journal.discover(entry.id, true)
+	Game.prestige.unlock_all_for_prestige()
+	Game.prestige.season = 2
+	Achievements.check_state(true)
+	expect("all 18 achievements unlock through gameplay and state hooks",
+		Game.achievements.total_progress() == Vector2i(18, 18))
+	Game.cosmetics.unlock_all = false
+
+	# 4. Legacy save without achievements key silently backfills already-earned milestones.
+	var prev_persist := Game.persist
+	var prev_path := Game.save_path
+	Game.persist = true
+	var legacy_path := "user://check_ach_legacy.json"
+	Game.save_path = legacy_path
+	SaveSlots.remove_files(legacy_path)
+	var legacy_payload := JSON.stringify({
+		coins = 500.0,
+		levels = {blades = 3, buddy = 2},
+		found = ["gnome"],
+		runs = 6,
+		orchard = false,
+		orchard_unlocked = true,
+		pond_unlocked = true,
+		greenhouse_unlocked = false,
+		lawn = "front",
+		unlocked = ["front", "orchard", "pond"],
+		lawn_progress = {front = 0.99, orchard = 0.98, pond = 0.20, greenhouse = 0.0},
+		buddy_styles = [{paint = "buttercup", hat = "straw_hat"}, {paint = "sky_blue", hat = "none"}],
+		prestige = {season = 2, tokens = 1, total_tokens_earned = 1, completed_lawns = ["front", "orchard"], perks = {}},
+		contracts = {completed_count = 3, board = [], active_id = "", board_lawn = "", rotation_seed = 1},
+	})
+	SaveSlots.write_atomic(legacy_path, legacy_payload)
+	toast.hide_now()
+	var silent_emits := 0
+	var count_emit := func(_id: StringName) -> void: silent_emits += 1
+	Game.achievement_unlocked.connect(count_emit)
+	Game.load_game()
+	Game.achievement_unlocked.disconnect(count_emit)
+	expect("legacy save silently backfills earned achievements without spamming toasts",
+		silent_emits == 0 and not toast.is_showing()
+		and Game.achievements.is_unlocked(&"first_cut")
+		and Game.achievements.is_unlocked(&"front_restored")
+		and Game.achievements.is_unlocked(&"orchard_harvest")
+		and Game.achievements.is_unlocked(&"bramble_buster")
+		and Game.achievements.is_unlocked(&"buddy_squad")
+		and Game.achievements.is_unlocked(&"contract_pro")
+		and Game.achievements.is_unlocked(&"next_season")
+		and not Game.achievements.is_unlocked(&"greenhouse_finale")
+		and not Game.achievements.is_unlocked(&"shutterbug"))
+	SaveSlots.remove_files(legacy_path)
+
+	# 5. Save-slot isolation & atomic .bak recovery for achievements.
+	var prev_dir := SaveSlots.base_dir
+	SaveSlots.base_dir = "user://check_ach_slots"
+	for s in SaveSlots.SLOT_COUNT: SaveSlots.delete_slot(s + 1)
+	Game.select_slot(1)
+	Game.clear_state()
+	Achievements.unlock(&"first_cut", true)
+	Achievements.unlock(&"shutterbug", true)
+	Game.save_game(main.lawn.cut_data, 0.2)
+	# Write a second save to Slot 1 so .bak is created.
+	Achievements.unlock(&"weatherproof", true)
+	Game.save_game(main.lawn.cut_data, 0.25)
+
+	Game.select_slot(2)
+	Game.clear_state()
+	Achievements.unlock(&"solar_powered", true)
+	Game.save_game(main.lawn.cut_data, 0.1)
+
+	Game.select_slot(1)
+	Game.load_game()
+	expect("Slot 1 achievements persist and stay isolated from Slot 2",
+		Game.achievements.is_unlocked(&"shutterbug")
+		and Game.achievements.is_unlocked(&"weatherproof")
+		and not Game.achievements.is_unlocked(&"solar_powered"))
+	Game.select_slot(2)
+	Game.load_game()
+	expect("Slot 2 achievements persist and stay isolated from Slot 1",
+		Game.achievements.is_unlocked(&"solar_powered")
+		and not Game.achievements.is_unlocked(&"shutterbug"))
+
+	# Corrupt Slot 1 primary save and verify .bak recovers prior achievements.
+	var s1_path := SaveSlots.slot_path(1)
+	var cf := FileAccess.open(s1_path, FileAccess.WRITE)
+	cf.store_string("{corrupt")
+	cf.close()
+	Game.select_slot(1)
+	Game.load_game()
+	expect("corrupt primary save recovers achievements from atomic .bak",
+		Game.achievements.is_unlocked(&"first_cut") and Game.achievements.is_unlocked(&"shutterbug"))
+	for s in SaveSlots.SLOT_COUNT: SaveSlots.delete_slot(s + 1)
+	SaveSlots.base_dir = prev_dir
+	Game.save_path = prev_path
+	Game.persist = prev_persist
+
+	# 6. 1280x720 Trophy Shelf layout & gamepad focus inside Garden Journal.
+	var win := get_window()
+	var prev_win_size := win.size
+	var vp_prev := win.content_scale_size
+	win.size = Vector2i(1280, 720)
+	win.content_scale_size = Vector2i(1280, 720)
+	main.hud.apply_layout(Vector2(1280, 720))
+	Gamepad.set_device_gamepad(true)
+	main.hud.open_journal(&"trophies")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var panel: JournalPanel = main.hud._journal_panel
+	var cr := panel.card_rect()
+	var tabs_fit := true
+	for btn: Button in panel._tab_buttons.values():
+		var br := btn.get_global_rect()
+		if br.position.x < cr.position.x - 1.0 or br.end.x > cr.end.x + 1.0:
+			tabs_fit = false
+	expect("Trophy Shelf tab fits 1280x720 with all 5 tabs inside card and gamepad focus",
+		panel.get_active_tab() == &"trophies"
+		and cr.position.x >= 0.0 and cr.position.y >= 0.0
+		and cr.end.x <= 1280.0 and cr.end.y <= 720.0
+		and tabs_fit
+		and Gamepad.is_focus_inside(panel))
+	main.hud.close_journal()
+	Gamepad.set_device_gamepad(false)
+	win.size = prev_win_size
+	win.content_scale_size = vp_prev
+	main.hud.apply_layout(Vector2(vp_prev))
+	toast.hide_now()
