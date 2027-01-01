@@ -300,24 +300,20 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 		var mask: PackedByteArray = masks[id]
 		if not mask.is_empty():
 			lawns[id] = {mask = Marshalls.raw_to_base64(mask.compress(FileAccess.COMPRESSION_ZSTD)), mask_size = mask.size()}
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
-	if f == null: return
-	f.store_string(JSON.stringify({
+	var payload := JSON.stringify({
 		coins = coins, levels = levels, found = found, runs = runs,
 		hints_done = hints_done,
 		buddy_modes = buddy_modes, orchard = orchard, orchard_unlocked = orchard_unlocked,
 		pond_unlocked = pond_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
 		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
-		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()}))
+		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict()})
+	SaveSlots.write_atomic(save_path, payload)
 
 
 func load_game() -> PackedByteArray:
 	if not persist: return PackedByteArray()
-	if not FileAccess.file_exists(save_path):
-		clear_state()
-		return PackedByteArray()
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if data is not Dictionary or not data.has_all(["coins", "levels", "found", "runs"]):
+	var data := SaveSlots.read_save_dict(save_path)
+	if data.is_empty():
 		clear_state()
 		return PackedByteArray()
 	prestige.from_dict(data.get("prestige", null))
@@ -428,5 +424,5 @@ func clear_state() -> void:
 
 func reset() -> void:
 	clear_state()
-	if persist and FileAccess.file_exists(save_path):
-		DirAccess.remove_absolute(save_path)
+	if persist:
+		SaveSlots.remove_files(save_path)
