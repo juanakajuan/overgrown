@@ -58,7 +58,7 @@ func _run_standalone() -> void:
 	menu.progress.value = 100
 	for slider in menu.upgrades.values(): slider.value = slider.max_value
 	menu.fly.button_pressed = false
-	assert(Game.orchard and main._won and main.lawn.progress() == 1 and main.buddies.size() == 2)
+	assert(Game.orchard and main._won and main.lawn.progress() == 1 and main.buddies.size() == 3)
 	assert(main.buddies[0].speed_scale == Game.buddy_scale(&"buddy_motor"))
 	await get_tree().process_frame
 	await _snap("menu")
@@ -90,6 +90,17 @@ func _run_standalone() -> void:
 	_press_key(KEY_ESCAPE, false)
 	await get_tree().create_timer(0.2).timeout
 	await _snap("greenhouse")
+	_press_key(KEY_F3, true)
+	await get_tree().process_frame
+	menu.lawn_choice.select(4)
+	menu.lawn_choice.item_selected.emit(4)
+	menu.progress.value = 100
+	menu.upgrades[&"turbo_mulcher"].value = 3
+	assert(Game.is_vineyard() and main._won and main.lawn.progress() == 1 and Game.levels[&"turbo_mulcher"] == 3 and Game.vineyard_unlocked and main.garden.vineyard._roses.visible_instance_count > 0 and main.garden.vineyard._bees.visible_instance_count > 0 and main.garden.vineyard._swallows.visible_instance_count > 0)
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
+	await get_tree().create_timer(0.2).timeout
+	await _snap("vineyard")
 	await main._power_down()
 	assert(main.state == main.State.DOCKED)
 	menu._toggle(true)

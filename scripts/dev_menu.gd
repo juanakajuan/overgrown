@@ -91,6 +91,7 @@ func _ready() -> void:
 	lawn_choice.add_item("Orchard")
 	lawn_choice.add_item("The Pond")
 	lawn_choice.add_item("The Greenhouse")
+	lawn_choice.add_item("The Vineyard")
 	lawn_choice.item_selected.connect(_on_lawn_selected)
 	left.add_child(lawn_choice)
 	_slider(left, "Restoration", progress, 100)
@@ -251,7 +252,7 @@ func _ready() -> void:
 	golden_slider.value_changed.connect(_on_golden_changed)
 	right.add_child(HSeparator.new())
 	right.add_child(Ui.label("Adaptive Music", Ui.strong, Ui.LEAD, Ui.INK))
-	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond", "The Greenhouse"]:
+	for item in ["Auto (By Lawn)", "Front Lawn", "The Orchard", "The Pond", "The Greenhouse", "The Vineyard"]:
 		music_choice.add_item(item)
 	music_choice.item_selected.connect(_on_music_selected)
 	right.add_child(music_choice)
@@ -352,6 +353,7 @@ func _capture_snapshot() -> void:
 		orchard_unlocked = Game.orchard_unlocked,
 		pond_unlocked = Game.pond_unlocked,
 		greenhouse_unlocked = Game.greenhouse_unlocked,
+		vineyard_unlocked = Game.vineyard_unlocked,
 		masks = saved_masks,
 		coins = Game.coins,
 		levels = Game.levels.duplicate(),
@@ -410,7 +412,9 @@ func _on_lawn_selected(idx: int) -> void:
 	_mark_dirty()
 	Game.masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
 	Game.lawn_id = next_lawn
-	if next_lawn == "greenhouse":
+	if next_lawn == "vineyard":
+		Game.unlock_vineyard()
+	elif next_lawn == "greenhouse":
 		Game.unlock_greenhouse()
 	elif next_lawn == "pond":
 		Game.unlock_pond()
@@ -448,7 +452,10 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	var tier := int(u.get("tier", 1))
 	var t2_cap := int(u.get("t2_cap", u.cap))
 	var t3_cap := int(u.get("t3_cap", t2_cap))
-	if (tier >= 4 and level > 0) or (u.has("t4_cap") and level > t3_cap):
+	var t4_cap := int(u.get("t4_cap", t3_cap))
+	if (tier >= 5 and level > 0) or (u.has("t5_cap") and level > t4_cap):
+		Game.unlock_vineyard()
+	elif (tier >= 4 and level > 0) or (u.has("t4_cap") and level > t3_cap):
 		Game.unlock_greenhouse()
 	elif (tier >= 3 and level > 0) or (u.has("t3_cap") and level > t2_cap):
 		Game.unlock_pond()
@@ -661,7 +668,7 @@ func _on_golden_changed(val: float) -> void:
 func _on_music_selected(idx: int) -> void:
 	if _syncing: return
 	_mark_dirty()
-	var ids: Array[StringName] = [&"", &"front", &"orchard", &"pond", &"greenhouse"]
+	var ids: Array[StringName] = [&"", &"front", &"orchard", &"pond", &"greenhouse", &"vineyard"]
 	Music.set_track_override(ids[clampi(idx, 0, ids.size() - 1)], 0.6)
 	if music_status:
 		music_status.text = Music.status_summary()
@@ -1222,7 +1229,8 @@ func _apply_configured() -> void:
 	Game.reset()
 	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
 	Game.unlock_lawn(Game.lawn_id)
-	if Game.is_greenhouse(): Game.unlock_greenhouse()
+	if Game.is_vineyard(): Game.unlock_vineyard()
+	elif Game.is_greenhouse(): Game.unlock_greenhouse()
 	elif Game.is_pond(): Game.unlock_pond()
 	for id in upgrades:
 		var lvl := int(upgrades[id].value)
@@ -1231,7 +1239,10 @@ func _apply_configured() -> void:
 		var tier := int(u.get("tier", 1))
 		var t2_cap := int(u.get("t2_cap", u.cap))
 		var t3_cap := int(u.get("t3_cap", t2_cap))
-		if (tier >= 4 and lvl > 0) or (u.has("t4_cap") and lvl > t3_cap):
+		var t4_cap := int(u.get("t4_cap", t3_cap))
+		if (tier >= 5 and lvl > 0) or (u.has("t5_cap") and lvl > t4_cap):
+			Game.unlock_vineyard()
+		elif (tier >= 4 and lvl > 0) or (u.has("t4_cap") and lvl > t3_cap):
 			Game.unlock_greenhouse()
 		elif (tier >= 3 and lvl > 0) or (u.has("t3_cap") and lvl > t2_cap):
 			Game.unlock_pond()
@@ -1339,7 +1350,7 @@ func _toggle(open: bool) -> void:
 	if main.weather:
 		weather_choice.selected = main.weather.override_state + 1
 		golden_slider.value = -1 if main.weather.golden_override < 0.0 else roundi(main.weather.golden_override * 100.0)
-	var m_ids: Array[StringName] = [&"", &"front", &"orchard", &"pond", &"greenhouse"]
+	var m_ids: Array[StringName] = [&"", &"front", &"orchard", &"pond", &"greenhouse", &"vineyard"]
 	music_choice.selected = maxi(0, m_ids.find(Music.track_override))
 	if music_status:
 		music_status.text = Music.status_summary()
@@ -1363,6 +1374,7 @@ func _restore_run() -> void:
 	Game.orchard_unlocked = _snapshot.orchard_unlocked
 	Game.pond_unlocked = _snapshot.pond_unlocked
 	Game.greenhouse_unlocked = _snapshot.greenhouse_unlocked
+	Game.vineyard_unlocked = _snapshot.vineyard_unlocked
 	for id: String in Game.masks:
 		Game.masks[id] = (_snapshot.masks[id] as PackedByteArray).duplicate()
 	Game.coins = _snapshot.coins
