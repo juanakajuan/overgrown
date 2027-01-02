@@ -138,13 +138,14 @@ func _fit(id := &"") -> void:
 			blade.rotation = Vector3(-PI / 2, side * 0.48, 0)
 	var canopy := Game.levels[&"solar_canopy"]
 	if canopy:
-		# Elevated brass-framed photovoltaic solar canopy over the mower shell.
-		var canopy_y := 0.335 + 0.01 * mini(canopy, 4)
+		# Mount the canopy over the visor so the planter stays open.
+		var canopy_z := -0.16
+		var canopy_y := 0.395 + 0.01 * mini(canopy, 4)
 		var cw := 0.34 + 0.025 * canopy
-		var cl := 0.40 + 0.025 * canopy
+		var cl := 0.16 + 0.01 * canopy
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:
-				var strut := _rod(Vector3(sx * (cw * 0.42), canopy_y - 0.075, sz * (cl * 0.36) + 0.02), 0.15, 0.011, BRASS)
+				var strut := _rod(Vector3(sx * 0.125, (canopy_y + 0.27) * 0.5, sz * (cl * 0.36) + canopy_z), canopy_y - 0.27, 0.011, BRASS)
 				strut.rotation = Vector3.ZERO
 		var frame := MeshInstance3D.new()
 		var fbox := BoxMesh.new()
@@ -155,7 +156,7 @@ func _fit(id := &"") -> void:
 		fmat.roughness = 0.28
 		frame.material_override = fmat
 		frame.mesh = fbox
-		frame.position = Vector3(0.0, canopy_y, 0.02)
+		frame.position = Vector3(0.0, canopy_y, canopy_z)
 		add_child(frame)
 		var panel := MeshInstance3D.new()
 		var pbox := BoxMesh.new()
@@ -169,7 +170,7 @@ func _fit(id := &"") -> void:
 		pmat.emission_energy_multiplier = 0.7
 		panel.material_override = pmat
 		panel.mesh = pbox
-		panel.position = Vector3(0.0, canopy_y + 0.012, 0.02)
+		panel.position = Vector3(0.0, canopy_y + 0.012, canopy_z)
 		add_child(panel)
 		_solar_lamps.append(pmat)
 	var model := get_parent() as Node3D

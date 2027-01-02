@@ -751,6 +751,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var preview_hint := ""
 	var viewport_override := Vector2i.ZERO
 	var mower_override := Vector2.INF
+	var shell := Mower.DEFAULT_SHELL
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
 	var buddy_mode_overrides: Dictionary[int, String] = {}
@@ -925,6 +926,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 			"--viewport" when value.split("x").size() == 2 and value.split("x")[0].is_valid_int() and value.split("x")[1].is_valid_int():
 				var parts := value.split("x")
 				viewport_override = Vector2i(int(parts[0]), int(parts[1]))
+			"--shell" when value in ["clover", "rivet", "pip", "basil"]:
+				shell = value
 			"--mower" when value.split(",").size() == 2 and value.split(",")[0].is_valid_float() and value.split(",")[1].is_valid_float():
 				var mp := value.split(",")
 				mower_override = Vector2(float(mp[0]), float(mp[1]))
@@ -950,6 +953,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	_syncing = false
 	if not configured: return {ok = true, configured = false}
 	_apply_configured()
+	main.mower.set_shell(shell)
 	Game.prestige.season = maxi(1, int(season_slider.value))
 	Game.prestige.tokens = maxi(0, int(tokens_slider.value))
 	Game.prestige.total_tokens_earned = maxi(Game.prestige.total_tokens_earned, Game.prestige.tokens)
