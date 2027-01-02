@@ -1,8 +1,11 @@
 class_name Greenhouse
 extends Node3D
-## Lawn 4: The Greenhouse (Botanical Estate). Glasshouse perimeter & vaulted arches,
-## cobblestone conservatory walkways, raised planter beds, tangled ivy vines,
-## mid-lawn solar recharge pads, hidden heirloom treasures, and conservatory wildlife.
+## Lawn 4: The Greenhouse (Botanical Estate). Glasshouse perimeter & vaulted arches
+## built with CC0 Poly Haven 2K PBR textures (metal_plate_02, white_sandstone_blocks_02,
+## sandstone_blocks_05, farm_soil) and CC0 3D models (fern_02, potted_plant_01/02/04,
+## planter_pot_clay, shrub_03, flower_gazania, flower_heliophila, brass_vase_03,
+## street_lamp_01, watering_can_metal_01), cobblestone conservatory walkways, raised
+## planter beds, tangled ivy vines, mid-lawn solar recharge pads, and wildlife.
 
 const HALF := 18.0
 const SIZE := 42.0
@@ -63,18 +66,19 @@ var _pad_sparks: Array[GPUParticles3D] = []
 var _pad_glow: Array[float] = []
 var _heirlooms: MultiMesh
 var _heirloom_spots: Array[Transform3D] = []
+var _heirloom_blue: MultiMesh
+var _heirloom_blue_spots: Array[Transform3D] = []
 var _hummingbirds: MultiMesh
 var _hb_haunts: Array[Vector2] = []
 var _hb_basis := Basis.IDENTITY
 var _luna_moths: MultiMesh
 var _moth_haunts: Array[Vector2] = []
 var _moth_basis := Basis.IDENTITY
-var _surface := SurfaceTool.new()
-var _faces: PackedVector3Array
 
 static var _vine_fern: Dictionary = {}
 static var _vine_peri: Dictionary = {}
 static var _vine_branch: Dictionary = {}
+static var _vine_shrub: Dictionary = {}
 
 
 static func _sd_box(p: Vector2, center: Vector2, half_extents: Vector2) -> float:
@@ -152,43 +156,69 @@ func setup(lawn: Lawn) -> void:
 	_process(0.0)
 
 
-func _iron_mat() -> StandardMaterial3D:
+func _pbr_mat(tex_id: String, tint := Color.WHITE, uv_scale := 0.55, normal_scale := 0.90, rough := 1.0, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color("1f332c")
-	m.metallic = 0.62
-	m.roughness = 0.38
+	var base := "res://assets/textures/%s/%s" % [tex_id, tex_id]
+	m.albedo_color = tint
+	m.albedo_texture = load(base + "_diff.jpg")
+	m.normal_enabled = true
+	m.normal_texture = load(base + "_nor.jpg")
+	m.normal_scale = normal_scale
+	var arm: Texture2D = load(base + "_arm.jpg")
+	if arm:
+		m.ao_enabled = true
+		m.ao_texture = arm
+		m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		m.roughness = rough
+		m.roughness_texture = arm
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		m.metallic = metal
+		m.metallic_texture = arm
+		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	else:
+		m.roughness = rough
+		m.metallic = metal
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * uv_scale
 	return m
+
+
+func _iron_mat() -> StandardMaterial3D:
+	return _pbr_mat("metal_plate_02", Color("324f45"), 0.75, 0.85, 0.72, 0.82)
+
+
+func _brass_mat() -> StandardMaterial3D:
+	return _pbr_mat("metal_plate_02", Color("d4a44c"), 1.10, 0.65, 0.52, 0.92)
 
 
 func _glass_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.80, 0.95, 0.92, 0.22)
+	m.albedo_color = Color(0.76, 0.94, 0.91, 0.11)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 0.08
-	m.metallic = 0.10
+	m.roughness = 0.06
+	m.metallic = 0.08
 	m.metallic_specular = 0.85
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.clearcoat_enabled = true
+	m.clearcoat = 0.65
+	m.clearcoat_roughness = 0.06
+	m.cull_mode = BaseMaterial3D.CULL_BACK
 	return m
 
 
-func _stone_mat(tint: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = tint
-	m.albedo_texture = load("res://assets/textures/cobblestone_floor_08/cobblestone_floor_08_diff.jpg")
-	m.normal_enabled = true
-	m.normal_texture = load("res://assets/textures/cobblestone_floor_08/cobblestone_floor_08_nor.jpg")
-	m.normal_scale = 0.75
-	m.roughness = 0.85
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.65, 0.65, 0.65)
-	return m
+func _stone_mat(tint := Color("f0e7d8"), tex_id := "white_sandstone_blocks_02", uv_scale := 0.42) -> StandardMaterial3D:
+	return _pbr_mat(tex_id, tint, uv_scale, 0.92, 0.96, 0.0)
+
+
+func _soil_mat() -> StandardMaterial3D:
+	return _pbr_mat("farm_soil", Color("b8a287"), 0.85, 1.0, 1.0, 0.0)
 
 
 func _build_glasshouse() -> void:
 	if DisplayServer.get_name() == "headless": return
 	var iron := _iron_mat()
 	var glass := _glass_mat()
-	var plinth := _stone_mat(Color("d9cfbe"))
+	var plinth := _stone_mat(Color("f0e8da"), "white_sandstone_blocks_02", 0.42)
+	var coping := _stone_mat(Color("e8decc"), "sandstone_blocks_05", 0.65)
 	var edge := HALF + 0.35
 	var wall_h := 3.6
 	var plinth_h := 0.55
@@ -279,6 +309,27 @@ func _build_glasshouse() -> void:
 			rib.rotation.z = atan2(seg_vec.y, seg_vec.x)
 			add_child(rib)
 
+	# Flanking sandstone conservatory entrance piers at south & north gates topped with CC0 urns.
+	for gz: float in [-edge, edge]:
+		for gx: float in [-1.88, 1.88]:
+			var pier := MeshInstance3D.new()
+			var pmesh := BoxMesh.new()
+			pmesh.size = Vector3(0.56, 1.55, 0.56)
+			pier.mesh = pmesh
+			pier.material_override = plinth
+			pier.position = Vector3(gx, 0.775, gz)
+			add_child(pier)
+
+			var cap := MeshInstance3D.new()
+			var cmesh := BoxMesh.new()
+			cmesh.size = Vector3(0.68, 0.12, 0.68)
+			cap.mesh = cmesh
+			cap.material_override = coping
+			cap.position = Vector3(gx, 1.61, gz)
+			add_child(cap)
+
+			Props.spawn("antique_ceramic_vase_01", self, Vector3(gx, 1.67, gz), gx * 14.0 + gz, 1.35)
+
 	# Central ridge beam and sunlit skylight ribbon along the conservatory apex.
 	var ridge := MeshInstance3D.new()
 	var ridge_mesh := BoxMesh.new()
@@ -302,12 +353,11 @@ func _build_glasshouse() -> void:
 
 func _build_planter_beds() -> void:
 	if DisplayServer.get_name() == "headless": return
-	var stone := _stone_mat(Color("cfc4b0"))
+	var stone := _stone_mat(Color("e8dcc8"), "sandstone_blocks_05", 0.55)
 	var cap_mat := _iron_mat()
-	var soil_mat := StandardMaterial3D.new()
-	soil_mat.albedo_color = Color("3b2a1c")
-	soil_mat.roughness = 0.96
+	var soil_mat := _soil_mat()
 	var fern_part := Props.meshes("res://assets/models/fern_02/fern_02.gltf")[2]
+	var bed_idx := 0
 	for rect in PLANTER_BEDS:
 		var c := rect.get_center()
 		var wall := MeshInstance3D.new()
@@ -334,12 +384,18 @@ func _build_planter_beds() -> void:
 		soil.position = Vector3(c.x, 0.48, c.y)
 		add_child(soil)
 
+		# Lush CC0 ferns & conservatory potted specimens nested inside each raised planter bed.
 		for k in 3:
-			var fx := lerpf(rect.position.x + 0.7, rect.end.x - 0.7, float(k) / 2.0)
+			var fx := lerpf(rect.position.x + 0.85, rect.end.x - 0.85, float(k) / 2.0)
 			var fern := MeshInstance3D.new()
 			fern.mesh = fern_part.mesh
-			fern.transform = Transform3D(Basis(Vector3.UP, k * 2.1).scaled(Vector3.ONE * 1.15) * (fern_part.basis as Basis), Vector3(fx, 0.49, c.y))
+			fern.transform = Transform3D(Basis(Vector3.UP, k * 2.1 + bed_idx * 0.9).scaled(Vector3.ONE * 1.25) * (fern_part.basis as Basis), Vector3(fx, 0.51, c.y))
 			add_child(fern)
+		var end_model := "potted_plant_01" if bed_idx % 2 == 0 else "potted_plant_02"
+		Props.spawn(end_model, self, Vector3(rect.position.x + 0.52, 0.51, c.y - 0.42), bed_idx * 55.0 + 20.0, 0.92)
+		Props.spawn("potted_plant_04", self, Vector3(rect.end.x - 0.52, 0.51, c.y + 0.42), bed_idx * 70.0 + 135.0, 0.88)
+		Props.spawn("planter_pot_clay", self, Vector3(rect.end.x - 0.56, 0.51, c.y - 0.46), bed_idx * 40.0, 0.72)
+		bed_idx += 1
 
 
 func _build_solar_pads() -> void:
@@ -348,10 +404,7 @@ func _build_solar_pads() -> void:
 	_pad_sparks.clear()
 	_pad_glow.clear()
 	var headless := DisplayServer.get_name() == "headless"
-	var bezel_mat := StandardMaterial3D.new()
-	bezel_mat.albedo_color = Color("b88b3a")
-	bezel_mat.metallic = 0.72
-	bezel_mat.roughness = 0.28
+	var bezel_mat := _brass_mat()
 
 	for i in SOLAR_PADS.size():
 		var p := SOLAR_PADS[i]
@@ -419,8 +472,24 @@ func _build_solar_pads() -> void:
 
 func _build_corner_props() -> void:
 	if DisplayServer.get_name() == "headless": return
-	for corner: Vector2 in [Vector2(-15.2, 15.2), Vector2(15.2, 15.2), Vector2(-15.2, -15.2), Vector2(15.2, -15.2)]:
+	var corners: Array[Vector2] = [Vector2(-15.2, 15.2), Vector2(15.2, 15.2), Vector2(-15.2, -15.2), Vector2(15.2, -15.2)]
+	for i in corners.size():
+		var corner := corners[i]
 		Props.spawn("street_lamp_01", self, Vector3(corner.x, 0.0, corner.y), corner.x * 15.0 + corner.y, 0.72)
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(corner.x, 2.75, corner.y)
+		lamp.light_color = Color("ffcf7a")
+		lamp.light_energy = 1.10
+		lamp.omni_range = 8.5
+		add_child(lamp)
+		# Cluster CC0 botanical pots & copper watering can tightly inside each corner lamp's obstacle footprint.
+		var out_x := signf(corner.x)
+		var out_z := signf(corner.y)
+		var pot_model := "potted_plant_01" if i % 2 == 0 else "potted_plant_04"
+		Props.spawn(pot_model, self, Vector3(corner.x + out_x * 0.34, 0.0, corner.y + out_z * 0.14), i * 85.0 + 15.0, 0.85)
+		Props.spawn("planter_pot_clay", self, Vector3(corner.x + out_x * 0.12, 0.0, corner.y + out_z * 0.36), i * 60.0 + 30.0, 0.78)
+		if i == 0 or i == 3:
+			Props.spawn("watering_can_metal_01", self, Vector3(corner.x - out_x * 0.24, 0.0, corner.y + out_z * 0.26), i * 110.0 + 45.0, 0.92)
 
 
 func _vine_clump() -> Node3D:
@@ -431,11 +500,16 @@ func _vine_clump() -> Node3D:
 		_vine_fern = Props.meshes("res://assets/models/fern_02/fern_02.gltf")[3]
 		_vine_peri = Props.meshes("res://assets/models/periwinkle_plant/periwinkle_plant.gltf")[0]
 		_vine_branch = Props.meshes("res://assets/models/dry_branches_medium_01/dry_branches_medium_01.gltf")[0]
+		_vine_shrub = Props.meshes("res://assets/models/shrub_03/shrub_03.gltf")[0]
 	for i in 2:
 		var fern := MeshInstance3D.new()
 		fern.mesh = _vine_fern.mesh
 		fern.transform = Transform3D(Basis(Vector3.UP, i * 1.65).scaled(Vector3(1.45, 1.35, 1.45)) * (_vine_fern.basis as Basis), Vector3.ZERO)
 		clump.add_child(fern)
+	var shrub := MeshInstance3D.new()
+	shrub.mesh = _vine_shrub.mesh
+	shrub.transform = Transform3D(Basis(Vector3.UP, 1.2).scaled(Vector3(1.35, 1.35, 1.35)) * (_vine_shrub.basis as Basis), Vector3(0.05, 0.0, -0.04))
+	clump.add_child(shrub)
 	var peri := MeshInstance3D.new()
 	peri.mesh = _vine_peri.mesh
 	peri.transform = Transform3D(Basis(Vector3.UP, 0.7).scaled(Vector3.ONE * 1.35) * (_vine_peri.basis as Basis), Vector3(0.0, 0.08, 0.0))
@@ -572,34 +646,34 @@ func harvest(lawn: Lawn) -> int:
 
 
 func trophy() -> void:
-	var base := Vector3(1.1, 0.045, 16.5)
-	_part_node(CylinderMesh.new(), Color("3a5244"), base, Vector3(0.55, 0.05, 0.55))
-	_part_node(CylinderMesh.new(), Color("ffd24c"), base + Vector3.UP * 0.055, Vector3(0.46, 0.012, 0.46))
-	var orchid := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 10
-	sphere.rings = 5
-	_faces = sphere.get_faces()
-	orchid.mesh = _orchid_mesh(Color("ffd65c"), true)
-	orchid.position = base + Vector3.UP * 0.16
-	orchid.scale = Vector3.ONE * 1.9
-	add_child(orchid)
+	if DisplayServer.get_name() == "headless": return
+	var base := Vector3(1.1, 0.0, 16.5)
+	var plinth := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.30
+	pm.bottom_radius = 0.35
+	pm.height = 0.16
+	pm.radial_segments = 18
+	plinth.mesh = pm
+	plinth.material_override = _stone_mat(Color("f4ebd8"), "sandstone_blocks_05", 1.15)
+	plinth.position = base + Vector3.UP * 0.08
+	add_child(plinth)
+
+	var collar := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.25
+	cm.bottom_radius = 0.27
+	cm.height = 0.03
+	cm.radial_segments = 18
+	collar.mesh = cm
+	collar.material_override = _brass_mat()
+	collar.position = base + Vector3.UP * 0.175
+	add_child(collar)
+
+	Props.spawn("brass_vase_03", self, base + Vector3.UP * 0.19, 20.0, 2.1)
 	var glow := Effects.glint()
-	glow.position = base + Vector3.UP * 0.48
+	glow.position = base + Vector3.UP * 0.58
 	add_child(glow)
-
-
-func _part_node(mesh: Mesh, color: Color, at: Vector3, sz: Vector3) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.30
-	node.material_override = mat
-	node.mesh = mesh
-	node.position = at
-	node.scale = sz
-	add_child(node)
-	return node
 
 
 # ---------------------------------------------------------------- heirloom restoration & wildlife
@@ -609,12 +683,17 @@ func _build_restoration() -> void:
 	rng.seed = 211
 	var bloom_mesh: Mesh = ArrayMesh.new()
 	var bloom_basis := Basis.IDENTITY
+	var blue_mesh: Mesh = ArrayMesh.new()
+	var blue_basis := Basis.IDENTITY
 	var hb_mesh: Mesh = ArrayMesh.new()
 	var moth_mesh: Mesh = ArrayMesh.new()
 	if DisplayServer.get_name() != "headless":
 		var bp := Props.meshes("res://assets/models/flower_gazania/flower_gazania.gltf")[4]
 		bloom_mesh = bp.mesh
-		bloom_basis = (bp.basis as Basis).scaled(Vector3.ONE * 1.35)
+		bloom_basis = (bp.basis as Basis).scaled(Vector3.ONE * 1.40)
+		var hp := Props.meshes("res://assets/models/flower_heliophila/flower_heliophila.gltf")[1]
+		blue_mesh = hp.mesh
+		blue_basis = (hp.basis as Basis).scaled(Vector3.ONE * 1.12)
 		var sp := Props.meshes("res://assets/models/songbird/songbird.glb")[0]
 		hb_mesh = sp.mesh
 		var hb_scale := 0.11 / maxf((sp.size as Vector3).y, 0.05)
@@ -623,18 +702,26 @@ func _build_restoration() -> void:
 		moth_mesh = mp.mesh
 		_moth_basis = (mp.basis as Basis).scaled(Vector3.ONE * 4.0)
 
-	# Heirloom blooms inside the 4 raised planter beds and bordering the central plaza.
+	# Heirloom CC0 blooms (gazania + heliophila) inside the 4 raised planter beds and bordering the central plaza.
 	for rect in PLANTER_BEDS:
-		for i in 12:
-			var bx := rng.randf_range(rect.position.x + 0.35, rect.end.x - 0.35)
-			var bz := rng.randf_range(rect.position.y + 0.35, rect.end.y - 0.35)
+		for i in 14:
+			var bx := rng.randf_range(rect.position.x + 0.55, rect.end.x - 0.55)
+			var bz := rng.randf_range(rect.position.y + 0.38, rect.end.y - 0.38)
 			var s := rng.randf_range(0.85, 1.35)
-			_heirloom_spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s) * bloom_basis, Vector3(bx, 0.50, bz)))
+			var yaw := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
+			if i % 2 == 0:
+				_heirloom_spots.append(Transform3D(yaw * bloom_basis, Vector3(bx, 0.51, bz)))
+			else:
+				_heirloom_blue_spots.append(Transform3D(yaw * blue_basis, Vector3(bx, 0.51, bz)))
 	for i in 16:
 		var a := i * TAU / 16.0
 		var p := Vector2.from_angle(a) * 3.15
 		if absf(p.x) < 1.25 or absf(p.y) < 1.25: continue
-		_heirloom_spots.append(Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * rng.randf_range(0.9, 1.25)) * bloom_basis, Vector3(p.x, 0.02, p.y)))
+		var yaw := Basis(Vector3.UP, a).scaled(Vector3.ONE * rng.randf_range(0.9, 1.25))
+		if i % 2 == 0:
+			_heirloom_spots.append(Transform3D(yaw * bloom_basis, Vector3(p.x, 0.02, p.y)))
+		else:
+			_heirloom_blue_spots.append(Transform3D(yaw * blue_basis, Vector3(p.x, 0.02, p.y)))
 
 	_hb_haunts.assign([
 		Vector2(-8.8, 6.4), Vector2(8.8, 6.4), Vector2(-8.8, -6.4), Vector2(8.8, -6.4),
@@ -647,6 +734,7 @@ func _build_restoration() -> void:
 		Vector2(-11.5, 10.5), Vector2(11.5, 10.5),
 	])
 	_heirlooms = _batch(bloom_mesh, _heirloom_spots.size())
+	_heirloom_blue = _batch(blue_mesh, _heirloom_blue_spots.size())
 	_hummingbirds = _batch(hb_mesh, _hb_haunts.size())
 	_luna_moths = _batch(moth_mesh, _moth_haunts.size())
 
@@ -655,12 +743,20 @@ func _process(dt: float) -> void:
 	if not _lawn: return
 	_time += dt
 	var p := _lawn.progress()
-	var bloom_count := floori(_heirloom_spots.size() * clampf(remap(p, 0.05, Game.GOAL, 0.0, 1.0), 0.0, 1.0))
+	var frac := clampf(remap(p, 0.05, Game.GOAL, 0.0, 1.0), 0.0, 1.0)
+	var bloom_count := floori(_heirloom_spots.size() * frac)
 	_heirlooms.visible_instance_count = bloom_count
 	for i in bloom_count:
 		var xf := _heirloom_spots[i]
 		var sway := 1.0 + 0.03 * sin(_time * 2.2 + i)
 		_heirlooms.set_instance_transform(i, xf.scaled_local(Vector3(sway, 1.0, sway)))
+
+	var blue_count := floori(_heirloom_blue_spots.size() * frac)
+	_heirloom_blue.visible_instance_count = blue_count
+	for i in blue_count:
+		var xf := _heirloom_blue_spots[i]
+		var sway := 1.0 + 0.03 * sin(_time * 1.9 + i * 1.3)
+		_heirloom_blue.set_instance_transform(i, xf.scaled_local(Vector3(sway, 1.0, sway)))
 
 	var hb_count := 0
 	if p >= 0.08:
@@ -697,35 +793,3 @@ func _batch(mesh: Mesh, count: int) -> MultiMesh:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	return mm
-
-
-func _part(at: Vector3, sz: Vector3, color: Color, rot := Basis.IDENTITY) -> void:
-	_surface.set_color(color)
-	for v in _faces:
-		_surface.set_normal((rot * (v / sz)).normalized())
-		_surface.add_vertex(at + rot * (v * sz))
-
-
-func _finish(metallic := 0.0) -> Mesh:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.36 if metallic > 0.0 else 0.72
-	mat.metallic = metallic
-	_surface.set_material(mat)
-	_surface.index()
-	return _surface.commit()
-
-
-func _orchid_mesh(petal_col: Color, gold: bool) -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 5:
-		var a := i * TAU / 5.0
-		var rot := Basis(Vector3.UP, a) * Basis(Vector3.BACK, 0.52)
-		_part(Basis(Vector3.UP, a) * Vector3(0.095, 0.06, 0.0), Vector3(0.12, 0.042, 0.072), petal_col, rot)
-	for i in 5:
-		var a := i * TAU / 5.0 + 0.31
-		var rot := Basis(Vector3.UP, a) * Basis(Vector3.BACK, 0.85)
-		_part(Basis(Vector3.UP, a) * Vector3(0.055, 0.095, 0.0), Vector3(0.085, 0.038, 0.055), petal_col.lightened(0.22), rot)
-	_part(Vector3(0.0, 0.09, 0.0), Vector3(0.06, 0.05, 0.06), Color("ff9e38"))
-	return _finish(0.62 if gold else 0.0)

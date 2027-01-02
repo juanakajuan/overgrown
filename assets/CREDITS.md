@@ -38,6 +38,7 @@ Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-
 | planter_pot_clay | Amal Kumar | https://polyhaven.com/a/planter_pot_clay | CC0 |
 | potted_plant_01 | Rico Cilliers | https://polyhaven.com/a/potted_plant_01 | CC0 |
 | potted_plant_02 | Rico Cilliers | https://polyhaven.com/a/potted_plant_02 | CC0 |
+| potted_plant_04 | James Ray Cock | https://polyhaven.com/a/potted_plant_04 | CC0 |
 | wicker_basket_01 | Kuutti Siitonen | https://polyhaven.com/a/wicker_basket_01 | CC0 |
 | brass_goblets | Tina | https://polyhaven.com/a/brass_goblets | CC0 |
 | painted_wooden_bench | Kirill Sannikov | https://polyhaven.com/a/painted_wooden_bench | CC0 |
@@ -60,6 +61,7 @@ Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-
 | white_sandstone_blocks_02 | Rob Tuytel | https://polyhaven.com/a/white_sandstone_blocks_02 | CC0 |
 | roof_slates_02 | Rob Tuytel | https://polyhaven.com/a/roof_slates_02 | CC0 |
 | farm_soil | Amal Kumar | https://polyhaven.com/a/farm_soil | CC0 |
+| metal_plate_02 | Rob Tuytel | https://polyhaven.com/a/metal_plate_02 | CC0 |
 | belfast_sunset_puresky | Greg Zaal, Dimitrios Savva, Jarod Guest | https://polyhaven.com/a/belfast_sunset_puresky | CC0 |
 | american_bullfrog | Vinish.dev | https://vinish.dev/free-3d-models/frogs-and-toads | CC BY 4.0 |
 | songbird | Polyfork | https://polyfork.dev/asset/songbird-base | CC BY 4.0 |
