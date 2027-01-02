@@ -26,6 +26,7 @@ var gold_area := 0.0
 var _kit: MowerKit
 var _heading := 0.0
 var _model: Node3D
+var _preview_shell := ""
 var _parts: Dictionary[String, Node3D] = {}
 var _teeth: Array[Node3D] = []
 var _leds: Array[StandardMaterial3D] = []
@@ -91,6 +92,19 @@ func _ready() -> void:
 	add_child(_clippings)
 	_dust = Effects.dust()
 	add_child(_dust)
+
+
+## Keep the live wheel, blade, blink and battery animations across preview shots.
+func preview_shell(shell: String) -> void:
+	if shell == _preview_shell: return
+	_preview_shell = shell
+	var path := MODEL if shell.is_empty() else "res://assets/models/mower/%s.glb" % shell
+	var source := (load(path) as PackedScene).instantiate()
+	for part in ["Body", "Glass", "EyeL", "EyeR", "Led0", "Led1", "Led2", "Led3", "Led4"]:
+		var target := _model.find_child(part, true, false) as MeshInstance3D
+		target.mesh = (source.find_child(part, true, false) as MeshInstance3D).mesh
+	_parts.Antenna.visible = shell.is_empty()
+	source.free()
 
 
 func place(at: Vector2, heading: float) -> void:
