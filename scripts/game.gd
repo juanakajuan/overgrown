@@ -15,7 +15,7 @@ signal achievement_unlocked(id: StringName)
 
 const BUDDY_MODES := BuddyRoles.MODES
 const BUDDY_PARTS := [&"buddy_motor", &"buddy_blades"]
-const LAWNS := ["front", "orchard", "pond", "greenhouse", "vineyard"]
+const LAWNS := ["front", "orchard", "pond", "greenhouse", "vineyard", "estate"]
 const ECO_LEVEL := 3
 const GOAL := 0.97
 
@@ -35,6 +35,8 @@ const UPGRADES: Dictionary[StringName, Dictionary] = {
 	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9000, growth = 2.05, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
 	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 9500, growth = 2.05, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
 	&"turbo_mulcher": {name = "Turbo Mulcher", icon = "fan", base = 22000, growth = 2.2, cap = 4, tier = 5, desc = "Shred woody grapevine brush & boost mulch yield"},
+	&"master_deck": {name = "Master Deck", icon = "fan", base = 34000, growth = 2.15, cap = 4, tier = 6, desc = "Carve ancient estate hedges & widen golden clover swath"},
+	&"elite_buddy": {name = "Elite Buddy", icon = "robot", base = 38000, growth = 2.25, cap = 3, tier = 6, desc = "Golden trim & turbo-charged cutting power for all buddies"},
 	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 1.9, cap = 2, caps = [2, 4, 5, 6, 7, 8], desc = "Share of your speed"},
 	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 1.9, cap = 2, caps = [2, 4, 5, 6, 7, 8], desc = "Share of your cut width"},
 }
@@ -49,10 +51,11 @@ var orchard_unlocked := false
 var pond_unlocked := false
 var greenhouse_unlocked := false
 var vineyard_unlocked := false
+var estate_unlocked := false
 var unlocked: Array[String] = ["front"]
-var masks := {"front": PackedByteArray(), "orchard": PackedByteArray(), "pond": PackedByteArray(), "greenhouse": PackedByteArray(), "vineyard": PackedByteArray()}
-var timelapse_strokes := {"front": [], "orchard": [], "pond": [], "greenhouse": [], "vineyard": []}
-var lawn_progress := {"front": 0.0, "orchard": 0.0, "pond": 0.0, "greenhouse": 0.0, "vineyard": 0.0}
+var masks := {"front": PackedByteArray(), "orchard": PackedByteArray(), "pond": PackedByteArray(), "greenhouse": PackedByteArray(), "vineyard": PackedByteArray(), "estate": PackedByteArray()}
+var timelapse_strokes := {"front": [], "orchard": [], "pond": [], "greenhouse": [], "vineyard": [], "estate": []}
+var lawn_progress := {"front": 0.0, "orchard": 0.0, "pond": 0.0, "greenhouse": 0.0, "vineyard": 0.0, "estate": 0.0}
 var coins := 0.0
 var levels: Dictionary[StringName, int] = {}
 var found: Array[StringName] = []
@@ -78,23 +81,27 @@ func _ready() -> void:
 		levels[id] = 0
 
 
-func cut_radius() -> float: return 0.29 + 0.07 * levels[&"blades"]
+func cut_radius() -> float: return 0.29 + 0.07 * levels[&"blades"] + 0.04 * levels[&"master_deck"]
 func speed() -> float: return 1.7 + 0.28 * levels[&"motor"]
 func battery_seconds() -> float: return 20.0 + 7.0 * levels[&"battery"] + prestige.battery_bonus_seconds()
 func sharpness() -> float: return 0.30 + 0.20 * levels[&"sharp"]
 func coin_multiplier() -> float: return (1.0 + 0.35 * levels[&"mulch"] + 0.18 * levels[&"turbo_mulcher"]) * prestige.total_coin_multiplier()
-func cut_power() -> int: return 1 + levels[&"bramble"] + levels[&"hydro_turbine"] + 2 * levels[&"vine_shears"] + 3 * levels[&"turbo_mulcher"]
+func cut_power() -> int: return 1 + levels[&"bramble"] + levels[&"hydro_turbine"] + 2 * levels[&"vine_shears"] + 3 * levels[&"turbo_mulcher"] + 3 * levels[&"master_deck"]
 func max_flow() -> float: return 1.0 + 0.18 * levels[&"overdrive"]
 func flow_drain_scale() -> float: return maxf(0.45, 1.0 - 0.08 * levels[&"overdrive"])
 func flow_gain_scale() -> float: return 1.0 + 0.25 * levels[&"hydro_turbine"]
 func is_pond() -> bool: return lawn_id == "pond"
 func is_greenhouse() -> bool: return lawn_id == "greenhouse"
 func is_vineyard() -> bool: return lawn_id == "vineyard"
+func is_estate() -> bool: return lawn_id == "estate"
+static func prev_finale_lawn() -> String: return "vineyard" if "vineyard" in LAWNS else "greenhouse"
 func is_lawn_unlocked(id: String) -> bool: return id in unlocked
 func shallow_speed() -> float: return clampf(0.52 + 0.12 * levels[&"reed_cutter"], 0.52, 1.0)
 func reed_reward() -> int: return 60 + 40 * levels[&"reed_cutter"]
 func ivy_reward() -> int: return 140 + 90 * levels[&"vine_shears"]
 func grape_reward() -> int: return 260 + 140 * levels[&"turbo_mulcher"]
+func hedge_reward() -> int: return 320 + 180 * levels[&"master_deck"]
+func estate_golden_multiplier() -> float: return 2.5 + 0.5 * levels[&"master_deck"]
 func solar_recharge_rate() -> float: return 0.22 + 0.12 * levels[&"solar_canopy"]
 func solar_trickle_rate() -> float: return 0.008 * levels[&"solar_canopy"]
 
@@ -111,6 +118,8 @@ func unlock_lawn(id: String) -> void:
 		greenhouse_unlocked = true
 	if idx >= 4:
 		vineyard_unlocked = true
+	if idx >= 5:
+		estate_unlocked = true
 
 
 static func lawn_title(id: String) -> String:
@@ -148,6 +157,7 @@ func unlocked_tier() -> int:
 	if pond_unlocked: tier = maxi(tier, 3)
 	if greenhouse_unlocked: tier = maxi(tier, 4)
 	if vineyard_unlocked: tier = maxi(tier, 5)
+	if estate_unlocked: tier = maxi(tier, 6)
 	return tier
 
 
@@ -266,6 +276,16 @@ func unlock_vineyard() -> void:
 	unlock_lawn("vineyard")
 
 
+func unlock_estate() -> void:
+	orchard_unlocked = true
+	pond_unlocked = true
+	greenhouse_unlocked = true
+	vineyard_unlocked = true
+	estate_unlocked = true
+	for id in LAWNS:
+		unlock_lawn(id)
+
+
 func cost(id: StringName) -> int:
 	var u := UPGRADES[id]
 	return roundi(u.base * pow(u.growth, levels[id]))
@@ -277,7 +297,7 @@ func at_tier_cap(id: StringName) -> bool: return is_unlocked(id) and levels[id] 
 
 
 func buddy_scale(id: StringName) -> float:
-	return 0.62 + levels[id] * 0.07 + prestige.buddy_turbo_bonus()
+	return 0.62 + levels[id] * 0.07 + levels[&"elite_buddy"] * 0.10 + prestige.buddy_turbo_bonus()
 
 
 func buddy_style(index: int) -> Dictionary:
@@ -325,6 +345,8 @@ func _stat(id: StringName) -> String:
 		&"vine_shears": return "+%d ivy · +%dc" % [2 * levels[&"vine_shears"], ivy_reward()]
 		&"solar_canopy": return "+%d%%/s pad" % roundi(solar_recharge_rate() * 100)
 		&"turbo_mulcher": return "+%d vine · +%dc" % [3 * levels[&"turbo_mulcher"], grape_reward()]
+		&"master_deck": return "+%d hedge · ×%.1f gold" % [3 * levels[&"master_deck"], estate_golden_multiplier()]
+		&"elite_buddy": return "+%d%% · +%d pwr" % [levels[&"elite_buddy"] * 10, levels[&"elite_buddy"] * 2]
 		&"bramble": return "%d layer%s" % [cut_power(), "" if cut_power() == 1 else "s"]
 		&"overdrive": return "×%.2f" % (1.0 + max_flow())
 		_: return "%d" % levels[id]
@@ -382,6 +404,7 @@ func start_next_season() -> int:
 	pond_unlocked = false
 	greenhouse_unlocked = false
 	vineyard_unlocked = false
+	estate_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
 	for id: String in lawn_progress: lawn_progress[id] = 0.0
@@ -447,7 +470,7 @@ func save_game(lawn_mask: PackedByteArray, current_progress := -1.0) -> void:
 		hints_done = hints_done,
 		buddy_modes = buddy_modes, buddy_styles = BuddyRoles.styles_to_json(buddy_styles),
 		orchard = orchard, orchard_unlocked = orchard_unlocked,
-		pond_unlocked = pond_unlocked, greenhouse_unlocked = greenhouse_unlocked, vineyard_unlocked = vineyard_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
+		pond_unlocked = pond_unlocked, greenhouse_unlocked = greenhouse_unlocked, vineyard_unlocked = vineyard_unlocked, estate_unlocked = estate_unlocked, lawn = lawn_id, unlocked = unlocked, lawns = lawns,
 		lawn_progress = lawn_progress, timelapse_strokes = timelapse_strokes, updated_at = int(Time.get_unix_time_from_system()),
 		prestige = prestige.to_dict(), contracts = contracts.to_dict(), journal = journal.to_dict(), cosmetics = cosmetics.to_dict(), achievements = achievements.to_dict()})
 	SaveSlots.write_atomic(save_path, payload)
@@ -497,17 +520,23 @@ func load_game() -> PackedByteArray:
 		unlock_lawn("pond")
 		unlock_lawn("greenhouse")
 		unlock_lawn("vineyard")
+	if lawn_id == "estate" or not (masks["estate"] as PackedByteArray).is_empty():
+		for id in LAWNS:
+			unlock_lawn(id)
 	coins = data.coins
 	runs = int(data.runs)
 	var has_t2 := false
 	var has_t3 := false
 	var has_t4 := false
 	var has_t5 := false
+	var has_t6 := false
 	for id in UPGRADES:
 		var u := UPGRADES[id]
 		# Never clamp down existing higher levels from older saves.
 		levels[id] = maxi(0, int(data.levels.get(id, 0)))
 		var tier := int(u.get("tier", 1))
+		if tier >= 6 and levels[id] > 0:
+			has_t6 = true
 		if tier >= 5 and levels[id] > 0:
 			has_t5 = true
 		if tier >= 4 and levels[id] > 0:
@@ -516,7 +545,8 @@ func load_game() -> PackedByteArray:
 			has_t3 = true
 		if tier >= 2 and levels[id] > 0:
 			has_t2 = true
-	vineyard_unlocked = bool(data.get("vineyard_unlocked", false)) or is_vineyard() or not masks["vineyard"].is_empty() or has_t5
+	estate_unlocked = bool(data.get("estate_unlocked", false)) or is_estate() or not masks["estate"].is_empty() or has_t6
+	vineyard_unlocked = bool(data.get("vineyard_unlocked", false)) or is_vineyard() or estate_unlocked or not masks["vineyard"].is_empty() or has_t5
 	greenhouse_unlocked = bool(data.get("greenhouse_unlocked", false)) or is_greenhouse() or vineyard_unlocked or not masks["greenhouse"].is_empty() or has_t4
 	pond_unlocked = bool(data.get("pond_unlocked", false)) or is_pond() or greenhouse_unlocked or not masks["pond"].is_empty() or has_t3
 	orchard_unlocked = bool(data.get("orchard_unlocked", false)) or orchard or pond_unlocked or not masks["orchard"].is_empty() or has_t2
@@ -524,12 +554,17 @@ func load_game() -> PackedByteArray:
 	if pond_unlocked: unlock_lawn("pond")
 	if greenhouse_unlocked: unlock_lawn("greenhouse")
 	if vineyard_unlocked: unlock_lawn("vineyard")
+	if estate_unlocked: unlock_lawn("estate")
 	# 3-lawn migration: if Pond was already restored to >= 97% in an older save, open Greenhouse.
 	if lawn_progress["pond"] >= GOAL or prestige.completed_lawns.has("pond"):
 		unlock_lawn("greenhouse")
 	# 4-lawn migration: if Greenhouse was already restored to >= 97% in an older save, open Vineyard.
 	if lawn_progress["greenhouse"] >= GOAL or prestige.completed_lawns.has("greenhouse"):
 		unlock_lawn("vineyard")
+	# 5-lawn migration: if the previous finale lawn was already restored, open Grand Estate.
+	var prev_finale := prev_finale_lawn()
+	if float(lawn_progress.get(prev_finale, 0.0)) >= GOAL or prestige.completed_lawns.has(prev_finale):
+		unlock_lawn("estate")
 	var modes: Variant = data.get("buddy_modes", [])
 	buddy_modes.resize(max_cap(&"buddy"))
 	buddy_modes.fill("Roam")
@@ -579,6 +614,7 @@ func clear_state() -> void:
 	pond_unlocked = false
 	greenhouse_unlocked = false
 	vineyard_unlocked = false
+	estate_unlocked = false
 	for id: String in masks: masks[id] = PackedByteArray()
 	for id: String in timelapse_strokes: timelapse_strokes[id] = []
 	for id: String in lawn_progress: lawn_progress[id] = 0.0

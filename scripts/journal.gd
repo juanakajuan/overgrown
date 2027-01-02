@@ -44,6 +44,12 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"vy_bucket", category = &"treasures", lawn = "vineyard", name = "Copper Harvest Pail", hint = "Hidden among The Vineyard terraces.", desc = "Brimming with sun-dried lavender sprigs.", color = Color("b86b3a")},
 	{id = &"vy_chest", category = &"treasures", lawn = "vineyard", name = "Vintner's Strongbox", hint = "Hidden among The Vineyard terraces.", desc = "Sealed with wax and full of vintage harvest coins.", color = Color("c58a2b")},
 
+	# The Grand Estate Treasures (4)
+	{id = &"estate_crown_can", category = &"treasures", lawn = "estate", name = "Gilded Watering Can", hint = "Hidden in The Grand Estate courtyard.", desc = "Kept the royal roses glowing through summer droughts.", color = Color("e6b84c")},
+	{id = &"estate_statue", category = &"treasures", lawn = "estate", name = "Marble Manor Bust", hint = "Hidden in The Grand Estate courtyard.", desc = "Still judging the hedges from its favorite pedestal.", color = Color("d9d2c5")},
+	{id = &"estate_lantern", category = &"treasures", lawn = "estate", name = "Grand Terrace Lantern", hint = "Hidden in The Grand Estate courtyard.", desc = "Lit the midnight garden strolls along the fountain.", color = Color("f2b84b")},
+	{id = &"estate_coffer", category = &"treasures", lawn = "estate", name = "Royal Estate Coffer", hint = "Hidden in The Grand Estate courtyard.", desc = "Filled with gilded shears and vintage seed packets.", color = Color("a83c5e")},
+
 	# Restored Wildlife Species (8)
 	{id = &"wildlife_front_butterfly", category = &"wildlife", lawn = "front", threshold = 0.10, name = "Azure Swallowtail", hint = "Restore 10% of the Front Lawn.", desc = "Blue-winged butterflies return to sun themselves on fresh clover.", color = Color("4cdcff")},
 	{id = &"wildlife_front_songbird", category = &"wildlife", lawn = "front", threshold = 0.33, name = "Garden Robin", hint = "Restore 33% of the Front Lawn.", desc = "Warm-breasted songbirds perch along the front fence to sing.", color = Color("f77224")},
@@ -58,6 +64,8 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"wildlife_gh_songbird", category = &"wildlife", lawn = "greenhouse", threshold = 0.33, name = "Conservatory Wren", hint = "Restore 33% of The Greenhouse.", desc = "Bright wrens nest along the iron rafters above the blooms.", color = Color("d49a2a")},
 	{id = &"wildlife_vy_honeybee", category = &"wildlife", lawn = "vineyard", threshold = 0.08, name = "Golden Honeybee", hint = "Restore 8% of The Vineyard.", desc = "Warm honeybees hum over the fragrant lavender terraces.", color = Color("f6b822")},
 	{id = &"wildlife_vy_swallow", category = &"wildlife", lawn = "vineyard", threshold = 0.16, name = "Vineyard Swallow", hint = "Restore 16% of The Vineyard.", desc = "Swift swallows glide above the sunlit grapevine trellises.", color = Color("3c5a99")},
+	{id = &"wildlife_estate_firefly", category = &"wildlife", lawn = "estate", threshold = 0.08, name = "Dusk Fireflies", hint = "Restore 8% of The Grand Estate.", desc = "Warm golden lanterns drift across the parterre beds at sunset.", color = Color("ffe066")},
+	{id = &"wildlife_estate_peacock", category = &"wildlife", lawn = "estate", threshold = 0.14, name = "Royal Garden Peacock", hint = "Restore 14% of The Grand Estate.", desc = "Iridescent peacocks strut proudly around the marble fountain plaza.", color = Color("16789c")},
 
 	# Restored Botanicals / Flowers / Lily Pads (7)
 	{id = &"botanical_front_daisy", category = &"botanicals", lawn = "front", threshold = 0.05, name = "Lilac Daisy", hint = "Restore 5% of the Front Lawn.", desc = "Wild lavender-pink daisies wake up along the sunlit borders.", color = Color("f198ff")},
@@ -72,6 +80,9 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"botanical_gh_sunbloom", category = &"botanicals", lawn = "greenhouse", threshold = 0.25, name = "Golden Sunbloom", hint = "Restore 25% of The Greenhouse.", desc = "Radiant heirloom blossoms crown the central conservatory plaza.", color = Color("ffd05c")},
 	{id = &"botanical_vy_lavender", category = &"botanicals", lawn = "vineyard", threshold = 0.05, name = "Sunlit Lavender", hint = "Restore 5% of The Vineyard.", desc = "Fragrant violet rows perfume the stone terraces as you mow.", color = Color("9a6be8")},
 	{id = &"botanical_vy_rose", category = &"botanicals", lawn = "vineyard", threshold = 0.18, name = "Terrace Climbing Rose", hint = "Restore 18% of The Vineyard.", desc = "Warm golden-blush roses bloom along the limestone walls and trellises.", color = Color("e8728c")},
+	{id = &"botanical_estate_rose", category = &"botanicals", lawn = "estate", threshold = 0.05, name = "Manor Crimson Rose", hint = "Restore 5% of The Grand Estate.", desc = "Velvety crimson and blush roses fill the formal parterre borders.", color = Color("d63354")},
+	{id = &"botanical_estate_hydrangea", category = &"botanicals", lawn = "estate", threshold = 0.15, name = "Estate Hydrangea", hint = "Restore 15% of The Grand Estate.", desc = "Periwinkle hydrangea globes bloom beside the marble fountain.", color = Color("7a9eff")},
+	{id = &"botanical_estate_clover", category = &"botanicals", lawn = "estate", threshold = 0.25, name = "Royal Golden Clover", hint = "Restore 25% of The Grand Estate.", desc = "Luminous golden clover rings circle the parterre and fountain plaza.", color = Color("f5c542")},
 
 	# Lawn & Season Milestones (7)
 	{id = &"milestone_first_cut", category = &"milestones", lawn = "any", name = "First Quarter Restored", hint = "Reach 25% restoration on any lawn.", desc = "The first real clearing appears in the overgrowth.", color = Color("5f8a2c")},
@@ -79,8 +90,9 @@ const ENTRIES: Array[Dictionary] = [
 	{id = &"milestone_orchard_restored", category = &"milestones", lawn = "orchard", name = "Harvest Complete", hint = "Restore the Orchard to 97%.", desc = "A golden apple shines at the dock and the Pond path opens.", color = Color("e09f24")},
 	{id = &"milestone_pond_restored", category = &"milestones", lawn = "pond", name = "Pond Restored", hint = "Restore The Pond to 97%.", desc = "A golden lotus blooms on the pier and the Greenhouse path opens.", color = Color("2b9e8f")},
 	{id = &"milestone_greenhouse_restored", category = &"milestones", lawn = "greenhouse", name = "Estate Restored", hint = "Restore The Greenhouse to 97%.", desc = "A golden orchid crowns the sunlit conservatory and opens The Vineyard.", color = Color("3aa66b")},
-	{id = &"milestone_vineyard_restored", category = &"milestones", lawn = "vineyard", name = "Vineyard Restored", hint = "Restore The Vineyard to 97%.", desc = "Golden grapes shimmer above the sunlit terraced hills.", color = Color("8a42b8")},
-	{id = &"milestone_all_lawns", category = &"milestones", lawn = "any", name = "Estate Caretaker", hint = "Restore all five lawns in one season.", desc = "Every fence, orchard row, shoreline, glasshouse, and vineyard terrace sparkles again.", color = Color("c58a2b")},
+	{id = &"milestone_vineyard_restored", category = &"milestones", lawn = "vineyard", name = "Vineyard Restored", hint = "Restore The Vineyard to 97%.", desc = "Golden grapes shimmer above the sunlit terraced hills and open The Grand Estate.", color = Color("8a42b8")},
+	{id = &"milestone_estate_restored", category = &"milestones", lawn = "estate", name = "Grand Finale Complete", hint = "Restore The Grand Estate to 97%.", desc = "The Manor Courtyard and Marble Fountain gleam in golden hour.", color = Color("f5c542")},
+	{id = &"milestone_all_lawns", category = &"milestones", lawn = "any", name = "Estate Caretaker", hint = "Restore all six lawns in one season.", desc = "Every fence, orchard row, shoreline, glasshouse, vineyard terrace, and manor courtyard sparkles again.", color = Color("c58a2b")},
 	{id = &"milestone_season_2", category = &"milestones", lawn = "any", name = "New Season Begins", hint = "Advance to Season 2.", desc = "Spring returns with thicker turf and fresh Season Seeds.", color = Color("e2592e")},
 	{id = &"milestone_season_perk", category = &"milestones", lawn = "any", name = "Perennial Growth", hint = "Unlock any permanent Season Perk.", desc = "A lasting improvement that carries across every season.", color = Color("7b5ea7")},
 ]
@@ -92,10 +104,11 @@ const REWARDS: Array[Dictionary] = [
 	{id = &"reward_pond_treasures", category = &"treasures", name = "Pond Finds", desc = "Find all 4 Pond treasures", entries = [&"pond_duck", &"pond_lantern", &"pond_bucket", &"pond_chest"], coins = 1200, seeds = 0},
 	{id = &"reward_greenhouse_treasures", category = &"treasures", name = "Greenhouse Finds", desc = "Find all 4 Greenhouse treasures", entries = [&"gh_watering_can", &"gh_planter", &"gh_lantern", &"gh_chest"], coins = 2500, seeds = 1},
 	{id = &"reward_vineyard_treasures", category = &"treasures", name = "Vineyard Finds", desc = "Find all 4 Vineyard treasures", entries = [&"vy_barrel", &"vy_lantern", &"vy_bucket", &"vy_chest"], coins = 4500, seeds = 1},
-	{id = &"reward_all_treasures", category = &"treasures", name = "Master Collector", desc = "Discover all 22 hidden treasures", entries = [], match_category = &"treasures", coins = 2000, seeds = 1},
-	{id = &"reward_all_wildlife", category = &"wildlife", name = "Wildlife Sanctuary", desc = "Restore all 13 wildlife species", entries = [], match_category = &"wildlife", coins = 1200, seeds = 1},
-	{id = &"reward_all_botanicals", category = &"botanicals", name = "Master Botanist", desc = "Restore all 12 botanical species", entries = [], match_category = &"botanicals", coins = 1000, seeds = 1},
-	{id = &"reward_all_milestones", category = &"milestones", name = "Seasoned Groundskeeper", desc = "Complete all 9 lawn & season milestones", entries = [], match_category = &"milestones", coins = 2000, seeds = 2},
+	{id = &"reward_estate_treasures", category = &"treasures", name = "Grand Estate Finds", desc = "Find all 4 Grand Estate treasures", entries = [&"estate_crown_can", &"estate_statue", &"estate_lantern", &"estate_coffer"], coins = 6000, seeds = 2},
+	{id = &"reward_all_treasures", category = &"treasures", name = "Master Collector", desc = "Discover all 26 hidden treasures", entries = [], match_category = &"treasures", coins = 2500, seeds = 1},
+	{id = &"reward_all_wildlife", category = &"wildlife", name = "Wildlife Sanctuary", desc = "Restore all 15 wildlife species", entries = [], match_category = &"wildlife", coins = 1400, seeds = 1},
+	{id = &"reward_all_botanicals", category = &"botanicals", name = "Master Botanist", desc = "Restore all 15 botanical species", entries = [], match_category = &"botanicals", coins = 1200, seeds = 1},
+	{id = &"reward_all_milestones", category = &"milestones", name = "Seasoned Groundskeeper", desc = "Complete all 10 lawn & season milestones", entries = [], match_category = &"milestones", coins = 2400, seeds = 2},
 	{id = &"reward_full_journal", category = &"milestones", name = "Complete Garden Journal", desc = "Complete every entry in the Garden Journal", entries = [], match_all = true, coins = 3000, seeds = 3},
 ]
 
@@ -275,6 +288,8 @@ func backfill_from_game(game: Node) -> void:
 		restored_lawns.append("pond")
 	if (game.vineyard_unlocked or game.is_lawn_unlocked("vineyard")) and "greenhouse" not in restored_lawns:
 		restored_lawns.append("greenhouse")
+	if (game.estate_unlocked or game.is_lawn_unlocked("estate")) and game.prev_finale_lawn() not in restored_lawns:
+		restored_lawns.append(game.prev_finale_lawn())
 	for id in restored_lawns:
 		sync_lawn_progress(id, 1.0, true)
 	sync_milestones(game.prestige, true)
@@ -301,6 +316,7 @@ func _lawn_milestone_id(lawn_id: String) -> StringName:
 		"pond": return &"milestone_pond_restored"
 		"greenhouse": return &"milestone_greenhouse_restored"
 		"vineyard": return &"milestone_vineyard_restored"
+		"estate": return &"milestone_estate_restored"
 		_: return &""
 
 

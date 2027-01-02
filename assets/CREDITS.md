@@ -37,11 +37,18 @@ Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-
 | wooden_crate_01 | James Ray Cock | https://polyhaven.com/a/wooden_crate_01 | CC0 |
 | planter_pot_clay | Amal Kumar | https://polyhaven.com/a/planter_pot_clay | CC0 |
 | potted_plant_01 | Rico Cilliers | https://polyhaven.com/a/potted_plant_01 | CC0 |
+| potted_plant_02 | Rico Cilliers | https://polyhaven.com/a/potted_plant_02 | CC0 |
 | wicker_basket_01 | Kuutti Siitonen | https://polyhaven.com/a/wicker_basket_01 | CC0 |
 | brass_goblets | Tina | https://polyhaven.com/a/brass_goblets | CC0 |
 | painted_wooden_bench | Kirill Sannikov | https://polyhaven.com/a/painted_wooden_bench | CC0 |
+| shrub_03 | Rico Cilliers | https://polyhaven.com/a/shrub_03 | CC0 |
 | shrub_04 | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 |
 | antique_ceramic_vase_01 | James Ray Cock | https://polyhaven.com/a/antique_ceramic_vase_01 | CC0 |
+| marble_bust_01 | Rico Cilliers | https://polyhaven.com/a/marble_bust_01 | CC0 |
+| horse_statue_01 | Rico Cilliers | https://polyhaven.com/a/horse_statue_01 | CC0 |
+| brass_vase_03 | Rico Cilliers | https://polyhaven.com/a/brass_vase_03 | CC0 |
+| flower_heliophila | Jenelle van Heerden | https://polyhaven.com/a/flower_heliophila | CC0 |
+| brass_diya_lantern | Bhargav Kubal | https://polyhaven.com/a/brass_diya_lantern | CC0 |
 | leafy_grass | Charlotte Baglioni | https://polyhaven.com/a/leafy_grass | CC0 |
 | weathered_planks | Dario Barresi, Dimitrios Savva | https://polyhaven.com/a/weathered_planks | CC0 |
 | cobblestone_floor_08 | Rob Tuytel | https://polyhaven.com/a/cobblestone_floor_08 | CC0 |
@@ -49,6 +56,10 @@ Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-
 | sandstone_blocks_05 | Rob Tuytel | https://polyhaven.com/a/sandstone_blocks_05 | CC0 |
 | oak_wood_planks | Dimitrios Savva | https://polyhaven.com/a/oak_wood_planks | CC0 |
 | terracotta_floor_tiles | Dimitrios Savva | https://polyhaven.com/a/terracotta_floor_tiles | CC0 |
+| marble_01 | Rob Tuytel | https://polyhaven.com/a/marble_01 | CC0 |
+| white_sandstone_blocks_02 | Rob Tuytel | https://polyhaven.com/a/white_sandstone_blocks_02 | CC0 |
+| roof_slates_02 | Rob Tuytel | https://polyhaven.com/a/roof_slates_02 | CC0 |
+| farm_soil | Amal Kumar | https://polyhaven.com/a/farm_soil | CC0 |
 | belfast_sunset_puresky | Greg Zaal, Dimitrios Savva, Jarod Guest | https://polyhaven.com/a/belfast_sunset_puresky | CC0 |
 | american_bullfrog | Vinish.dev | https://vinish.dev/free-3d-models/frogs-and-toads | CC BY 4.0 |
 | songbird | Polyfork | https://polyfork.dev/asset/songbird-base | CC BY 4.0 |

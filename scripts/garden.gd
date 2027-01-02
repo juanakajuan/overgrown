@@ -21,6 +21,7 @@ var orchard: Orchard
 var pond: Pond
 var greenhouse: Greenhouse
 var vineyard: Vineyard
+var estate: GrandEstate
 var gate: MeshInstance3D
 var environment: Environment
 var sun: DirectionalLight3D
@@ -33,6 +34,7 @@ static var _sun_yaw_cache: Dictionary[String, float] = {}
 
 
 static func treasures() -> Array[Dictionary]:
+	if Game.is_estate(): return GrandEstate.FINDS
 	if Game.is_vineyard(): return Vineyard.FINDS
 	if Game.is_greenhouse(): return Greenhouse.FINDS
 	if Game.is_pond(): return Pond.FINDS
@@ -179,6 +181,8 @@ func _panorama_sun_yaw(tex: Texture2D) -> float:
 
 
 func _build_fence(lawn: Lawn) -> void:
+	if Game.is_estate():
+		return
 	if Game.is_greenhouse():
 		if DisplayServer.get_name() == "headless":
 			gate = MeshInstance3D.new()
@@ -297,6 +301,12 @@ func _build_trees(lawn: Lawn) -> void:
 	var headless := DisplayServer.get_name() == "headless"
 	if lawn.is_zen():
 		ZenMode.build_props(self, lawn)
+		if headless: return
+	elif Game.is_estate():
+		estate = GrandEstate.new()
+		add_child(estate)
+		estate.setup(lawn)
+		lawn.estate = estate
 		if headless: return
 	elif Game.is_vineyard():
 		vineyard = Vineyard.new()

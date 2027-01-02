@@ -17,6 +17,7 @@ uniform bool orchard;
 uniform bool pond = false;
 uniform bool greenhouse = false;
 uniform bool vineyard = false;
+uniform bool estate = false;
 uniform bool zen = false;
 uniform vec2 dock;
 uniform vec2 tree_at = vec2(6.4, -6.2);
@@ -51,6 +52,15 @@ float greenhouse_walkway_dist(vec2 p) {
 	return max(0.0, d + 0.56);
 }
 
+float estate_walkway_dist(vec2 p) {
+	float ns = abs(p.x) - 1.55;
+	float ew = abs(p.y) - 1.45;
+	float plaza = length(p) - 5.85;
+	float terrace = p.y + 16.6;
+	float d = min(min(min(ns, ew), plaza), terrace);
+	return max(0.0, d + 0.56);
+}
+
 float sd_box2d(vec2 p, vec2 c, vec2 h) {
 	vec2 q = abs(p - c) - h;
 	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
@@ -70,6 +80,9 @@ float vineyard_stone_dist(vec2 p) {
 }
 
 float path_dist(vec2 p) {
+	if (estate) {
+		return estate_walkway_dist(p);
+	}
 	if (vineyard) {
 		return vineyard_stone_dist(p);
 	}
@@ -125,7 +138,7 @@ void fragment() {
 	vec3 stone = texture(stone_d, pu).rgb;
 	vec3 stone_arm = texture(stone_r, pu).rgb;
 	float pad = length((wp.xz - dock) / vec2(1.05, 1.15)) * 0.55;
-	float inside = zen ? 0.0 : ((greenhouse || vineyard) ? (step(-(lawn_half + 0.25), wp.z) * step(wp.z, lawn_half + 0.25)) : (pond ? (step(4.8, wp.z) * step(wp.z, lawn_half + 0.25)) : (orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7))));
+	float inside = zen ? 0.0 : ((greenhouse || vineyard || estate) ? (step(-(lawn_half + 0.25), wp.z) * step(wp.z, lawn_half + 0.25)) : (pond ? (step(4.8, wp.z) * step(wp.z, lawn_half + 0.25)) : (orchard ? step(-(lawn_half + 0.25), wp.z) : step(wp.z, 9.7))));
 	float d = min(mix(9.0, path_dist(wp.xz), inside), pad);
 	float k = smoothstep(0.66, 0.46, d + (n - 0.5) * 0.28);
 	// stones win over soil by their own height, so the edge follows the cobbles
@@ -146,7 +159,7 @@ void fragment() {
 	vec3 col = mix(under, stone, k);
 	// fallen blossom under the jacaranda
 	float litter = smoothstep(0.60, 0.72, texture(noise_tex, wp.xz * 1.7).r + 0.32 * smoothstep(5.2, 1.0, distance(wp.xz, tree_at)) - 0.14);
-	if (!zen && !orchard && !pond && !greenhouse && !vineyard) col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
+	if (!zen && !orchard && !pond && !greenhouse && !vineyard && !estate) col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
 	ALBEDO = col;
 	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
 	NORMAL_MAP_DEPTH = mix(0.45, 1.1, k);

@@ -156,6 +156,8 @@ func _physics_process(dt: float) -> void:
 		at = lawn.greenhouse.collide(self, at, dt)
 	if lawn.vineyard:
 		at = lawn.vineyard.collide(self, at, dt)
+	if lawn.estate:
+		at = lawn.estate.collide(self, at, dt)
 	if lawn.is_zen():
 		at = lawn.zen_collide(at, BODY_RADIUS)
 	var lim := lawn.half - 0.42
@@ -167,7 +169,8 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
-	var power := maxi(1, Game.cut_power() - (4 if lawn.vineyard else (3 if lawn.greenhouse else (2 if lawn.pond else 1)))) if is_buddy else Game.cut_power()
+	var buddy_penalty := 4 if (lawn.estate or lawn.vineyard) else (3 if lawn.greenhouse else (2 if lawn.pond else 1))
+	var power := maxi(1, Game.cut_power() - buddy_penalty + 2 * Game.levels[&"elite_buddy"]) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
 		gold_area = got.z
@@ -189,7 +192,7 @@ func eco_active() -> bool:
 
 func battery_drain() -> float:
 	if velocity.length() <= 0.15: return 0.15
-	var env_load := Greenhouse.battery_load(ground()) if lawn.greenhouse else (Pond.battery_load(ground()) if lawn.pond else 1.0)
+	var env_load := GrandEstate.battery_load(ground()) if lawn.estate else (Greenhouse.battery_load(ground()) if lawn.greenhouse else (Pond.battery_load(ground()) if lawn.pond else 1.0))
 	return (0.5 if eco_active() else 1.0) * Game.flow_drain_scale() * env_load
 
 
@@ -233,7 +236,7 @@ func steer_self(dt: float) -> void:
 			_target = BuddyRoles.pick_target(self, mode, at)
 			_retarget = 5.0
 			if _target == Vector2.INF: _edge_retry = 6.0
-	var multi_pass := lawn.pond != null or lawn.greenhouse != null or lawn.vineyard != null
+	var multi_pass := lawn.pond != null or lawn.greenhouse != null or lawn.vineyard != null or lawn.estate != null
 	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if multi_pass else 0.15
 	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not _target_valid(mode, _target):
 		_retarget = 5.0
@@ -248,6 +251,7 @@ func steer_self(dt: float) -> void:
 				if lawn.pond and ring <= 12.0 and Pond.is_blocked_water(at.lerp(p, 0.5)): continue
 				if lawn.greenhouse and ring <= 12.0 and Greenhouse.is_planter(at.lerp(p, 0.5)): continue
 				if lawn.vineyard and ring <= 12.0 and Vineyard.is_wall(at.lerp(p, 0.5)): continue
+				if lawn.estate and ring <= 12.0 and (GrandEstate.is_parterre(at.lerp(p, 0.5)) or GrandEstate.is_fountain(at.lerp(p, 0.5))): continue
 				if lawn.is_uncut(p) and d.dot(forward()) > best:
 					best = d.dot(forward())
 					_target = p
