@@ -33,9 +33,22 @@ Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-
 | grass_medium_02 | Rico Cilliers | https://polyhaven.com/a/grass_medium_02 | CC0 |
 | flower_gazania | James Ray Cock, Jenelle van Heerden | https://polyhaven.com/a/flower_gazania | CC0 |
 | celandine_01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/celandine_01 | CC0 |
+| wine_bottles_01 | Rico Cilliers, Jurita Burger | https://polyhaven.com/a/wine_bottles_01 | CC0 |
+| wooden_crate_01 | James Ray Cock | https://polyhaven.com/a/wooden_crate_01 | CC0 |
+| planter_pot_clay | Amal Kumar | https://polyhaven.com/a/planter_pot_clay | CC0 |
+| potted_plant_01 | Rico Cilliers | https://polyhaven.com/a/potted_plant_01 | CC0 |
+| wicker_basket_01 | Kuutti Siitonen | https://polyhaven.com/a/wicker_basket_01 | CC0 |
+| brass_goblets | Tina | https://polyhaven.com/a/brass_goblets | CC0 |
+| painted_wooden_bench | Kirill Sannikov | https://polyhaven.com/a/painted_wooden_bench | CC0 |
+| shrub_04 | Rico Cilliers | https://polyhaven.com/a/shrub_04 | CC0 |
+| antique_ceramic_vase_01 | James Ray Cock | https://polyhaven.com/a/antique_ceramic_vase_01 | CC0 |
 | leafy_grass | Charlotte Baglioni | https://polyhaven.com/a/leafy_grass | CC0 |
 | weathered_planks | Dario Barresi, Dimitrios Savva | https://polyhaven.com/a/weathered_planks | CC0 |
 | cobblestone_floor_08 | Rob Tuytel | https://polyhaven.com/a/cobblestone_floor_08 | CC0 |
+| rustic_stone_wall_02 | Amal Kumar | https://polyhaven.com/a/rustic_stone_wall_02 | CC0 |
+| sandstone_blocks_05 | Rob Tuytel | https://polyhaven.com/a/sandstone_blocks_05 | CC0 |
+| oak_wood_planks | Dimitrios Savva | https://polyhaven.com/a/oak_wood_planks | CC0 |
+| terracotta_floor_tiles | Dimitrios Savva | https://polyhaven.com/a/terracotta_floor_tiles | CC0 |
 | belfast_sunset_puresky | Greg Zaal, Dimitrios Savva, Jarod Guest | https://polyhaven.com/a/belfast_sunset_puresky | CC0 |
 | american_bullfrog | Vinish.dev | https://vinish.dev/free-3d-models/frogs-and-toads | CC BY 4.0 |
 | songbird | Polyfork | https://polyfork.dev/asset/songbird-base | CC BY 4.0 |

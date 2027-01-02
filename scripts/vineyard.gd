@@ -20,7 +20,7 @@ const OLD_VINE_TOUGH := 218
 const FINDS: Array[Dictionary] = [
 	{id = &"vy_barrel", model = "wine_barrel_01", name = "Reserve Oak Cask", line = "Aged three summers beneath the hillside vines.", reward = 12000, spot = Vector2(-14.6, 13.4), shelf = Vector3(-3.3, 0.0, 17.4), yaw = 30.0, size = 0.78},
 	{id = &"vy_lantern", model = "wooden_lantern_01", name = "Cellar Master's Lantern", line = "Still smells faintly of crushed grapes and cedar.", reward = 15000, spot = Vector2(14.8, 12.8), shelf = Vector3(2.4, 0.0, 17.4), yaw = 195.0, size = 1.15},
-	{id = &"vy_bucket", model = "wooden_bucket_02", name = "Copper Harvest Pail", line = "Brimming with sun-dried lavender sprigs.", reward = 19000, spot = Vector2(15.0, -14.2), shelf = Vector3(-4.2, 0.0, 17.4), yaw = 65.0, size = 1.05},
+	{id = &"vy_bucket", model = "wicker_basket_01", name = "Copper Harvest Pail", line = "Brimming with sun-dried lavender sprigs.", reward = 19000, spot = Vector2(15.0, -14.2), shelf = Vector3(-4.2, 0.0, 17.4), yaw = 65.0, size = 1.05},
 	{id = &"vy_chest", model = "treasure_chest", name = "Vintner's Strongbox", line = "Sealed with wax and full of vintage harvest coins.", reward = 25000, spot = Vector2(-14.8, -14.2), shelf = Vector3(3.4, 0.0, 17.4), yaw = 170.0, size = 0.85},
 ]
 
@@ -70,29 +70,31 @@ const TRELLISES: Array[Vector3] = [
 ]
 
 const OBSTACLES: Array[Vector3] = [
-	# Wine-barrel courtyard accents
-	Vector3(-2.75, 2.25, 0.56),
-	Vector3(2.75, 2.25, 0.56),
-	Vector3(-2.75, -2.25, 0.56),
-	Vector3(2.75, -2.25, 0.56),
+	# Wine-barrel courtyard accents, crates, and wooden benches
+	Vector3(-2.75, 2.25, 0.58),
+	Vector3(2.75, 2.25, 0.58),
+	Vector3(-2.75, -2.25, 0.58),
+	Vector3(2.75, -2.25, 0.58),
+	Vector3(-3.05, 0.0, 0.72),
+	Vector3(3.05, 0.0, 0.72),
 	# Corner vineyard lamps
 	Vector3(-16.4, 16.2, 0.65),
 	Vector3(16.4, 16.2, 0.65),
 	Vector3(-16.4, -16.2, 0.65),
 	Vector3(16.4, -16.2, 0.65),
 	# Trellis end posts (two per trellis, leaving full mowing clearance between posts)
-	Vector3(-12.8, 13.4, 0.28), Vector3(-6.2, 13.4, 0.28),
-	Vector3(6.2, 13.4, 0.28), Vector3(12.8, 13.4, 0.28),
-	Vector3(-13.7, 2.2, 0.28), Vector3(-7.3, 2.2, 0.28),
-	Vector3(7.3, 2.2, 0.28), Vector3(13.7, 2.2, 0.28),
-	Vector3(-12.8, -9.4, 0.28), Vector3(-6.2, -9.4, 0.28),
-	Vector3(6.2, -9.4, 0.28), Vector3(12.8, -9.4, 0.28),
+	Vector3(-12.8, 13.4, 0.32), Vector3(-6.2, 13.4, 0.32),
+	Vector3(6.2, 13.4, 0.32), Vector3(12.8, 13.4, 0.32),
+	Vector3(-13.7, 2.2, 0.32), Vector3(-7.3, 2.2, 0.32),
+	Vector3(7.3, 2.2, 0.32), Vector3(13.7, 2.2, 0.32),
+	Vector3(-12.8, -9.4, 0.32), Vector3(-6.2, -9.4, 0.32),
+	Vector3(6.2, -9.4, 0.32), Vector3(12.8, -9.4, 0.32),
 	# Treasure shelves & trophy pedestal near south dock
 	Vector3(-3.3, 17.4, 0.52),
 	Vector3(2.4, 17.4, 0.45),
 	Vector3(-4.2, 17.4, 0.45),
 	Vector3(3.4, 17.4, 0.52),
-	Vector3(1.1, 17.4, 0.36),
+	Vector3(1.1, 17.4, 0.38),
 ]
 
 var brush: Dictionary[Vector2, Node3D] = {}
@@ -114,7 +116,7 @@ var _faces: PackedVector3Array
 
 static var _brush_branch: Dictionary = {}
 static var _brush_fern: Dictionary = {}
-static var _brush_peri: Dictionary = {}
+static var _brush_shrub: Dictionary = {}
 
 
 static func _sd_box(p: Vector2, center: Vector2, half_extents: Vector2) -> float:
@@ -192,37 +194,49 @@ func setup(lawn: Lawn) -> void:
 	_process(0.0)
 
 
-func _limestone_mat(tint: Color) -> StandardMaterial3D:
+func _pbr_mat(tex_id: String, uv_scale := 0.55, tint := Color.WHITE) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
+	var base := "res://assets/textures/%s/%s" % [tex_id, tex_id]
 	m.albedo_color = tint
-	m.albedo_texture = load("res://assets/textures/cobblestone_floor_08/cobblestone_floor_08_diff.jpg")
+	m.albedo_texture = load("%s_diff.jpg" % base)
 	m.normal_enabled = true
-	m.normal_texture = load("res://assets/textures/cobblestone_floor_08/cobblestone_floor_08_nor.jpg")
-	m.normal_scale = 0.85
-	m.roughness = 0.86
+	m.normal_texture = load("%s_nor.jpg" % base)
+	m.normal_scale = 0.95
+	var arm: Texture2D = load("%s_arm.jpg" % base)
+	if arm:
+		m.ao_enabled = true
+		m.ao_texture = arm
+		m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		m.roughness_texture = arm
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		m.metallic_texture = arm
+		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+		m.roughness = 1.0
+	else:
+		m.roughness = 0.85
 	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.55, 0.55, 0.55)
-	return m
-
-
-func _wood_mat(tint: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = tint
-	m.albedo_texture = load("res://assets/textures/weathered_planks/weathered_planks_diff.jpg")
-	m.normal_enabled = true
-	m.normal_texture = load("res://assets/textures/weathered_planks/weathered_planks_nor.jpg")
-	m.roughness = 0.82
-	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.8, 0.8, 0.8)
+	m.uv1_scale = Vector3(uv_scale, uv_scale, uv_scale)
 	return m
 
 
 func _build_terrace_walls_and_ramps() -> void:
 	if DisplayServer.get_name() == "headless": return
-	var wall_mat := _limestone_mat(Color("dfd2b8"))
-	var cap_mat := _limestone_mat(Color("efe4cd"))
-	var ramp_mat := _limestone_mat(Color("d6c7aa"))
-	var kerb_mat := _limestone_mat(Color("cbb997"))
+	var wall_mat := _pbr_mat("rustic_stone_wall_02", 0.55, Color("f5ead6"))
+	var cap_mat := _pbr_mat("sandstone_blocks_05", 0.65, Color("f7eedc"))
+	var ramp_mat := _pbr_mat("sandstone_blocks_05", 0.52, Color("ebdcb8"))
+	var terra_mat := _pbr_mat("terracotta_floor_tiles", 0.72, Color("f2dfd0"))
+
+	# Sunlit terracotta mosaic inlay at the center of the wine-barrel courtyard.
+	var plaza_inlay := MeshInstance3D.new()
+	var pmesh := CylinderMesh.new()
+	pmesh.top_radius = PLAZA_RADIUS - 0.55
+	pmesh.bottom_radius = PLAZA_RADIUS - 0.50
+	pmesh.height = 0.032
+	pmesh.radial_segments = 24
+	plaza_inlay.mesh = pmesh
+	plaza_inlay.material_override = terra_mat
+	plaza_inlay.position = Vector3(0.0, 0.016, 0.0)
+	add_child(plaza_inlay)
 
 	for w in TERRACE_WALLS:
 		var c := w.get_center()
@@ -251,41 +265,34 @@ func _build_terrace_walls_and_ramps() -> void:
 		slab.material_override = ramp_mat
 		slab.position = Vector3(c.x, 0.025, c.y)
 		add_child(slab)
-		# Low beveled stone kerbs flanking each passable ramp.
 		for side: float in [-1.0, 1.0]:
 			var kerb := MeshInstance3D.new()
 			var kmesh := BoxMesh.new()
-			kmesh.size = Vector3(0.22, 0.16, r.size.y)
+			kmesh.size = Vector3(0.24, 0.16, r.size.y)
 			kerb.mesh = kmesh
-			kerb.material_override = kerb_mat
-			kerb.position = Vector3(c.x + side * (r.size.x * 0.5 + 0.08), 0.08, c.y)
+			kerb.material_override = cap_mat
+			kerb.position = Vector3(c.x + side * (r.size.x * 0.5 + 0.09), 0.08, c.y)
 			add_child(kerb)
 
 
 func _build_trellises() -> void:
 	if DisplayServer.get_name() == "headless": return
-	var wood := _wood_mat(Color("8a5a36"))
-	var foliage_mat := StandardMaterial3D.new()
-	foliage_mat.albedo_color = Color("3d6b2e")
-	foliage_mat.roughness = 0.78
-	var grape_mat := StandardMaterial3D.new()
-	grape_mat.albedo_color = Color("5d2a78")
-	grape_mat.roughness = 0.34
-	grape_mat.metallic = 0.06
+	var wood := _pbr_mat("oak_wood_planks", 0.78, Color("d8bfa2"))
+	var shrub_parts := Props.meshes("res://assets/models/shrub_04/shrub_04.gltf")
 	var post_h := 2.25
 
 	for tr in TRELLISES:
 		var cx := tr.x
 		var cz := tr.y
 		var span := tr.z
-		# Two sturdy wooden end posts + overhead crossbeam + vine wires.
 		for side: float in [-1.0, 1.0]:
+			var px := cx + side * (span * 0.5)
 			var post := MeshInstance3D.new()
 			var pm := BoxMesh.new()
 			pm.size = Vector3(0.20, post_h, 0.20)
 			post.mesh = pm
 			post.material_override = wood
-			post.position = Vector3(cx + side * (span * 0.5), post_h * 0.5, cz)
+			post.position = Vector3(px, post_h * 0.5, cz)
 			add_child(post)
 
 			var cross := MeshInstance3D.new()
@@ -293,8 +300,11 @@ func _build_trellises() -> void:
 			cm.size = Vector3(0.14, 0.12, 1.05)
 			cross.mesh = cm
 			cross.material_override = wood
-			cross.position = Vector3(cx + side * (span * 0.5), post_h - 0.10, cz)
+			cross.position = Vector3(px, post_h - 0.10, cz)
 			add_child(cross)
+
+			# Terracotta clay planter pot nested at each trellis post base.
+			Props.spawn("planter_pot_clay", self, Vector3(px, 0.0, cz + 0.34), px * 19.0 + cz, 0.85)
 
 		var beam := MeshInstance3D.new()
 		var bm := BoxMesh.new()
@@ -313,36 +323,22 @@ func _build_trellises() -> void:
 			rail.position = Vector3(cx, post_h - 0.14, cz + rail_z)
 			add_child(rail)
 
-		# Draped sunlit grapevine canopy & hanging purple grape clusters.
-		for k in 5:
-			var gx := lerpf(cx - span * 0.40, cx + span * 0.40, float(k) / 4.0)
-			var canopy := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.52
-			sm.height = 0.55
-			sm.radial_segments = 10
-			sm.rings = 5
-			canopy.mesh = sm
-			canopy.material_override = foliage_mat
-			canopy.position = Vector3(gx, post_h + 0.05, cz + sin(k * 1.7) * 0.16)
-			canopy.scale = Vector3(1.25, 0.72, 1.05)
-			add_child(canopy)
-
-			var cluster := MeshInstance3D.new()
-			var gm := SphereMesh.new()
-			gm.radius = 0.12
-			gm.height = 0.28
-			gm.radial_segments = 8
-			gm.rings = 4
-			cluster.mesh = gm
-			cluster.material_override = grape_mat
-			cluster.position = Vector3(gx + 0.12, post_h - 0.28, cz + (0.24 if k % 2 == 0 else -0.24))
-			add_child(cluster)
+		# Draped real CC0 shrub_04 vine foliage across each wooden trellis arbor.
+		if not shrub_parts.is_empty():
+			for k in 5:
+				var gx := lerpf(cx - span * 0.42, cx + span * 0.42, float(k) / 4.0)
+				var sp := shrub_parts[k % shrub_parts.size()]
+				var vine_canopy := MeshInstance3D.new()
+				vine_canopy.mesh = sp.mesh
+				var sc := 0.88 / maxf((sp.size as Vector3).y, 0.25)
+				var rot := Basis(Vector3.UP, k * 1.45 + cx).scaled(Vector3(sc * 1.25, sc * 0.72, sc * 1.05)) * (sp.basis as Basis)
+				vine_canopy.transform = Transform3D(rot, Vector3(gx, post_h - 0.08, cz + sin(k * 1.7) * 0.14))
+				add_child(vine_canopy)
 
 
 func _build_courtyard_props() -> void:
 	if DisplayServer.get_name() == "headless": return
-	# Four rustic wine barrels framing the central plaza, topped with warm lanterns.
+	# Four rustic wine barrels framing the central terracotta plaza, topped with wine bottles & warm lanterns.
 	for i in 4:
 		var sx := -2.75 if i % 2 == 0 else 2.75
 		var sz := 2.25 if i < 2 else -2.25
@@ -355,31 +351,35 @@ func _build_courtyard_props() -> void:
 			light.light_energy = 1.35
 			light.omni_range = 4.6
 			add_child(light)
+		else:
+			Props.spawn("wine_bottles_01", self, Vector3(sx, 0.86, sz), i * 50.0, 1.15)
+
+	# Rustic painted wooden benches flanking the west & east sides of the wine-barrel courtyard.
+	Props.spawn("painted_wooden_bench", self, Vector3(-3.05, 0.0, 0.0), 90.0, 0.95)
+	Props.spawn("painted_wooden_bench", self, Vector3(3.05, 0.0, 0.0), -90.0, 0.95)
+
+	# Vintage wooden harvest crates, antique ceramic amphorae, and terracotta potted plants along terrace wall ends.
+	for side: float in [-1.0, 1.0]:
+		Props.spawn("wooden_crate_01", self, Vector3(side * 2.2, 0.60, 6.0), side * 18.0, 0.92)
+		Props.spawn("potted_plant_01", self, Vector3(side * 7.2, 0.60, 6.0), side * 42.0, 1.15)
+		Props.spawn("antique_ceramic_vase_01", self, Vector3(side * 2.1, 0.60, -6.0), side * 30.0, 1.25)
+		Props.spawn("potted_plant_01", self, Vector3(side * 7.2, 0.60, -6.0), side * 75.0, 1.15)
+		Props.spawn("wicker_basket_01", self, Vector3(side * 11.8, 0.60, 6.0), side * 25.0, 0.95)
+
 	for corner: Vector2 in [Vector2(-16.4, 16.2), Vector2(16.4, 16.2), Vector2(-16.4, -16.2), Vector2(16.4, -16.2)]:
 		Props.spawn("street_lamp_01", self, Vector3(corner.x, 0.0, corner.y), corner.x * 11.0 + corner.y, 0.72)
-
-
-func _lavender_spike_mesh() -> Mesh:
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 8
-	sphere.rings = 4
-	_faces = sphere.get_faces()
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 3:
-		var a := i * TAU / 3.0
-		var tilt := Basis(Vector3.UP, a) * Basis(Vector3.BACK, 0.22)
-		var stem_p := Basis(Vector3.UP, a) * Vector3(0.055, 0.14, 0.0)
-		_part(stem_p, Vector3(0.022, 0.15, 0.022), Color("3c6e3b"), tilt)
-		var tip_p := Basis(Vector3.UP, a) * Vector3(0.088, 0.29, 0.0)
-		_part(tip_p, Vector3(0.048, 0.125, 0.048), Color("8858d6") if i % 2 == 0 else Color("a172eb"), tilt)
-	_part(Vector3(0.0, 0.34, 0.0), Vector3(0.052, 0.14, 0.052), Color("b78cf7"))
-	return _finish()
 
 
 func _build_lavender_tufts(lawn: Lawn) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 251
-	var mesh: Mesh = ArrayMesh.new() if DisplayServer.get_name() == "headless" else _lavender_spike_mesh()
+	var mesh: Mesh = ArrayMesh.new()
+	var lav_basis := Basis.IDENTITY
+	if DisplayServer.get_name() != "headless":
+		var lp := Props.meshes("res://assets/models/periwinkle_plant/periwinkle_plant.gltf")[0]
+		mesh = lp.mesh
+		var lscale := 0.50 / maxf((lp.size as Vector3).y, 0.15)
+		lav_basis = (lp.basis as Basis).scaled(Vector3.ONE * lscale)
 	for r in LAVENDER_ROWS:
 		var cols := int(r.size.x * 1.45)
 		var rows := 3
@@ -389,8 +389,8 @@ func _build_lavender_tufts(lawn: Lawn) -> void:
 				var pz := lerpf(r.position.y + 0.30, r.end.y - 0.30, (float(iz) + 0.5) / float(rows)) + rng.randf_range(-0.14, 0.14)
 				var p := Vector2(px, pz)
 				if not lawn.is_uncut(p): continue
-				var s := rng.randf_range(0.85, 1.28)
-				var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(px, 0.0, pz))
+				var s := rng.randf_range(0.88, 1.32)
+				var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s) * lav_basis, Vector3(px, 0.0, pz))
 				_lavender_spots.append({pos = p, xf = xf, alive = true})
 	_lavender_tufts = _batch(mesh, maxi(1, _lavender_spots.size()))
 	_lavender_tufts.visible_instance_count = _lavender_spots.size()
@@ -405,7 +405,7 @@ func _brush_clump() -> Node3D:
 	if _brush_branch.is_empty():
 		_brush_branch = Props.meshes("res://assets/models/dry_branches_medium_01/dry_branches_medium_01.gltf")[0]
 		_brush_fern = Props.meshes("res://assets/models/fern_02/fern_02.gltf")[3]
-		_brush_peri = Props.meshes("res://assets/models/periwinkle_plant/periwinkle_plant.gltf")[0]
+		_brush_shrub = Props.meshes("res://assets/models/shrub_04/shrub_04.gltf")[0]
 	for i in 2:
 		var woody := MeshInstance3D.new()
 		woody.mesh = _brush_branch.mesh
@@ -416,8 +416,9 @@ func _brush_clump() -> Node3D:
 	foliage.transform = Transform3D(Basis(Vector3.UP, 0.8).scaled(Vector3(1.38, 1.28, 1.38)) * (_brush_fern.basis as Basis), Vector3.ZERO)
 	clump.add_child(foliage)
 	var vine := MeshInstance3D.new()
-	vine.mesh = _brush_peri.mesh
-	vine.transform = Transform3D(Basis(Vector3.UP, 2.3).scaled(Vector3.ONE * 1.25) * (_brush_peri.basis as Basis), Vector3(0.0, 0.10, 0.0))
+	vine.mesh = _brush_shrub.mesh
+	var sscale := 0.55 / maxf((_brush_shrub.size as Vector3).y, 0.2)
+	vine.transform = Transform3D(Basis(Vector3.UP, 2.3).scaled(Vector3.ONE * sscale) * (_brush_shrub.basis as Basis), Vector3(0.0, 0.02, 0.0))
 	clump.add_child(vine)
 	return clump
 
@@ -539,34 +540,22 @@ func harvest(lawn: Lawn) -> Vector2i:
 
 
 func trophy() -> void:
-	var base := Vector3(1.1, 0.045, 17.4)
-	_part_node(CylinderMesh.new(), Color("5a3a26"), base, Vector3(0.56, 0.05, 0.56))
-	_part_node(CylinderMesh.new(), Color("ffd24c"), base + Vector3.UP * 0.055, Vector3(0.46, 0.012, 0.46))
-	var chalice := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 10
-	sphere.rings = 5
-	_faces = sphere.get_faces()
-	chalice.mesh = _golden_grapes_mesh()
-	chalice.position = base + Vector3.UP * 0.14
-	chalice.scale = Vector3.ONE * 1.65
-	add_child(chalice)
+	if DisplayServer.get_name() == "headless": return
+	var base := Vector3(1.1, 0.0, 17.4)
+	var plinth := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.34
+	pm.bottom_radius = 0.38
+	pm.height = 0.14
+	pm.radial_segments = 16
+	plinth.mesh = pm
+	plinth.material_override = _pbr_mat("sandstone_blocks_05", 1.2, Color("f6ebd6"))
+	plinth.position = base + Vector3.UP * 0.07
+	add_child(plinth)
+	Props.spawn("brass_goblets", self, base + Vector3.UP * 0.14, 25.0, 1.45)
 	var glow := Effects.glint()
-	glow.position = base + Vector3.UP * 0.52
+	glow.position = base + Vector3.UP * 0.56
 	add_child(glow)
-
-
-func _part_node(mesh: Mesh, color: Color, at: Vector3, sz: Vector3) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.30
-	node.material_override = mat
-	node.mesh = mesh
-	node.position = at
-	node.scale = sz
-	add_child(node)
-	return node
 
 
 # ---------------------------------------------------------------- vineyard restoration & wildlife
@@ -679,12 +668,11 @@ func _part(at: Vector3, sz: Vector3, color: Color, rot := Basis.IDENTITY) -> voi
 		_surface.add_vertex(at + rot * (v * sz))
 
 
-func _finish(metallic := 0.0) -> Mesh:
+func _finish() -> Mesh:
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.32 if metallic > 0.0 else 0.72
-	mat.metallic = metallic
+	mat.roughness = 0.72
 	_surface.set_material(mat)
 	_surface.index()
 	return _surface.commit()
@@ -699,17 +687,3 @@ func _honeybee_mesh() -> Mesh:
 		var wing_rot := Basis(Vector3.FORWARD, side * 0.45)
 		_part(Vector3(side * 0.055, 0.032, 0.0), Vector3(0.065, 0.008, 0.034), Color("eef6ff"), wing_rot)
 	return _finish()
-
-
-func _golden_grapes_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in 3:
-		var count := 5 - row
-		var y := 0.24 - row * 0.065
-		var rad := 0.065 - row * 0.016
-		for i in count:
-			var a := i * TAU / count + row * 0.45
-			_part(Vector3(cos(a) * rad, y, sin(a) * rad), Vector3(0.044, 0.044, 0.044), Color("ffd859"))
-	_part(Vector3(0.0, 0.06, 0.0), Vector3(0.042, 0.042, 0.042), Color("ffbe33"))
-	_part(Vector3(0.0, 0.30, 0.0), Vector3(0.018, 0.055, 0.018), Color("6e4a24"))
-	return _finish(0.68)
