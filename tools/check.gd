@@ -53,6 +53,51 @@ func joy_axis(axis: JoyAxis, val: float) -> void:
 func wait(s: float) -> void: await get_tree().create_timer(s).timeout
 
 
+func _check_front_obstacles() -> void:
+	var lawn: Lawn = main.lawn
+	var player: Mower = main.mower
+	var saved_pos := player.ground()
+	var saved_heading := player._heading
+	var saved_want := player.want
+	# Unfound chest shelf at (1.75, 10.6) must be drivable (no phantom obstacle).
+	var chest_spot := Vector2(1.75, 10.6)
+	expect("chest not yet found before obstacle check", &"chest" not in Game.found)
+	player.place(Vector2(0.8, 10.6), -PI * 0.5)
+	player.want = Vector2.RIGHT
+	var min_chest_dist := INF
+	for i in 60:
+		player._physics_process(1.0 / 60)
+		min_chest_dist = minf(min_chest_dist, player.ground().distance_to(chest_spot))
+	expect("previously blocked chest spot is drivable before chest is found (min_d=%.2f)" % min_chest_dist, min_chest_dist < 0.25 and player.ground().x > 1.85)
+	# Bucket next to barrel at (11.2, 8.6) must block the mower.
+	var bucket := Vector2(11.2, 8.6)
+	var bucket_gap := 0.32 * 0.86 + Mower.BODY_RADIUS * 0.8
+	player.place(Vector2(10.2, 8.6), -PI * 0.5)
+	player.want = Vector2.RIGHT
+	for i in 60:
+		player._physics_process(1.0 / 60)
+	expect("bucket next to barrel blocks the mower (d=%.2f >= %.2f)" % [player.ground().distance_to(bucket), bucket_gap - 0.02], player.ground().distance_to(bucket) >= bucket_gap - 0.02)
+	# SW mossy rock at (-9.9, 11.2) must also block the mower.
+	var sw_rock := Vector2(-9.9, 11.2)
+	var rock_gap := 0.58 * 0.86 + Mower.BODY_RADIUS * 0.8
+	player.place(Vector2(-8.7, 11.2), PI * 0.5)
+	player.want = Vector2.LEFT
+	for i in 60:
+		player._physics_process(1.0 / 60)
+	expect("SW mossy rock blocks the mower (d=%.2f >= %.2f)" % [player.ground().distance_to(sw_rock), rock_gap - 0.02], player.ground().distance_to(sw_rock) >= rock_gap - 0.02)
+	# Once the chest is found, its shelf obstacle engages cleanly.
+	lawn.add_treasure_obstacle(&"chest")
+	var chest_gap := 0.46 * 0.86 + Mower.BODY_RADIUS * 0.8
+	player.place(Vector2(0.8, 10.6), -PI * 0.5)
+	player.want = Vector2.RIGHT
+	for i in 60:
+		player._physics_process(1.0 / 60)
+	expect("chest shelf blocks the mower once chest is found (d=%.2f >= %.2f)" % [player.ground().distance_to(chest_spot), chest_gap - 0.02], player.ground().distance_to(chest_spot) >= chest_gap - 0.02)
+	lawn.obstacles.erase(Lawn.TREASURE_OBSTACLES[&"chest"])
+	player.place(saved_pos, saved_heading)
+	player.want = saved_want
+
+
 func _check_routes() -> void:
 	var lawn: Lawn = main.lawn
 	var player: Mower = main.mower
@@ -145,9 +190,10 @@ func _run() -> void:
 	buddy.steer_self(0.016)
 	expect("edges heads for the fence", buddy.active and is_equal_approx(maxf(absf(buddy._target.x), absf(buddy._target.y)), Lawn.HALF - 0.55))
 	expect("the gate starts closed", main.garden.gate.visible and not main.hud._travel.visible)
-	expect("Tier 2 upgrades are locked on the front lawn", not Game.orchard_unlocked and not Game.is_unlocked(&"bramble") and not Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 8)
+	expect("Tier 2 upgrades are locked on the front lawn", not Game.orchard_unlocked and not Game.is_unlocked(&"bramble") and not Game.is_unlocked(&"overdrive") and Game.tier_cap(&"blades") == 4 and Game.active_cap(&"blades") == 4)
 	expect("Tier 3 upgrades are locked on the front lawn", not Game.pond_unlocked and not Game.is_unlocked(&"reed_cutter") and not Game.is_unlocked(&"hydro_turbine"))
 	main.launch()
+	_check_front_obstacles()
 	_check_routes()
 	var patch := Vector2(-8.0, -5.0)
 	for z in range(-120, 121, 10):
@@ -236,6 +282,7 @@ func _run() -> void:
 	await _accessibility()
 	await _achievements()
 	await _zen_mode()
+	await _progression_tier_caps()
 	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
 	Sfx.shutdown()
@@ -432,8 +479,8 @@ func _orchard() -> void:
 	await wait(0.8)
 	expect("driving through enters a fresh Orchard", Game.orchard and main.lawn.progress() == 0)
 	if not Game.orchard: return
-	expect("Orchard expands scale and unlocks Tier 2", main.lawn.half == Lawn.ORCHARD_HALF and Game.orchard_unlocked and Game.is_unlocked(&"bramble") and Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 11)
-	expect("Tier 3 upgrades stay locked in Orchard", not Game.pond_unlocked and not Game.is_unlocked(&"reed_cutter") and not Game.is_unlocked(&"hydro_turbine") and Game.active_cap(&"blades") == 11)
+	expect("Orchard expands scale and unlocks Tier 2", main.lawn.half == Lawn.ORCHARD_HALF and Game.orchard_unlocked and Game.is_unlocked(&"bramble") and Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 6)
+	expect("Tier 3 upgrades stay locked in Orchard", not Game.pond_unlocked and not Game.is_unlocked(&"reed_cutter") and not Game.is_unlocked(&"hydro_turbine") and Game.active_cap(&"blades") == 6)
 	expect("wallet, upgrades and buddies travel", is_equal_approx(Game.coins, wallet) and Game.levels[&"blades"] == 1 and main.buddies[0].lawn == main.lawn)
 	var bramble_spot := Vector2.INF
 	for z in range(-15, 13, 1):
@@ -519,7 +566,7 @@ func _pond() -> void:
 	await wait(0.8)
 	expect("driving north from completed Orchard enters a fresh Pond", Game.is_pond() and main.lawn.progress() == 0 and main.lawn.half == Pond.HALF)
 	if not Game.is_pond(): return
-	expect("entering Pond unlocks Tier 3 upgrades and raised caps", Game.pond_unlocked and Game.is_unlocked(&"reed_cutter") and Game.is_unlocked(&"hydro_turbine") and Game.active_cap(&"blades") == 13 and Game.active_cap(&"bramble") == 4)
+	expect("entering Pond unlocks Tier 3 upgrades and raised caps", Game.pond_unlocked and Game.is_unlocked(&"reed_cutter") and Game.is_unlocked(&"hydro_turbine") and Game.active_cap(&"blades") == 8 and Game.active_cap(&"bramble") == 4)
 	expect("Pond water is excluded from mowable cells", not main.lawn.is_uncut(Vector2(0, -1.0)))
 	# Deep water blocks the mower smoothly without teleporting, and bridge rails keep it on top of the deck.
 	main.mower.place(Vector2(2.8, 4.7), 0)
@@ -687,7 +734,7 @@ func _greenhouse() -> void:
 	expect("driving north from completed Pond enters a fresh Greenhouse", Game.is_greenhouse() and main.lawn.progress() == 0 and main.lawn.half == Greenhouse.HALF)
 	if not Game.is_greenhouse(): return
 	expect("entering Greenhouse unlocks Tier 4 upgrades and raised caps",
-		Game.greenhouse_unlocked and Game.is_unlocked(&"vine_shears") and Game.is_unlocked(&"solar_canopy") and Game.active_cap(&"blades") == 15 and Game.active_cap(&"bramble") == 6)
+		Game.greenhouse_unlocked and Game.is_unlocked(&"vine_shears") and Game.is_unlocked(&"solar_canopy") and Game.active_cap(&"blades") == 10 and Game.active_cap(&"bramble") == 6)
 	# 3. Planter bed collision slides smoothly outside the raised bed.
 	var bed_center := Greenhouse.PLANTER_BEDS[0].get_center()
 	var pushed: Vector2 = main.garden.greenhouse.collide(main.mower, bed_center, 1.0 / 60)
@@ -804,7 +851,7 @@ func _vineyard() -> void:
 	expect("driving north from completed Greenhouse enters a fresh Vineyard", Game.is_vineyard() and main.lawn.progress() == 0 and main.lawn.half == Vineyard.HALF)
 	if not Game.is_vineyard(): return
 	expect("entering Vineyard unlocks Tier 5 Turbo Mulcher and 3rd Buddy cap",
-		Game.vineyard_unlocked and Game.is_unlocked(&"turbo_mulcher") and Game.active_cap(&"buddy") == 3 and Game.active_cap(&"blades") == 17)
+		Game.vineyard_unlocked and Game.is_unlocked(&"turbo_mulcher") and Game.active_cap(&"buddy") == 3 and Game.active_cap(&"blades") == 12)
 	# 3. Terrace wall collision slides smoothly outside; stone ramp is passable.
 	var wall_center := Vineyard.TERRACE_WALLS[0].get_center()
 	var pushed: Vector2 = main.garden.vineyard.collide(main.mower, wall_center, 1.0 / 60)
@@ -1278,8 +1325,13 @@ func _cosmetics() -> void:
 	(main.hud._style_ui.cards[&"paint"][&"meadow_sage"].button as Button).emit_signal("pressed")
 	await wait(0.05)
 	var body := main.mower._model.find_child("Body", true, false) as MeshInstance3D
+	var painted := 0
+	for i in body.mesh.get_surface_count():
+		if body.get_surface_override_material(i):
+			painted += 1
+			expect("only Basil's enamel changes paint", body.mesh.surface_get_material(i).resource_name == "Ocean")
 	expect("buying Meadow Sage deducts 250 coins, equips paint, and tints Body",
-		Game.cosmetics.equipped_id(&"paint") == &"meadow_sage" and is_equal_approx(Game.coins, before_coins - 250.0) and body.material_override != null)
+		Game.cosmetics.equipped_id(&"paint") == &"meadow_sage" and is_equal_approx(Game.coins, before_coins - 250.0) and painted == 1 and body.material_override == null)
 	# Buy decal, headlight, topper and check 3D attachments alongside upgrades.
 	main._select_cosmetic(&"decal", &"racing_stripe")
 	main._select_cosmetic(&"headlight", &"warm_lantern")
@@ -2546,4 +2598,112 @@ func _zen_mode() -> void:
 
 	SaveSlots.remove_files(zen_slot)
 	Game.save_path = prev_path
+	Game.persist = prev_persist
+
+
+func _progression_tier_caps() -> void:
+	Game.clear_state()
+	main._build_lawn()
+	main.state = main.State.DOCKED
+	Game.coins = 500000.0
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	await get_tree().process_frame
+
+	# 1. Lawn 1 tier-cap locking for core upgrades and future-tier scaling.
+	expect("Front Lawn starts at unlocked_tier 1 with Lv 4 core caps and Lv 12/14 future caps",
+		Game.unlocked_tier() == 1
+		and Game.tier_cap(&"blades") == 4 and Game.tier_cap(&"battery") == 4 and Game.tier_cap(&"motor") == 4 and Game.tier_cap(&"sharp") == 4 and Game.tier_cap(&"mulch") == 4
+		and Game.max_cap(&"blades") == 12
+		and Game.tier_cap(&"blades", 5) == 12 and Game.tier_cap(&"blades", 6) == 14)
+
+	for _i in 4:
+		Game.buy(&"blades")
+	Game.buy(&"buddy")
+	Game.buy(&"buddy")
+	main.hud.refresh_shop()
+	await get_tree().process_frame
+
+	var blades_card: Dictionary = main.hud._cards[&"blades"]
+	var buddy_card: Dictionary = main.hud._cards[&"buddy"]
+	expect("Lawn 1 core upgrade locks at Lv 4 with Tier Max badge and next-lawn unlock label",
+		Game.levels[&"blades"] == 4 and not Game.can_buy(&"blades") and not Game.buy(&"blades")
+		and Game.at_tier_cap(&"blades") and not Game.fully_maxed(&"blades")
+		and Game.next_tier_unlock_label(&"blades") == "Orchard unlocks Lv 6"
+		and (blades_card.badge as Label).visible and (blades_card.badge as Label).text == "Tier Max"
+		and (blades_card.price as Label).text == "Orchard unlocks Lv 6")
+	expect("Buddy Lv 2 shows Tier Max teaser for 3rd Buddy on Vineyard",
+		Game.at_tier_cap(&"buddy") and not Game.fully_maxed(&"buddy")
+		and Game.next_tier_unlock_label(&"buddy") == "Vineyard unlocks Lv 3"
+		and (buddy_card.badge as Label).visible and (buddy_card.badge as Label).text == "Tier Max"
+		and (buddy_card.price as Label).text == "Vineyard unlocks Lv 3")
+
+	# 2. Unlocking Orchard immediately raises caps and makes Lv 5-6 purchasable in dock shop.
+	Game.unlock_lawn("orchard")
+	main.hud.refresh_shop()
+	await get_tree().process_frame
+	expect("unlocking Orchard raises unlocked_tier to 2 and makes Lv 5 blades immediately purchasable",
+		Game.unlocked_tier() == 2 and Game.tier_cap(&"blades") == 6
+		and Game.can_buy(&"blades") and not Game.at_tier_cap(&"blades")
+		and (blades_card.badge as Label).visible and (blades_card.badge as Label).text == "T2"
+		and (blades_card.price as Label).text == str(Game.cost(&"blades")))
+	Game.buy(&"blades")
+	Game.buy(&"blades")
+	main.hud.refresh_shop()
+	expect("Orchard caps core upgrades at Lv 6 with Pond unlock teaser",
+		Game.levels[&"blades"] == 6 and Game.at_tier_cap(&"blades")
+		and Game.next_tier_unlock_label(&"blades") == "Pond unlocks Lv 8")
+
+	# 3. Unlocking Pond raises caps to Lv 8; unlocking Greenhouse raises caps to Lv 10 (final Max).
+	Game.unlock_lawn("pond")
+	expect("unlocking Pond raises unlocked_tier to 3 and blades cap to Lv 8",
+		Game.unlocked_tier() == 3 and Game.tier_cap(&"blades") == 8 and Game.can_buy(&"blades"))
+	Game.buy(&"blades")
+	Game.buy(&"blades")
+	expect("Pond caps core upgrades at Lv 8 with Greenhouse unlock teaser",
+		Game.levels[&"blades"] == 8 and Game.at_tier_cap(&"blades")
+		and Game.next_tier_unlock_label(&"blades") == "Greenhouse unlocks Lv 10")
+
+	Game.unlock_lawn("greenhouse")
+	expect("unlocking Greenhouse raises unlocked_tier to 4 and blades cap to Lv 10",
+		Game.unlocked_tier() == 4 and Game.tier_cap(&"blades") == 10 and Game.can_buy(&"blades"))
+	Game.buy(&"blades")
+	Game.buy(&"blades")
+	main.hud.refresh_shop()
+	expect("Greenhouse caps core upgrades at Lv 10 with Vineyard unlock teaser",
+		Game.levels[&"blades"] == 10 and Game.at_tier_cap(&"blades")
+		and Game.next_tier_unlock_label(&"blades") == "Vineyard unlocks Lv 12")
+	Game.unlock_lawn("vineyard")
+	expect("unlocking Vineyard raises unlocked_tier to 5, blades cap to Lv 12, and buddy cap to 3",
+		Game.unlocked_tier() == 5 and Game.tier_cap(&"blades") == 12 and Game.tier_cap(&"buddy") == 3 and Game.can_buy(&"blades") and Game.can_buy(&"buddy"))
+	Game.buy(&"blades")
+	Game.buy(&"blades")
+	Game.buy(&"buddy")
+	main.hud.refresh_shop()
+	expect("Vineyard Lv 12 blades and Lv 3 buddy reach final Max without Tier Max badge",
+		Game.levels[&"blades"] == 12 and Game.fully_maxed(&"blades") and not Game.at_tier_cap(&"blades")
+		and Game.next_tier_unlock_label(&"blades") == ""
+		and not (blades_card.badge as Label).visible and (blades_card.price as Label).text == "Max"
+		and Game.levels[&"buddy"] == 3 and Game.fully_maxed(&"buddy") and not Game.at_tier_cap(&"buddy")
+		and not (buddy_card.badge as Label).visible and (buddy_card.price as Label).text == "Max")
+
+	# 4. Legacy save compatibility: higher levels on Lawn 1 are preserved without clamping or spurious unlocks.
+	var prev_persist := Game.persist
+	Game.persist = true
+	var legacy_file := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	legacy_file.store_string(JSON.stringify({
+		coins = 500.0,
+		levels = {blades = 8, battery = 15, motor = 14, sharp = 4, mulch = 8},
+		runs = 7,
+		found = [],
+		lawn = "front",
+		unlocked = ["front"],
+		orchard_unlocked = false,
+		pond_unlocked = false,
+		greenhouse_unlocked = false,
+	}))
+	legacy_file.close()
+	Game.load_game()
+	expect("legacy save preserves existing higher upgrade levels without clamping or spurious unlocks",
+		Game.unlocked_tier() == 1 and not Game.orchard_unlocked
+		and Game.levels[&"blades"] == 8 and Game.levels[&"battery"] == 15 and Game.levels[&"motor"] == 14)
 	Game.persist = prev_persist

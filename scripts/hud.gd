@@ -1040,28 +1040,51 @@ func refresh_shop() -> void:
 		b.visible = unlocked
 		if not unlocked: continue
 		var can := Game.can_buy(id)
-		if not Game.maxed(id) and Game.cost(id) > Game.coins:
+		var is_maxed := Game.maxed(id)
+		var tier_capped := Game.at_tier_cap(id)
+		if not is_maxed and Game.cost(id) > Game.coins:
 			_next_price = minf(_next_price, Game.cost(id))
 		(c.effect as Label).text = Game.effect_text(id)
-		(c.price as Label).text = "Max" if Game.maxed(id) else str(Game.cost(id))
-		(c.coin as Control).visible = not Game.maxed(id)
-		var tier := Game.next_tier(id)
+		var price_lbl := c.price as Label
 		var badge_lbl := c.badge as Label
-		badge_lbl.visible = tier >= 2
-		if tier >= 5:
-			badge_lbl.text = "T5"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.VIOLET, Ui.R_TAG, Vector2(7, 2)))
-		elif tier >= 4:
-			badge_lbl.text = "T4"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.EMERALD, Ui.R_TAG, Vector2(7, 2)))
-		elif tier >= 3:
-			badge_lbl.text = "T3"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.AQUA, Ui.R_TAG, Vector2(7, 2)))
-		elif tier == 2:
-			badge_lbl.text = "T2"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(7, 2)))
-		(c.content as Control).modulate.a = 1.0 if can else Ui.UNAVAILABLE_ALPHA
+		(c.coin as Control).visible = not is_maxed
+		if tier_capped:
+			var unlock_hint := Game.next_tier_unlock_label(id)
+			price_lbl.text = unlock_hint if not unlock_hint.is_empty() else "Tier Max · Next lawn"
+			price_lbl.label_settings.font = Ui.strong
+			price_lbl.label_settings.font_color = Ui.CORAL_TEXT
+			Accessibility.set_base_font_size(price_lbl, Ui.CAPTION)
+			badge_lbl.visible = true
+			badge_lbl.text = "Tier Max"
+			badge_lbl.label_settings.font_color = Ui.INK
+			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(8, 2)))
+		elif is_maxed:
+			price_lbl.text = "Max"
+			price_lbl.label_settings.font = Ui.display
+			price_lbl.label_settings.font_color = Ui.LEAF
+			Accessibility.set_base_font_size(price_lbl, Ui.ACTION)
+			badge_lbl.visible = false
+		else:
+			price_lbl.text = str(Game.cost(id))
+			price_lbl.label_settings.font = Ui.display
+			price_lbl.label_settings.font_color = Ui.INK
+			Accessibility.set_base_font_size(price_lbl, Ui.ACTION)
+			var tier := Game.next_tier(id)
+			badge_lbl.visible = tier >= 2
+			badge_lbl.label_settings.font_color = Ui.INK
+			if tier >= 2:
+				badge_lbl.text = "T%d" % tier
+				var tier_col := Ui.GOLD
+				if tier == 3: tier_col = Ui.AQUA
+				elif tier == 4: tier_col = Ui.EMERALD
+				elif tier == 5: tier_col = Ui.VIOLET
+				elif tier >= 6: tier_col = Color("f6c25b")
+				badge_lbl.add_theme_stylebox_override("normal", Ui.box(tier_col, Ui.R_TAG, Vector2(7, 2)))
+		(c.content as Control).modulate.a = 1.0 if (can or tier_capped) else Ui.UNAVAILABLE_ALPHA
 		var normal := Ui.box(Ui.CARD if can else Ui.PAPER_DIM, Ui.R_CARD, Vector2.ZERO, 7 if can else 0)
+		if tier_capped:
+			normal.set_border_width_all(2)
+			normal.border_color = Color(Ui.GOLD.darkened(0.15), 0.8)
 		var hover := normal.duplicate() as StyleBoxFlat
 		if can:
 			hover.set_border_width_all(3)

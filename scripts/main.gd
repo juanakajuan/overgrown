@@ -164,7 +164,9 @@ func _build_lawn(percent := 0) -> void:
 	lawn.setup(PackedByteArray() if is_zen() else Game.current_mask(), percent)
 	if percent > 0 and not is_zen():
 		for item in Garden.treasures():
-			if not lawn.is_uncut(item.spot): Game.found.append(item.id)
+			if not lawn.is_uncut(item.spot):
+				if item.id not in Game.found: Game.found.append(item.id)
+				lawn.add_treasure_obstacle(item.id)
 	garden = Garden.new()
 	add_child(garden)
 	garden.setup(lawn)
@@ -680,6 +682,7 @@ func _complete() -> void:
 func _track_progress() -> void:
 	for def in garden.reveal(lawn):
 		Game.find_treasure(def.id, def.reward)
+		lawn.add_treasure_obstacle(def.id)
 		trip.coins += def.reward
 		hud.announce(def.name, def.line, "+%d" % def.reward)
 		Sfx.play_treasure_jingle()

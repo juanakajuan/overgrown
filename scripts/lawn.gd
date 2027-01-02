@@ -31,14 +31,20 @@ const OBSTACLES: Array[Vector3] = [
 	Vector3(6.4, -6.2, 0.62),    # jacaranda
 	Vector3(-7.6, 1.6, 1.25),    # picnic table (two circles)
 	Vector3(-6.6, 2.5, 1.10),
-	Vector3(-7.8, -7.4, 0.85),   # mossy rock
+	Vector3(-7.8, -7.4, 0.85),   # mossy rock (NW)
+	Vector3(-9.9, 11.2, 0.58),   # mossy rock (SW)
 	Vector3(8.6, 4.4, 0.78),     # stump
 	Vector3(10.7, 9.6, 0.50),    # barrel
+	Vector3(11.2, 8.6, 0.32),    # bucket next to barrel
 	Vector3(3.1, 11.0, 0.32),    # street lamp
 	Vector3(-3.4, 11.4, 0.52),   # planter
-	Vector3(-1.45, 10.5, 0.24),  # bare patch where the gnome belongs
-	Vector3(1.75, 10.6, 0.46),   # and the chest
 ]
+
+## Front Lawn treasure shelves on the ground — collide only once the treasure has been found.
+const TREASURE_OBSTACLES: Dictionary[StringName, Vector3] = {
+	&"gnome": Vector3(-1.45, 10.5, 0.24),
+	&"chest": Vector3(1.75, 10.6, 0.46),
+}
 
 const FRUIT_TREES: Array[Vector3] = [
 	Vector3(-13.5, 11.0, 0.55), Vector3(-5.5, 11.0, 0.55), Vector3(5.5, 11.0, 0.55), Vector3(13.5, 11.0, 0.55),
@@ -143,6 +149,14 @@ func zen_collide(at: Vector2, radius: float) -> Vector2:
 	return ZenMode.collide_point(zen_template, at, radius) if is_zen() else at
 
 
+func add_treasure_obstacle(id: StringName) -> void:
+	if Game.lawn_id != "front" or is_zen(): return
+	if not TREASURE_OBSTACLES.has(id): return
+	var o: Vector3 = TREASURE_OBSTACLES[id]
+	if o not in obstacles:
+		obstacles.append(o)
+
+
 func regrow_all() -> void:
 	var blank := PackedInt32Array()
 	blank.resize(RES * RES)
@@ -205,6 +219,10 @@ func setup(saved_mask: PackedByteArray, percent := 0) -> void:
 	_noise.frequency = 0.11
 	_noise.fractal_octaves = 3
 	_build_maps(saved_mask, percent)
+	if Game.lawn_id == "front" and not is_zen():
+		for id: StringName in TREASURE_OBSTACLES:
+			if id in Game.found:
+				add_treasure_obstacle(id)
 	if DisplayServer.get_name() == "headless": return
 	var noise_tex := NoiseTexture2D.new()
 	noise_tex.seamless = true

@@ -20,22 +20,23 @@ const ECO_LEVEL := 3
 const GOAL := 0.97
 
 ## cost of level n = base * growth^n
+## `caps` lists the unlockable cap at each lawn tier (1-indexed: Front, Orchard, Pond, Greenhouse, Vineyard, Grand Estate).
 const UPGRADES: Dictionary[StringName, Dictionary] = {
-	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 2.05, cap = 8, t2_cap = 11, t3_cap = 13, t4_cap = 15, t5_cap = 17, desc = "Cut a broader strip"},
-	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.95, cap = 8, t2_cap = 11, t3_cap = 13, t4_cap = 15, t5_cap = 17, desc = "Eco at Lv %d · ½ drain on cut grass" % ECO_LEVEL},
-	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 2.1, cap = 7, t2_cap = 10, t3_cap = 12, t4_cap = 14, t5_cap = 16, desc = "Drive faster"},
-	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.9, cap = 4, t2_cap = 6, t3_cap = 9, t4_cap = 11, t5_cap = 13, desc = "Cut brush and thick grass faster"},
-	&"mulch": {name = "Rich Mulch", icon = "coins", base = 150, growth = 2.0, cap = 8, t2_cap = 10, t3_cap = 12, t4_cap = 14, t5_cap = 16, desc = "More coins, double gold bonus"},
-	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 5.0, cap = 2, t5_cap = 3, desc = "Mows even while docked"},
-	&"bramble": {name = "Bramble Mulcher", icon = "plant", base = 1600, growth = 2.5, cap = 2, t3_cap = 4, t4_cap = 6, t5_cap = 8, tier = 2, desc = "Slice extra overgrowth layers per pass"},
-	&"overdrive": {name = "Flow Capacitor", icon = "lightning", base = 1800, growth = 1.95, cap = 4, t3_cap = 6, t4_cap = 8, t5_cap = 10, tier = 2, desc = "Higher max flow & gentler drain"},
-	&"reed_cutter": {name = "Reed Cutter", icon = "plant", base = 3500, growth = 2.4, cap = 4, tier = 3, desc = "Slice tall reeds & skim marsh edges"},
-	&"hydro_turbine": {name = "Hydro Turbine", icon = "fan", base = 4000, growth = 2.25, cap = 3, tier = 3, desc = "Shred deep bog layers & build flow faster"},
-	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9500, growth = 2.15, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
-	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 10500, growth = 2.15, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
+	&"blades": {name = "Wider Blades", icon = "fan", base = 60, growth = 1.85, cap = 4, caps = [4, 6, 8, 10, 12, 14], desc = "Cut a broader strip"},
+	&"battery": {name = "Bigger Battery", icon = "battery-charging", base = 50, growth = 1.82, cap = 4, caps = [4, 6, 8, 10, 12, 14], desc = "Eco at Lv %d · ½ drain on cut grass" % ECO_LEVEL},
+	&"motor": {name = "Stronger Motor", icon = "speedometer", base = 80, growth = 1.88, cap = 4, caps = [4, 6, 8, 10, 12, 14], desc = "Drive faster"},
+	&"sharp": {name = "Sharper Steel", icon = "knife", base = 110, growth = 1.85, cap = 4, caps = [4, 6, 8, 10, 12, 14], desc = "Cut brush and thick grass faster"},
+	&"mulch": {name = "Rich Mulch", icon = "coins", base = 140, growth = 1.88, cap = 4, caps = [4, 6, 8, 10, 12, 14], desc = "More coins, double gold bonus"},
+	&"buddy": {name = "A Little Friend", icon = "robot", base = 800, growth = 5.0, cap = 2, caps = [2, 2, 2, 2, 3, 3], desc = "Mows even while docked"},
+	&"bramble": {name = "Bramble Mulcher", icon = "plant", base = 1500, growth = 2.25, cap = 2, caps = [0, 2, 4, 6, 7, 8], tier = 2, desc = "Slice extra overgrowth layers per pass"},
+	&"overdrive": {name = "Flow Capacitor", icon = "lightning", base = 1600, growth = 1.88, cap = 4, caps = [0, 4, 6, 8, 10, 12], tier = 2, desc = "Higher max flow & gentler drain"},
+	&"reed_cutter": {name = "Reed Cutter", icon = "plant", base = 3500, growth = 2.2, cap = 4, tier = 3, desc = "Slice tall reeds & skim marsh edges"},
+	&"hydro_turbine": {name = "Hydro Turbine", icon = "fan", base = 4000, growth = 2.15, cap = 3, tier = 3, desc = "Shred deep bog layers & build flow faster"},
+	&"vine_shears": {name = "Vine Shears", icon = "knife", base = 9000, growth = 2.05, cap = 4, tier = 4, desc = "Shear tangled ivy vines & carve dense conservatory overgrowth"},
+	&"solar_canopy": {name = "Solar Canopy", icon = "lightning", base = 9500, growth = 2.05, cap = 4, tier = 4, desc = "Supercharge solar pads & trickle-charge in greenhouse light"},
 	&"turbo_mulcher": {name = "Turbo Mulcher", icon = "fan", base = 22000, growth = 2.2, cap = 4, tier = 5, desc = "Shred woody grapevine brush & boost mulch yield"},
-	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 2.0, cap = 2, t2_cap = 4, t3_cap = 5, t4_cap = 6, t5_cap = 8, desc = "Share of your speed"},
-	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 2.0, cap = 2, t2_cap = 4, t3_cap = 5, t4_cap = 6, t5_cap = 8, desc = "Share of your cut width"},
+	&"buddy_motor": {name = "Buddy Motors", icon = "speedometer", base = 350, growth = 1.9, cap = 2, caps = [2, 4, 5, 6, 7, 8], desc = "Share of your speed"},
+	&"buddy_blades": {name = "Buddy Blades", icon = "fan", base = 450, growth = 1.9, cap = 2, caps = [2, 4, 5, 6, 7, 8], desc = "Share of your cut width"},
 }
 
 var buddy_modes: Array[String] = ["Roam", "Roam", "Roam"]
@@ -101,12 +102,15 @@ func solar_trickle_rate() -> float: return 0.008 * levels[&"solar_canopy"]
 func unlock_lawn(id: String) -> void:
 	if id in LAWNS and id not in unlocked:
 		unlocked.append(id)
-	if id in ["orchard", "pond", "greenhouse", "vineyard"]:
+	var idx := LAWNS.find(id)
+	if idx >= 1:
 		orchard_unlocked = true
-	if id in ["greenhouse", "vineyard"]:
+	if idx >= 2:
 		pond_unlocked = true
-	if id == "vineyard":
+	if idx >= 3:
 		greenhouse_unlocked = true
+	if idx >= 4:
+		vineyard_unlocked = true
 
 
 static func lawn_title(id: String) -> String:
@@ -115,7 +119,54 @@ static func lawn_title(id: String) -> String:
 		"pond": return "The Pond"
 		"greenhouse": return "The Greenhouse"
 		"vineyard": return "The Vineyard"
+		"estate", "grand_estate": return "The Grand Estate"
 		_: return "Front lawn"
+
+
+static func tier_lawn_short_name(tier: int) -> String:
+	if tier >= 1 and tier <= LAWNS.size():
+		var t := lawn_title(LAWNS[tier - 1])
+		return t.trim_prefix("The ")
+	match tier:
+		5: return "Vineyard"
+		6: return "Grand Estate"
+		_: return "Tier %d" % tier
+
+
+func max_tier() -> int:
+	return maxi(1, LAWNS.size())
+
+
+func unlocked_tier() -> int:
+	var tier := 1
+	for id: String in unlocked:
+		var idx := LAWNS.find(id)
+		if idx >= 0:
+			tier = maxi(tier, idx + 1)
+	tier = maxi(tier, unlocked.size())
+	if orchard_unlocked: tier = maxi(tier, 2)
+	if pond_unlocked: tier = maxi(tier, 3)
+	if greenhouse_unlocked: tier = maxi(tier, 4)
+	if vineyard_unlocked: tier = maxi(tier, 5)
+	return tier
+
+
+func unlock_to_tier(tier: int) -> void:
+	for idx in range(1, mini(tier, LAWNS.size())):
+		unlock_lawn(LAWNS[idx])
+
+
+func unlock_tier_for_level(id: StringName, level: int) -> void:
+	if level <= 0: return
+	var min_tier := int(UPGRADES[id].get("tier", 1))
+	if min_tier > unlocked_tier():
+		unlock_to_tier(min_tier)
+	for t in range(min_tier, max_tier() + 1):
+		if level <= tier_cap(id, t):
+			if t > unlocked_tier():
+				unlock_to_tier(t)
+			return
+	unlock_to_tier(max_tier())
 
 
 ## Speed factor when pushing through grass of the given toughness (0..1).
@@ -125,53 +176,58 @@ func drag(toughness: float, extra_passes := 0) -> float:
 
 
 func is_unlocked(id: StringName) -> bool:
-	var tier := int(UPGRADES[id].get("tier", 1))
-	if tier >= 5: return vineyard_unlocked
-	if tier >= 4: return greenhouse_unlocked
-	if tier >= 3: return pond_unlocked
-	if tier >= 2: return orchard_unlocked
-	return true
+	return unlocked_tier() >= int(UPGRADES[id].get("tier", 1))
+
+
+func tier_cap(id: StringName, tier := -1) -> int:
+	var t := unlocked_tier() if tier < 0 else tier
+	var u := UPGRADES[id]
+	var min_tier := int(u.get("tier", 1))
+	if t < min_tier:
+		return 0
+	if u.has("caps"):
+		var caps: Array = u.caps
+		if caps.is_empty():
+			return int(u.get("cap", 0))
+		return int(caps[clampi(t - 1, 0, caps.size() - 1)])
+	return int(u.cap)
 
 
 func active_cap(id: StringName) -> int:
-	if not is_unlocked(id): return 0
-	var u := UPGRADES[id]
-	var base_cap := int(u.cap)
-	var t2 := int(u.get("t2_cap", base_cap))
-	var t3 := int(u.get("t3_cap", t2))
-	var t4 := int(u.get("t4_cap", t3))
-	if vineyard_unlocked: return int(u.get("t5_cap", t4))
-	if greenhouse_unlocked: return t4
-	if pond_unlocked: return t3
-	if orchard_unlocked: return t2
-	return base_cap
+	return tier_cap(id)
 
 
 func max_cap(id: StringName) -> int:
-	var u := UPGRADES[id]
-	return int(u.get("t5_cap", u.get("t4_cap", u.get("t3_cap", u.get("t2_cap", u.cap)))))
+	return tier_cap(id, max_tier())
+
+
+func next_cap_tier(id: StringName) -> int:
+	var cur_tier := unlocked_tier()
+	var threshold := maxi(tier_cap(id, cur_tier), levels[id])
+	for t in range(cur_tier + 1, max_tier() + 1):
+		if tier_cap(id, t) > threshold:
+			return t
+	return 0
+
+
+func next_tier_unlock_label(id: StringName) -> String:
+	var nt := next_cap_tier(id)
+	if nt <= 0:
+		return ""
+	return "%s unlocks Lv %d" % [tier_lawn_short_name(nt), tier_cap(id, nt)]
 
 
 func next_tier(id: StringName) -> int:
 	var u := UPGRADES[id]
 	var base_tier := int(u.get("tier", 1))
-	if base_tier >= 5: return 5
-	var t1_cap := int(u.cap)
-	var t2_cap := int(u.get("t2_cap", t1_cap))
-	var t3_cap := int(u.get("t3_cap", t2_cap))
-	var t4_cap := int(u.get("t4_cap", t3_cap))
-	if vineyard_unlocked and not maxed(id) and levels[id] >= t4_cap and u.has("t5_cap"):
-		return 5
-	if base_tier >= 4: return 4
-	if greenhouse_unlocked and not maxed(id) and levels[id] >= t3_cap and u.has("t4_cap"):
-		return 4
-	if base_tier >= 3: return 3
-	if pond_unlocked and not maxed(id) and levels[id] >= t2_cap and u.has("t3_cap"):
-		return 3
-	if base_tier >= 2: return 2
-	if orchard_unlocked and not maxed(id) and levels[id] >= t1_cap and u.has("t2_cap"):
-		return 2
-	return 1
+	if maxed(id):
+		return base_tier
+	var cur := unlocked_tier()
+	var next_lvl := levels[id] + 1
+	for t in range(base_tier, cur + 1):
+		if next_lvl <= tier_cap(id, t):
+			return t
+	return cur
 
 
 func is_tier2_next(id: StringName) -> bool:
@@ -215,7 +271,9 @@ func cost(id: StringName) -> int:
 	return roundi(u.base * pow(u.growth, levels[id]))
 
 
-func maxed(id: StringName) -> bool: return levels[id] >= active_cap(id)
+func maxed(id: StringName) -> bool: return levels[id] >= tier_cap(id)
+func fully_maxed(id: StringName) -> bool: return levels[id] >= max_cap(id)
+func at_tier_cap(id: StringName) -> bool: return is_unlocked(id) and levels[id] >= tier_cap(id) and levels[id] < max_cap(id)
 
 
 func buddy_scale(id: StringName) -> float:
@@ -447,27 +505,16 @@ func load_game() -> PackedByteArray:
 	var has_t5 := false
 	for id in UPGRADES:
 		var u := UPGRADES[id]
-		levels[id] = clampi(int(data.levels.get(id, 0)), 0, max_cap(id))
+		# Never clamp down existing higher levels from older saves.
+		levels[id] = maxi(0, int(data.levels.get(id, 0)))
 		var tier := int(u.get("tier", 1))
-		var t1_cap := int(u.cap)
-		var t2_cap := int(u.get("t2_cap", t1_cap))
-		var t3_cap := int(u.get("t3_cap", t2_cap))
-		var t4_cap := int(u.get("t4_cap", t3_cap))
 		if tier >= 5 and levels[id] > 0:
-			has_t5 = true
-		elif u.has("t5_cap") and levels[id] > t4_cap:
 			has_t5 = true
 		if tier >= 4 and levels[id] > 0:
 			has_t4 = true
-		elif u.has("t4_cap") and levels[id] > t3_cap:
-			has_t4 = true
 		if tier >= 3 and levels[id] > 0:
 			has_t3 = true
-		elif u.has("t3_cap") and levels[id] > t2_cap:
-			has_t3 = true
 		if tier >= 2 and levels[id] > 0:
-			has_t2 = true
-		elif u.has("t2_cap") and levels[id] > t1_cap:
 			has_t2 = true
 	vineyard_unlocked = bool(data.get("vineyard_unlocked", false)) or is_vineyard() or not masks["vineyard"].is_empty() or has_t5
 	greenhouse_unlocked = bool(data.get("greenhouse_unlocked", false)) or is_greenhouse() or vineyard_unlocked or not masks["greenhouse"].is_empty() or has_t4

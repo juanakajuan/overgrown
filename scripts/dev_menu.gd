@@ -412,14 +412,7 @@ func _on_lawn_selected(idx: int) -> void:
 	_mark_dirty()
 	Game.masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
 	Game.lawn_id = next_lawn
-	if next_lawn == "vineyard":
-		Game.unlock_vineyard()
-	elif next_lawn == "greenhouse":
-		Game.unlock_greenhouse()
-	elif next_lawn == "pond":
-		Game.unlock_pond()
-	else:
-		Game.unlock_lawn(next_lawn)
+	Game.unlock_to_tier(clampi(idx, 0, Game.LAWNS.size() - 1) + 1)
 	main._build_lawn()
 	main.mower.place(main.lawn.dock, 0)
 	main._snap_camera()
@@ -448,19 +441,7 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	if Game.levels[id] == level: return
 	_mark_dirty()
 	Game.levels[id] = level
-	var u := Game.UPGRADES[id]
-	var tier := int(u.get("tier", 1))
-	var t2_cap := int(u.get("t2_cap", u.cap))
-	var t3_cap := int(u.get("t3_cap", t2_cap))
-	var t4_cap := int(u.get("t4_cap", t3_cap))
-	if (tier >= 5 and level > 0) or (u.has("t5_cap") and level > t4_cap):
-		Game.unlock_vineyard()
-	elif (tier >= 4 and level > 0) or (u.has("t4_cap") and level > t3_cap):
-		Game.unlock_greenhouse()
-	elif (tier >= 3 and level > 0) or (u.has("t3_cap") and level > t2_cap):
-		Game.unlock_pond()
-	elif (tier >= 2 and level > 0) or (u.has("t2_cap") and level > int(u.cap)):
-		Game.unlock_orchard()
+	Game.unlock_tier_for_level(id, level)
 	if id == &"buddy":
 		_sync_buddies()
 	elif id in Game.BUDDY_PARTS:
@@ -758,6 +739,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var preview_hint := ""
 	var viewport_override := Vector2i.ZERO
 	var mower_override := Vector2.INF
+	var shell := Mower.DEFAULT_SHELL
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
 	var buddy_mode_overrides: Dictionary[int, String] = {}
@@ -932,6 +914,8 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 			"--viewport" when value.split("x").size() == 2 and value.split("x")[0].is_valid_int() and value.split("x")[1].is_valid_int():
 				var parts := value.split("x")
 				viewport_override = Vector2i(int(parts[0]), int(parts[1]))
+			"--shell" when value in ["clover", "rivet", "pip", "basil"]:
+				shell = value
 			"--mower" when value.split(",").size() == 2 and value.split(",")[0].is_valid_float() and value.split(",")[1].is_valid_float():
 				var mp := value.split(",")
 				mower_override = Vector2(float(mp[0]), float(mp[1]))
@@ -957,6 +941,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	_syncing = false
 	if not configured: return {ok = true, configured = false}
 	_apply_configured()
+	main.mower.set_shell(shell)
 	Game.prestige.season = maxi(1, int(season_slider.value))
 	Game.prestige.tokens = maxi(0, int(tokens_slider.value))
 	Game.prestige.total_tokens_earned = maxi(Game.prestige.total_tokens_earned, Game.prestige.tokens)
@@ -1228,26 +1213,11 @@ func _start_from_args() -> void:
 func _apply_configured() -> void:
 	Game.reset()
 	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
-	Game.unlock_lawn(Game.lawn_id)
-	if Game.is_vineyard(): Game.unlock_vineyard()
-	elif Game.is_greenhouse(): Game.unlock_greenhouse()
-	elif Game.is_pond(): Game.unlock_pond()
+	Game.unlock_to_tier(clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1) + 1)
 	for id in upgrades:
 		var lvl := int(upgrades[id].value)
 		Game.levels[id] = lvl
-		var u := Game.UPGRADES[id]
-		var tier := int(u.get("tier", 1))
-		var t2_cap := int(u.get("t2_cap", u.cap))
-		var t3_cap := int(u.get("t3_cap", t2_cap))
-		var t4_cap := int(u.get("t4_cap", t3_cap))
-		if (tier >= 5 and lvl > 0) or (u.has("t5_cap") and lvl > t4_cap):
-			Game.unlock_vineyard()
-		elif (tier >= 4 and lvl > 0) or (u.has("t4_cap") and lvl > t3_cap):
-			Game.unlock_greenhouse()
-		elif (tier >= 3 and lvl > 0) or (u.has("t3_cap") and lvl > t2_cap):
-			Game.unlock_pond()
-		elif (tier >= 2 and lvl > 0) or (u.has("t2_cap") and lvl > int(u.cap)):
-			Game.unlock_orchard()
+		Game.unlock_tier_for_level(id, lvl)
 	unlimited = battery.button_pressed
 	flying = fly.button_pressed
 	for buddy in main.buddies: buddy.free()

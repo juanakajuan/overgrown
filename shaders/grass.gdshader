@@ -105,7 +105,8 @@ void vertex() {
 			? mix(0.32, 1.55 * sin(clamp((t - 0.72) / 0.28, 0.0, 1.0) * 3.14159), step(0.72, t))
 			: mix(1.0 - t * t, 1.05, c * 0.75);
 		shape *= mix(1.0, 0.64 + 2.2 * sin(t * 3.14159), broad * (1.0 - c));
-		if (ground_detail && c > 0.9 && r.w < 0.085) {
+		bool clipping = ground_detail && c > 0.9 && r.w < 0.085;
+		if (clipping) {
 			// Reuse a few stubble blades as loose cuttings. No particle pool.
 			pos = root + vec3(facing.x, 0.0, facing.y) * (t - 0.5) * (0.04 + 0.058 * r.y);
 			pos.y += 0.014 + 0.008 * sin(t * 3.14159);
@@ -116,7 +117,10 @@ void vertex() {
 
 		vec3 n = normalize(cross(side, tangent));
 		n *= sign(dot(n, to_eye) + 0.0001);
-		v_normal = normalize(n * 0.55 + side * UV.x * 0.45 + vec3(0.0, mix(0.75, 1.3, c), 0.0));
+		vec3 cut_n = n.y < 0.0 ? -n : n;
+		vec3 tall_normal = normalize(n * 0.55 + side * UV.x * 0.45 + vec3(0.0, 0.75, 0.0));
+		vec3 cut_normal = clipping ? vec3(0.0, 1.0, 0.0) : normalize(cut_n * 0.28 + vec3(0.0, 1.0, 0.0));
+		v_normal = normalize(mix(tall_normal, cut_normal, c));
 		VERTEX = pos;
 		NORMAL = v_normal;
 		v_data = vec4(t, c, field.b, r.w);
@@ -151,20 +155,20 @@ void fragment() {
 	tall *= 0.92 + 0.22 * v_extra.z;
 	if (seed_heads) tall = mix(mid_col * 0.8, dry_col, smoothstep(0.35, 0.8, t));
 	tall = mix(tall, mix(vec3(0.65, 0.19, 0.012), vec3(1.0, 0.72, 0.095), t), golden * smoothstep(0.12, 0.65, t));
-	vec3 lawn = lawn_col * mix(0.42, 1.08, t) * (1.0 + 0.36 * v_extra.y);
+	vec3 lawn = lawn_col * mix(0.54, 1.08, t) * (1.0 + 0.18 * v_extra.y);
 	lawn = mix(lawn, lawn * vec3(1.22, 1.06, 0.72), v_data.z * 0.45);
 	if (meadow) {
 		tall *= mix(vec3(0.55, 0.94, 0.86), vec3(1.14, 1.04, 0.62), smoothstep(0.26, 0.74, v_data.z));
 	}
 	if (ground_detail && c > 0.9 && v_data.w < 0.085) {
-		lawn = mix(vec3(0.16, 0.28, 0.024), vec3(0.56, 0.5, 0.11), v_data.w * 11.7);
+		lawn = mix(vec3(0.32, 0.50, 0.12), vec3(0.58, 0.62, 0.20), v_data.w * 11.7);
 	}
 	vec3 col = mix(tall, lawn, c) * (0.84 + 0.32 * v_data.w);
 	ALBEDO = col;
 	BACKLIGHT = col * mix(1.15, 0.45, c) * smoothstep(0.05, 0.7, t);
 	ROUGHNESS = 0.62;
 	SPECULAR = 0.28;
-	AO = mix(mix(0.22, 1.0, smoothstep(0.0, 0.65, t)), mix(0.6, 1.0, t), c);
+	AO = mix(mix(0.22, 1.0, smoothstep(0.0, 0.65, t)), mix(0.78, 1.0, t), c);
 	AO_LIGHT_AFFECT = 0.55;
 	NORMAL = normalize((VIEW_MATRIX * vec4(v_normal, 0.0)).xyz);
 }
