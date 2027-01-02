@@ -11,6 +11,41 @@ DRY_RUN=0
 SKIP_CHECKS=0
 VERSION="${OVERGROWN_VERSION:-}"
 OUT_DIR=""
+CHECK_TIMEOUT="${OVERGROWN_CHECK_TIMEOUT:-180}"
+SCRIPT_START_TS="$(date +%s)"
+
+fmt_duration() {
+	local secs="$1"
+	if [ "$secs" -ge 60 ]; then
+		printf '%dm%02ds' "$((secs / 60))" "$((secs % 60))"
+	else
+		printf '%ds' "$secs"
+	fi
+}
+
+elapsed_since() {
+	local start_ts="$1"
+	local now_ts
+	now_ts="$(date +%s)"
+	fmt_duration "$((now_ts - start_ts))"
+}
+
+log_step() {
+	printf '[%s] ==> %s\n' "$(elapsed_since "$SCRIPT_START_TS")" "$1"
+}
+
+log_ok() {
+	local label="$1"
+	local step_start="${2:-}"
+	if [ -n "$step_start" ]; then
+		printf '[%s] OK: %s (%s)\n' "$(elapsed_since "$SCRIPT_START_TS")" "$label" "$(elapsed_since "$step_start")"
+	else
+		printf '[%s] OK: %s\n' "$(elapsed_since "$SCRIPT_START_TS")" "$label"
+	fi
+}
+
+WORK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/overgrown-export.XXXXXX")"
+trap 'rm -rf "$WORK_TMP"' EXIT
 
 usage() {
 	cat <<'EOF'
@@ -87,6 +122,7 @@ else
 fi
 
 # 1. Validate Godot binary and minimum version (4.8+).
+log_step "Validating Godot toolchain, project files, and export templates"
 if ! command -v godot >/dev/null 2>&1; then
 	echo "ERROR: godot 4.8+ is required on PATH." >&2
 	exit 1
@@ -104,7 +140,7 @@ if [ "$GODOT_MAJOR" -lt 4 ] || { [ "$GODOT_MAJOR" -eq 4 ] && [ "$GODOT_MINOR" -l
 	echo "ERROR: Godot 4.8+ required, found $GODOT_RAW_VER." >&2
 	exit 1
 fi
-echo "OK: Godot $GODOT_RAW_VER"
+log_ok "Godot $GODOT_RAW_VER"
 
 # 2. Validate project files, import cache, and seeded assets.
 for req in "$ROOT/project.godot" "$ROOT/export_presets.cfg" "$ROOT/assets/models/tree/tree.glb"; do
@@ -117,7 +153,7 @@ if [ ! -d "$ROOT/.godot/imported" ]; then
 	echo "ERROR: missing '$ROOT/.godot/imported'. Run: sh tools/setup.sh" >&2
 	exit 1
 fi
-echo "OK: project files and import cache present"
+log_ok "project files and import cache present"
 
 # 3. Validate export templates for requested target(s).
 DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -140,7 +176,7 @@ Install Godot $TEMPLATE_KEY export templates via one of:
 EOF
 		exit 1
 	fi
-	echo "OK: template $label ($TEMPLATE_DIR/$file)"
+	log_ok "template $label ($TEMPLATE_DIR/$file)"
 }
 
 check_preset() {
@@ -168,19 +204,67 @@ case "$TARGET" in
 		;;
 esac
 
-# 4. Run pre-export headless gameplay & save checks inside an isolated XDG_DATA_HOME.
-if [ "$SKIP_CHECKS" -eq 0 ]; then
-	CHECK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/overgrown-export-check.XXXXXX")"
-	trap 'rm -rf "$CHECK_TMP"' EXIT
-	echo "Running pre-export check suite..."
-	if ! XDG_DATA_HOME="$CHECK_TMP" godot --headless --audio-driver Dummy --path "$ROOT" --fixed-fps 60 -- --check >"$CHECK_TMP/check.log" 2>&1; then
-		echo "ERROR: pre-export check suite failed. Last 30 lines:" >&2
-		tail -n 30 "$CHECK_TMP/check.log" >&2
+# 3b. Refresh Godot's global script class cache if missing or stale.
+# A stale .godot/global_script_class_cache.cfg causes main.gd parse errors under --headless,
+# leaving Godot stuck in an empty scene loop instead of running check.gd / quitting.
+find_stale_classes() {
+	local cache="$ROOT/.godot/global_script_class_cache.cfg"
+	local stale=()
+	local cls
+	if [ ! -f "$cache" ]; then
+		echo "<missing cache>"
+		return 0
+	fi
+	while IFS= read -r cls; do
+		[ -n "$cls" ] || continue
+		if ! grep -Fq "&\"$cls\"" "$cache"; then
+			stale+=("$cls")
+		fi
+	done < <(sed -n 's/^class_name[[:space:]]\+\([A-Za-z0-9_]\+\).*/\1/p' "$ROOT"/scripts/*.gd "$ROOT"/tools/*.gd 2>/dev/null | sort -u)
+	if [ "${#stale[@]}" -gt 0 ]; then
+		printf '%s\n' "${stale[*]}"
+		return 0
+	fi
+	return 1
+}
+
+if stale_list="$(find_stale_classes)"; then
+	import_start="$(date +%s)"
+	log_step "Refreshing stale Godot class cache (missing: $stale_list)"
+	if ! godot --headless --audio-driver Dummy --path "$ROOT" --import >"$WORK_TMP/import.log" 2>&1; then
+		echo "ERROR: Godot --import failed while refreshing class cache. Last 40 lines:" >&2
+		tail -n 40 "$WORK_TMP/import.log" >&2
 		exit 1
 	fi
-	echo "OK: pre-export check suite passed"
+	log_ok "refreshed Godot class cache" "$import_start"
 else
-	echo "SKIP: pre-export checks (--skip-checks)"
+	log_ok "Godot script class cache up to date"
+fi
+
+# 4. Run pre-export headless gameplay & save checks inside an isolated XDG_DATA_HOME.
+if [ "$SKIP_CHECKS" -eq 0 ]; then
+	CHECK_TMP="$WORK_TMP/check_xdg"
+	mkdir -p "$CHECK_TMP"
+	check_start="$(date +%s)"
+	log_step "Running pre-export headless check suite (timeout ${CHECK_TIMEOUT}s)"
+	check_cmd=(godot --headless --audio-driver Dummy --path "$ROOT" --fixed-fps 60 -- --check)
+	if command -v timeout >/dev/null 2>&1; then
+		check_cmd=(timeout -k 5 "$CHECK_TIMEOUT" "${check_cmd[@]}")
+	fi
+	check_rc=0
+	XDG_DATA_HOME="$CHECK_TMP" "${check_cmd[@]}" >"$WORK_TMP/check.log" 2>&1 || check_rc=$?
+	if [ "$check_rc" -ne 0 ]; then
+		if [ "$check_rc" -eq 124 ]; then
+			echo "ERROR: pre-export check suite timed out after ${CHECK_TIMEOUT}s (possible script parse error or hang). Last 40 lines:" >&2
+		else
+			echo "ERROR: pre-export check suite failed (exit $check_rc). Last 40 lines:" >&2
+		fi
+		tail -n 40 "$WORK_TMP/check.log" >&2
+		exit 1
+	fi
+	log_ok "pre-export check suite passed" "$check_start"
+else
+	echo "[$(elapsed_since "$SCRIPT_START_TS")] SKIP: pre-export checks (--skip-checks)"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
@@ -207,6 +291,9 @@ package_linux() {
 	local bin="$ROOT/build/linux/overgrown.x86_64"
 	local stage="$ROOT/build/stage/overgrown-${SAFE_VERSION}-linux-x86_64"
 	local archive="$OUT_DIR/overgrown-${SAFE_VERSION}-linux-x86_64.tar.gz"
+	local pkg_start
+	pkg_start="$(date +%s)"
+	log_step "Packaging Linux archive -> ${archive##*/}"
 	rm -rf "$stage"
 	mkdir -p "$stage"
 	chmod +x "$bin"
@@ -215,13 +302,16 @@ package_linux() {
 	tar -tzf "$archive" >/dev/null
 	rm -rf "$stage"
 	ARCHIVES+=("$archive")
-	echo "OK: packaged $archive"
+	log_ok "packaged $archive ($(du -h "$archive" | awk '{print $1}'))" "$pkg_start"
 }
 
 package_windows() {
 	local bin="$ROOT/build/windows/overgrown.exe"
 	local stage="$ROOT/build/stage/overgrown-${SAFE_VERSION}-windows-x86_64"
 	local archive="$OUT_DIR/overgrown-${SAFE_VERSION}-windows-x86_64.zip"
+	local pkg_start
+	pkg_start="$(date +%s)"
+	log_step "Packaging Windows archive -> ${archive##*/}"
 	rm -rf "$stage" "$archive"
 	mkdir -p "$stage"
 	cp "$bin" "$stage/overgrown.exe"
@@ -244,16 +334,18 @@ PY
 	fi
 	rm -rf "$stage"
 	ARCHIVES+=("$archive")
-	echo "OK: packaged $archive"
+	log_ok "packaged $archive ($(du -h "$archive" | awk '{print $1}'))" "$pkg_start"
 }
 
 export_one() {
 	local preset="$1"
 	local rel_out="$2"
 	local abs_out="$ROOT/$rel_out"
+	local exp_start
+	exp_start="$(date +%s)"
 	mkdir -p "$(dirname "$abs_out")"
-	echo "Exporting $preset -> $rel_out"
-	if ! godot --headless --path "$ROOT" --export-release "$preset" "$abs_out"; then
+	log_step "Exporting $preset -> $rel_out"
+	if ! godot --headless --audio-driver Dummy --path "$ROOT" --export-release "$preset" "$abs_out"; then
 		echo "ERROR: export failed for '$preset'." >&2
 		exit 1
 	fi
@@ -261,7 +353,7 @@ export_one() {
 		echo "ERROR: exported binary missing or empty at '$abs_out'." >&2
 		exit 1
 	fi
-	echo "OK: exported $abs_out ($(du -h "$abs_out" | awk '{print $1}'))"
+	log_ok "exported $abs_out ($(du -h "$abs_out" | awk '{print $1}'))" "$exp_start"
 }
 
 case "$TARGET" in
@@ -282,6 +374,9 @@ case "$TARGET" in
 esac
 
 if command -v sha256sum >/dev/null 2>&1 && [ "${#ARCHIVES[@]}" -gt 0 ]; then
+	sum_start="$(date +%s)"
+	log_step "Generating SHA256SUMS.txt"
 	(cd "$OUT_DIR" && sha256sum "${ARCHIVES[@]##*/}" > SHA256SUMS.txt)
-	echo "OK: wrote $OUT_DIR/SHA256SUMS.txt"
+	log_ok "wrote $OUT_DIR/SHA256SUMS.txt" "$sum_start"
 fi
+log_ok "export complete (target=$TARGET version=$SAFE_VERSION)" "$SCRIPT_START_TS"
