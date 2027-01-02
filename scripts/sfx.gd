@@ -581,7 +581,7 @@ func set_ambient_state(lawn_id: String, restoration: float) -> void:
 		ambient_water_db = lerpf(-22.0, -15.0, ambient_restoration)
 		ambient_frog_gain = clampf(remap(ambient_restoration, 0.08, 0.95, 0.15, 1.0), 0.0, 1.0)
 		ambient_bird_gain = clampf(remap(ambient_restoration, 0.45, 0.95, 0.0, 0.45), 0.0, 0.45)
-	elif lawn_id == "greenhouse":
+	elif lawn_id in ["greenhouse", "vineyard"]:
 		ambient_water_db = -60.0
 		ambient_frog_gain = 0.0
 		ambient_bird_gain = clampf(remap(ambient_restoration, 0.05, 0.95, 0.18, 1.0), 0.0, 1.0)

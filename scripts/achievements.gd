@@ -458,6 +458,7 @@ func _is_lawn_done(game: Node, lid: String) -> bool:
 	if lid == "front" and (game.orchard_unlocked or game.is_lawn_unlocked("orchard")): return true
 	if lid == "orchard" and (game.pond_unlocked or game.is_lawn_unlocked("pond")): return true
 	if lid == "pond" and (game.greenhouse_unlocked or game.is_lawn_unlocked("greenhouse")): return true
+	if lid == "greenhouse" and (game.vineyard_unlocked or game.is_lawn_unlocked("vineyard")): return true
 	return false
 
 

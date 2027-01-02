@@ -31,14 +31,20 @@ const OBSTACLES: Array[Vector3] = [
 	Vector3(6.4, -6.2, 0.62),    # jacaranda
 	Vector3(-7.6, 1.6, 1.25),    # picnic table (two circles)
 	Vector3(-6.6, 2.5, 1.10),
-	Vector3(-7.8, -7.4, 0.85),   # mossy rock
+	Vector3(-7.8, -7.4, 0.85),   # mossy rock (NW)
+	Vector3(-9.9, 11.2, 0.58),   # mossy rock (SW)
 	Vector3(8.6, 4.4, 0.78),     # stump
 	Vector3(10.7, 9.6, 0.50),    # barrel
+	Vector3(11.2, 8.6, 0.32),    # bucket next to barrel
 	Vector3(3.1, 11.0, 0.32),    # street lamp
 	Vector3(-3.4, 11.4, 0.52),   # planter
-	Vector3(-1.45, 10.5, 0.24),  # bare patch where the gnome belongs
-	Vector3(1.75, 10.6, 0.46),   # and the chest
 ]
+
+## Front Lawn treasure shelves on the ground — collide only once the treasure has been found.
+const TREASURE_OBSTACLES: Dictionary[StringName, Vector3] = {
+	&"gnome": Vector3(-1.45, 10.5, 0.24),
+	&"chest": Vector3(1.75, 10.6, 0.46),
+}
 
 const FRUIT_TREES: Array[Vector3] = [
 	Vector3(-13.5, 11.0, 0.55), Vector3(-5.5, 11.0, 0.55), Vector3(5.5, 11.0, 0.55), Vector3(13.5, 11.0, 0.55),
@@ -54,6 +60,7 @@ var dock := DOCK
 var obstacles: Array[Vector3] = OBSTACLES
 var pond: Pond
 var greenhouse: Greenhouse
+var vineyard: Vineyard
 var estate: GrandEstate
 var zen_template: StringName = &""
 var _flower_nodes: Array[Node] = []
@@ -77,7 +84,7 @@ var _dirty := false
 var _cut_upload_cd := 0.0
 var _pushers_dirty := false
 var _materials: Array[ShaderMaterial] = []
-var _pushers: Array[Vector4] = [Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01)]
+var _pushers: Array[Vector4] = [Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01), Vector4(0, -9, 0, 0.01)]
 var _flowers: Dictionary[Vector2i, Array] = {}   ## 1 m bins of [position, multimesh, index, color]
 var _noise := FastNoiseLite.new()
 var _uncut_bins := PackedInt32Array()
@@ -101,11 +108,11 @@ var _ground_material: ShaderMaterial
 
 
 static func at_gate(x: float) -> bool:
-	return absf(x) < 1.8 if (Game.orchard or Game.is_pond() or Game.is_greenhouse() or Game.is_estate()) else absf(x - FRONT_GATE.x) < 0.9
+	return absf(x) < 1.8 if (Game.orchard or Game.is_pond() or Game.is_greenhouse() or Game.is_vineyard() or Game.is_estate()) else absf(x - FRONT_GATE.x) < 0.9
 
 
 static func path_x(z: float) -> float:
-	if Game.is_greenhouse() or Game.is_estate():
+	if Game.is_greenhouse() or Game.is_vineyard() or Game.is_estate():
 		return 0.0
 	if Game.is_pond():
 		return Pond.path_x(z)
@@ -118,7 +125,7 @@ static func path_x(z: float) -> float:
 
 
 static func path_scale(z: float) -> float:
-	if Game.is_greenhouse() or Game.is_estate():
+	if Game.is_greenhouse() or Game.is_vineyard() or Game.is_estate():
 		return 1.0
 	var slope := (path_x(z + 0.1) - path_x(z - 0.1)) / 0.2 if (Game.orchard or Game.is_pond()) else 4.5 * 0.22 * cos((9.6 - z) * 0.22)
 	return sqrt(1.0 + slope * slope)
@@ -129,6 +136,8 @@ static func path_distance(p: Vector2) -> float:
 		return maxf(0.0, GrandEstate.walkway_sdf(p) + 0.65)
 	if Game.is_greenhouse():
 		return maxf(0.0, Greenhouse.walkway_sdf(p) + 0.65)
+	if Game.is_vineyard():
+		return maxf(0.0, Vineyard.stone_sdf(p) + 0.65)
 	return absf(p.x - path_x(p.y)) / path_scale(p.y)
 
 
@@ -141,6 +150,14 @@ func _cache_key() -> String:
 
 func zen_collide(at: Vector2, radius: float) -> Vector2:
 	return ZenMode.collide_point(zen_template, at, radius) if is_zen() else at
+
+
+func add_treasure_obstacle(id: StringName) -> void:
+	if Game.lawn_id != "front" or is_zen(): return
+	if not TREASURE_OBSTACLES.has(id): return
+	var o: Vector3 = TREASURE_OBSTACLES[id]
+	if o not in obstacles:
+		obstacles.append(o)
 
 
 func regrow_all() -> void:
@@ -171,6 +188,12 @@ func setup(saved_mask: PackedByteArray, percent := 0) -> void:
 		map_size = GrandEstate.SIZE
 		dock = GrandEstate.DOCK
 		obstacles = GrandEstate.OBSTACLES.duplicate()
+		_noise.seed = 163
+	elif Game.is_vineyard():
+		half = Vineyard.HALF
+		map_size = Vineyard.SIZE
+		dock = Vineyard.DOCK
+		obstacles = Vineyard.OBSTACLES.duplicate()
 		_noise.seed = 149
 	elif Game.is_greenhouse():
 		half = Greenhouse.HALF
@@ -205,6 +228,10 @@ func setup(saved_mask: PackedByteArray, percent := 0) -> void:
 	_noise.frequency = 0.11
 	_noise.fractal_octaves = 3
 	_build_maps(saved_mask, percent)
+	if Game.lawn_id == "front" and not is_zen():
+		for id: StringName in TREASURE_OBSTACLES:
+			if id in Game.found:
+				add_treasure_obstacle(id)
 	if DisplayServer.get_name() == "headless": return
 	var noise_tex := NoiseTexture2D.new()
 	noise_tex.seamless = true
@@ -307,6 +334,10 @@ func _grow_field() -> PackedByteArray:
 				var grown_es := GrandEstate.field_growth(p, n, tough, height)
 				tough = grown_es.x
 				height = grown_es.y
+			elif Game.is_vineyard():
+				var grown_vy := Vineyard.field_growth(p, n, tough, height)
+				tough = grown_vy.x
+				height = grown_vy.y
 			var density := smoothstep(0.52, 0.80, absf(p.x - center) / width + 0.12 * _noise.get_noise_2d(p.x * 9, p.y * 9)) if on_path else 1.0
 			density *= smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
 			if Game.is_estate():
@@ -314,6 +345,11 @@ func _grow_field() -> PackedByteArray:
 					density = 0.0
 				else:
 					density = smoothstep(0.05, 0.35, GrandEstate.walkway_sdf(p)) * smoothstep(0.08, 0.36, GrandEstate.parterre_sdf(p)) * smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
+			elif Game.is_vineyard():
+				if Vineyard.is_on_stone(p) or Vineyard.is_wall(p):
+					density = 0.0
+				else:
+					density = smoothstep(0.05, 0.35, Vineyard.stone_sdf(p)) * smoothstep(0.08, 0.34, Vineyard.wall_sdf(p)) * smoothstep(1.02, 1.35, ((p - dock) / Vector2(0.95, 1.05)).length())
 			elif Game.is_greenhouse():
 				if Greenhouse.is_on_walkway(p) or Greenhouse.is_planter(p):
 					density = 0.0
@@ -372,6 +408,8 @@ func _required_passes(i: int) -> int:
 		return Pond.required_passes(field_data[i + 1])
 	if Game.is_greenhouse():
 		return Greenhouse.required_passes(field_data[i + 1])
+	if Game.is_vineyard():
+		return Vineyard.required_passes(field_data[i + 1])
 	if Game.is_estate():
 		return GrandEstate.required_passes(field_data[i + 1])
 	return 1
@@ -469,6 +507,7 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 	var is_orchard := Game.orchard
 	var is_pond := Game.is_pond()
 	var is_greenhouse := Game.is_greenhouse()
+	var is_vineyard := Game.is_vineyard()
 	var is_estate := Game.is_estate()
 	var inv_step := GUIDE_BINS / (half * 2.0)
 	var half_map := map_size * 0.5
@@ -497,6 +536,8 @@ func cut(center: Vector2, radius: float, direction: Vector2, power := 1) -> Vect
 				req = Pond.required_passes(field_data[i + 1])
 			elif is_greenhouse:
 				req = Greenhouse.required_passes(field_data[i + 1])
+			elif is_vineyard:
+				req = Vineyard.required_passes(field_data[i + 1])
 			elif is_estate:
 				req = GrandEstate.required_passes(field_data[i + 1])
 			if req <= power:
@@ -627,6 +668,7 @@ func _blade_material(field_tex: Texture2D, noise_tex: Texture2D, params: Diction
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
 	m.set_shader_parameter(&"greenhouse", Game.is_greenhouse())
+	m.set_shader_parameter(&"vineyard", Game.is_vineyard())
 	m.set_shader_parameter(&"estate", Game.is_estate())
 	for k: StringName in params:
 		m.set_shader_parameter(k, params[k])
@@ -809,6 +851,7 @@ func _build_ground(field_tex: Texture2D, noise_tex: Texture2D) -> void:
 	m.set_shader_parameter(&"orchard", Game.orchard)
 	m.set_shader_parameter(&"pond", Game.is_pond())
 	m.set_shader_parameter(&"greenhouse", Game.is_greenhouse())
+	m.set_shader_parameter(&"vineyard", Game.is_vineyard())
 	m.set_shader_parameter(&"estate", Game.is_estate())
 	m.set_shader_parameter(&"zen", is_zen())
 	m.set_shader_parameter(&"dock", dock)
@@ -836,7 +879,7 @@ func _build_flowers() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
 	for kind in FLOWERS:
-		var mult := ZenMode.flower_multiplier(zen_template) if is_zen() else (3 if (Game.orchard or Game.is_pond() or Game.is_greenhouse() or Game.is_estate()) else 1)
+		var mult := ZenMode.flower_multiplier(zen_template) if is_zen() else (3 if (Game.orchard or Game.is_pond() or Game.is_greenhouse() or Game.is_vineyard() or Game.is_estate()) else 1)
 		if mult <= 0: continue
 		var parts := Props.meshes(kind.path)
 		var lists: Array[Array] = []

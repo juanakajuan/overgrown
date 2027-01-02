@@ -13,4 +13,5 @@ assets/models/*
 assets/models/jacaranda_tree/*
 !assets/models/jacaranda_tree/.gdignore
 assets/models/mower/*.png*
+assets/models/mower/*.jpg*
 assets/models/fence/*.png*

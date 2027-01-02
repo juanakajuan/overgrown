@@ -20,6 +20,7 @@ const TREASURES: Array[Dictionary] = [
 var orchard: Orchard
 var pond: Pond
 var greenhouse: Greenhouse
+var vineyard: Vineyard
 var estate: GrandEstate
 var gate: MeshInstance3D
 var environment: Environment
@@ -34,6 +35,7 @@ static var _sun_yaw_cache: Dictionary[String, float] = {}
 
 static func treasures() -> Array[Dictionary]:
 	if Game.is_estate(): return GrandEstate.FINDS
+	if Game.is_vineyard(): return Vineyard.FINDS
 	if Game.is_greenhouse(): return Greenhouse.FINDS
 	if Game.is_pond(): return Pond.FINDS
 	return Orchard.FINDS if Game.orchard else TREASURES
@@ -179,7 +181,12 @@ func _panorama_sun_yaw(tex: Texture2D) -> float:
 
 
 func _build_fence(lawn: Lawn) -> void:
-	if Game.is_greenhouse() or Game.is_estate():
+	if Game.is_estate():
+		return
+	if Game.is_greenhouse():
+		if DisplayServer.get_name() == "headless":
+			gate = MeshInstance3D.new()
+			add_child(gate)
 		return
 	var has_north_gate := Game.lawn_id in ["front", "orchard", "pond"]
 	if DisplayServer.get_name() == "headless":
@@ -203,7 +210,7 @@ func _build_fence(lawn: Lawn) -> void:
 	var spots: Array[Transform3D] = []
 	var edge := lawn.half + 0.25
 	var panels := int(lawn.half)
-	var has_south_opening := Game.lawn_id in ["orchard", "pond"]
+	var has_south_opening := Game.lawn_id in ["orchard", "pond", "vineyard"]
 	for i in panels:
 		var a := -lawn.half + i * 2.0 + 1.0
 		if not has_north_gate or not Lawn.at_gate(a):
@@ -301,11 +308,19 @@ func _build_trees(lawn: Lawn) -> void:
 		estate.setup(lawn)
 		lawn.estate = estate
 		if headless: return
+	elif Game.is_vineyard():
+		vineyard = Vineyard.new()
+		add_child(vineyard)
+		vineyard.setup(lawn)
+		lawn.vineyard = vineyard
+		if headless: return
 	elif Game.is_greenhouse():
 		greenhouse = Greenhouse.new()
 		add_child(greenhouse)
 		greenhouse.setup(lawn)
 		lawn.greenhouse = greenhouse
+		if greenhouse.north_gate:
+			gate = greenhouse.north_gate
 		if headless: return
 	elif Game.is_pond():
 		pond = Pond.new()

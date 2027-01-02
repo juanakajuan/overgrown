@@ -8,6 +8,7 @@ const HALF := 18.0
 const SIZE := 42.0
 const DOCK := Vector2(-1.4, 15.6)
 const SOUTH_GATE := Vector2(0.0, 17.0)
+const NORTH_GATE := Vector2(0.0, -17.0)
 const SOLAR_PAD_RADIUS := 1.45
 const IVY_CONTACT := 0.56
 const IVY_CLEAR_SECONDS := 0.62
@@ -51,6 +52,7 @@ const OBSTACLES: Array[Vector3] = [
 
 var vines: Dictionary[Vector2, Node3D] = {}
 var active_pad := -1
+var north_gate: MeshInstance3D
 var _vine_work: Dictionary[Vector2, float] = {}
 var _cleared_vines := 0
 var _lawn: Lawn
@@ -191,7 +193,7 @@ func _build_glasshouse() -> void:
 	var wall_h := 3.6
 	var plinth_h := 0.55
 
-	# Perimeter conservatory walls (with south gate opening at |x| < 1.8).
+	# Perimeter conservatory walls (with south gate opening at |x| < 1.8 and removable north gate).
 	for side in 4:
 		var segments := 12
 		var span := edge * 2.0
@@ -199,6 +201,16 @@ func _build_glasshouse() -> void:
 		for i in segments:
 			var a := -edge + (i + 0.5) * seg_len
 			if side == 2 and absf(a) < 1.8: continue
+			if side == 0 and absf(a) < 1.8:
+				if north_gate == null:
+					north_gate = MeshInstance3D.new()
+					var gmesh := BoxMesh.new()
+					gmesh.size = Vector3(3.5, 1.35, 0.16)
+					north_gate.mesh = gmesh
+					north_gate.material_override = iron
+					north_gate.position = Vector3(0.0, 0.68, -edge)
+					add_child(north_gate)
+				continue
 			var pos: Vector3
 			var rot_y := 0.0
 			match side:

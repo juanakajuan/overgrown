@@ -21,8 +21,8 @@ signal photo_mode_pressed
 signal timelapse_pressed
 
 const SHADOW_ROOM := 9
-const DESTINATIONS := {"front": "the front lawn", "orchard": "the Orchard", "pond": "the Pond", "greenhouse": "the Greenhouse", "estate": "Grand Estate"}
-const SHORT_DESTINATIONS := {"front": "Front Lawn", "orchard": "Orchard", "pond": "The Pond", "greenhouse": "Greenhouse", "estate": "Grand Estate"}
+const DESTINATIONS := {"front": "Front Lawn", "orchard": "Orchard", "pond": "The Pond", "greenhouse": "Greenhouse", "vineyard": "Vineyard", "estate": "Grand Estate"}
+const SHORT_DESTINATIONS := {"front": "Front Lawn", "orchard": "Orchard", "pond": "The Pond", "greenhouse": "Greenhouse", "vineyard": "Vineyard", "estate": "Grand Estate"}
 
 
 var _root: Control
@@ -849,7 +849,7 @@ func _build_shop() -> void:
 	_travel_targets = ["", "", "", "", ""]
 	for i in _travel_buttons.size():
 		var btn := _travel_buttons[i]
-		Ui.style_button(btn, Ui.display, Ui.LEAD, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(12, 6))
+		Ui.style_button(btn, Ui.display, Ui.TEXT, Ui.LEAF, Ui.PAPER, Ui.R_CARD, Vector2(12, 6))
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var idx := i
 		btn.pressed.connect(func() -> void: travel_pressed.emit(_travel_targets[idx]))
@@ -864,7 +864,7 @@ func _build_shop() -> void:
 	top_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	actions.add_child(top_actions)
 	for btn: Button in [_dock_timelapse_btn, _prestige_btn]:
-		btn.custom_minimum_size.y = 46
+		btn.custom_minimum_size.y = 42
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top_actions.add_child(btn)
 	_travel_grid = GridContainer.new()
@@ -874,7 +874,7 @@ func _build_shop() -> void:
 	_travel_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	actions.add_child(_travel_grid)
 	for btn: Button in _travel_buttons:
-		btn.custom_minimum_size.y = 40
+		btn.custom_minimum_size.y = 38
 		btn.visible = false
 		_travel_grid.add_child(btn)
 	Ui.style_button(_prestige_btn, Ui.display, Ui.ACTION, Ui.GOLD, Ui.INK, Ui.R_CARD, Vector2(18, 8))
@@ -1040,28 +1040,51 @@ func refresh_shop() -> void:
 		b.visible = unlocked
 		if not unlocked: continue
 		var can := Game.can_buy(id)
-		if not Game.maxed(id) and Game.cost(id) > Game.coins:
+		var is_maxed := Game.maxed(id)
+		var tier_capped := Game.at_tier_cap(id)
+		if not is_maxed and Game.cost(id) > Game.coins:
 			_next_price = minf(_next_price, Game.cost(id))
 		(c.effect as Label).text = Game.effect_text(id)
-		(c.price as Label).text = "Max" if Game.maxed(id) else str(Game.cost(id))
-		(c.coin as Control).visible = not Game.maxed(id)
-		var tier := Game.next_tier(id)
+		var price_lbl := c.price as Label
 		var badge_lbl := c.badge as Label
-		badge_lbl.visible = tier >= 2
-		if tier >= 6:
-			badge_lbl.text = "T6"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Color("8a3b6e"), Ui.R_TAG, Vector2(7, 2)))
-		elif tier >= 4:
-			badge_lbl.text = "T4"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.EMERALD, Ui.R_TAG, Vector2(7, 2)))
-		elif tier >= 3:
-			badge_lbl.text = "T3"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.AQUA, Ui.R_TAG, Vector2(7, 2)))
-		elif tier == 2:
-			badge_lbl.text = "T2"
-			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(7, 2)))
-		(c.content as Control).modulate.a = 1.0 if can else Ui.UNAVAILABLE_ALPHA
+		(c.coin as Control).visible = not is_maxed
+		if tier_capped:
+			var unlock_hint := Game.next_tier_unlock_label(id)
+			price_lbl.text = unlock_hint if not unlock_hint.is_empty() else "Tier Max · Next lawn"
+			price_lbl.label_settings.font = Ui.strong
+			price_lbl.label_settings.font_color = Ui.CORAL_TEXT
+			Accessibility.set_base_font_size(price_lbl, Ui.CAPTION)
+			badge_lbl.visible = true
+			badge_lbl.text = "Tier Max"
+			badge_lbl.label_settings.font_color = Ui.INK
+			badge_lbl.add_theme_stylebox_override("normal", Ui.box(Ui.GOLD, Ui.R_TAG, Vector2(8, 2)))
+		elif is_maxed:
+			price_lbl.text = "Max"
+			price_lbl.label_settings.font = Ui.display
+			price_lbl.label_settings.font_color = Ui.LEAF
+			Accessibility.set_base_font_size(price_lbl, Ui.ACTION)
+			badge_lbl.visible = false
+		else:
+			price_lbl.text = str(Game.cost(id))
+			price_lbl.label_settings.font = Ui.display
+			price_lbl.label_settings.font_color = Ui.INK
+			Accessibility.set_base_font_size(price_lbl, Ui.ACTION)
+			var tier := Game.next_tier(id)
+			badge_lbl.visible = tier >= 2
+			badge_lbl.label_settings.font_color = Ui.INK
+			if tier >= 2:
+				badge_lbl.text = "T%d" % tier
+				var tier_col := Ui.GOLD
+				if tier == 3: tier_col = Ui.AQUA
+				elif tier == 4: tier_col = Ui.EMERALD
+				elif tier == 5: tier_col = Ui.VIOLET
+				elif tier >= 6: tier_col = Color("f6c25b")
+				badge_lbl.add_theme_stylebox_override("normal", Ui.box(tier_col, Ui.R_TAG, Vector2(7, 2)))
+		(c.content as Control).modulate.a = 1.0 if (can or tier_capped) else Ui.UNAVAILABLE_ALPHA
 		var normal := Ui.box(Ui.CARD if can else Ui.PAPER_DIM, Ui.R_CARD, Vector2.ZERO, 7 if can else 0)
+		if tier_capped:
+			normal.set_border_width_all(2)
+			normal.border_color = Color(Ui.GOLD.darkened(0.15), 0.8)
 		var hover := normal.duplicate() as StyleBoxFlat
 		if can:
 			hover.set_border_width_all(3)
@@ -1447,18 +1470,19 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 	var prev_finale := Game.prev_finale_lawn()
 	var order: Array[String] = []
 	match Game.lawn_id:
-		"front": order = ["orchard", "pond", "greenhouse", "estate"]
-		"orchard": order = ["pond", "front", "greenhouse", "estate"]
-		"pond": order = ["greenhouse", "orchard", "front", "estate"]
-		"greenhouse": order = ["estate", "pond", "orchard", "front"]
-		"estate": order = [prev_finale, "pond", "orchard", "front"]
-		_: order = ["estate", "greenhouse", "pond", "orchard", "front"]
+		"front": order = ["orchard", "pond", "greenhouse", "vineyard", "estate"]
+		"orchard": order = ["pond", "front", "greenhouse", "vineyard", "estate"]
+		"pond": order = ["greenhouse", "vineyard", "orchard", "front", "estate"]
+		"greenhouse": order = ["vineyard", "pond", "orchard", "front", "estate"]
+		"vineyard": order = ["estate", "greenhouse", "pond", "orchard", "front"]
+		"estate": order = [prev_finale, "greenhouse", "pond", "orchard", "front"]
+		_: order = ["estate", "vineyard", "greenhouse", "pond", "orchard", "front"]
 	for id in Game.LAWNS:
 		if id != Game.lawn_id and id not in order:
 			order.append(id)
 	for id in order:
 		if id == Game.lawn_id or id not in Game.LAWNS: continue
-		var ok := Game.is_lawn_unlocked(id) or (progress >= Game.GOAL and ((Game.lawn_id == "front" and id == "orchard") or (Game.lawn_id == "orchard" and id == "pond") or (Game.lawn_id == "pond" and id == "greenhouse") or (Game.lawn_id == prev_finale and id == "estate")))
+		var ok := Game.is_lawn_unlocked(id) or (progress >= Game.GOAL and ((Game.lawn_id == "front" and id == "orchard") or (Game.lawn_id == "orchard" and id == "pond") or (Game.lawn_id == "pond" and id == "greenhouse") or (Game.lawn_id == "greenhouse" and id == "vineyard") or (Game.lawn_id == prev_finale and id == "estate")))
 		if ok: dests.append(id)
 	var dense := dests.size() >= 4
 	if _travel_grid:
@@ -1470,8 +1494,8 @@ func show_shop(trip: Dictionary, progress: float) -> void:
 			var id := dests[i]
 			_travel_targets[i] = id
 			btn.text = SHORT_DESTINATIONS.get(id, Game.lawn_title(id)) if dense else ("Visit " + DESTINATIONS.get(id, Game.lawn_title(id)))
-			btn.custom_minimum_size.y = 36 if dense else 42
-			Accessibility.set_base_font_size(btn, Ui.SMALL if dense else Ui.LEAD)
+			btn.custom_minimum_size.y = 36 if dense else 40
+			Accessibility.set_base_font_size(btn, Ui.SMALL if dense else Ui.TEXT)
 	_summary.text = "That trip: %d coins, %.1f%% of the lawn, best flow ×%.1f" % [roundi(trip.coins), (progress - trip.start) * 100, 1.0 + trip.flow]
 	_dock_timelapse_btn.visible = progress >= Game.GOAL
 	_last_progress = progress

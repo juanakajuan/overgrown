@@ -23,10 +23,10 @@ const CATALOG: Dictionary[StringName, Dictionary] = {
 	&"paint": {
 		&"classic_cream": {
 			name = "Classic Cream",
-			desc = "Original cream & coral finish",
+			desc = "Cream visor and ocean blue enamel",
 			swatch = Color("dfd0b0"),
 			tint = Color(1.0, 1.0, 1.0),
-			accent = Color("e9532a"),
+			accent = Color("176579"),
 			metallic = 0.0,
 			roughness = -1.0,
 			unlock = "default",
@@ -83,7 +83,7 @@ const CATALOG: Dictionary[StringName, Dictionary] = {
 		},
 		&"racing_stripe": {
 			name = "Racing Stripe",
-			desc = "Twin rally stripes over the hood",
+			desc = "Twin rally stripes on the fenders",
 			swatch = Color("f4f1e6"),
 			primary = Color("faf6ec"),
 			secondary = Color("e2592e"),
@@ -92,7 +92,7 @@ const CATALOG: Dictionary[StringName, Dictionary] = {
 		},
 		&"daisy_trim": {
 			name = "Daisy Trim",
-			desc = "Hand-painted daisies on the shell",
+			desc = "Daisies on the rear fenders",
 			swatch = Color("fff3c4"),
 			primary = Color("fffdf6"),
 			secondary = Color("f4b938"),
@@ -146,7 +146,7 @@ const CATALOG: Dictionary[StringName, Dictionary] = {
 	&"topper": {
 		&"none": {
 			name = "None",
-			desc = "Classic coral antenna tip",
+			desc = "No antenna topper",
 			swatch = Color("e9532a"),
 			unlock = "default",
 		},
@@ -172,14 +172,6 @@ const CATALOG: Dictionary[StringName, Dictionary] = {
 		},
 	},
 }
-
-# Analytic shell parameters matching tools/build_mower.py (Blender +Y -> Godot -Z, +Z -> +Y)
-const SHELL_A := 0.185
-const SHELL_B := 0.30
-const SHELL_H := 0.150
-const SHELL_Z0 := 0.098
-const SHELL_N := 3.3
-const SHELL_P := 2.7
 
 var equipped: Dictionary[StringName, StringName] = {}
 var purchased: Array[StringName] = []
@@ -359,17 +351,6 @@ func from_dict(raw: Variant) -> void:
 
 # ---------------------------------------------------------------- 3D rendering helpers
 
-static func _shell_point(x: float, y_blender: float, lift := 0.004) -> Vector3:
-	var plan := pow(pow(absf(x / SHELL_A), SHELL_N) + pow(absf(y_blender / SHELL_B), SHELL_N), 1.0 / SHELL_N)
-	var r := minf(plan, 0.999)
-	var z_raw := SHELL_Z0 + SHELL_H * pow(maxf(0.0, 1.0 - pow(r, SHELL_P)), 1.0 / SHELL_P)
-	var k := y_blender / SHELL_B
-	var xd := x * (1.0 - 0.10 * pow(maxf(k, 0.0), 2.0))
-	var zd := SHELL_Z0 + (z_raw - SHELL_Z0) * (1.0 - 0.17 * k - 0.05 * k * k)
-	# Blender (x, y, z) -> Godot (x, z, -y)
-	return Vector3(xd, zd + lift, -y_blender)
-
-
 static func _make_mat(color: Color, roughness := 0.32, metallic := 0.08, emit := Color.BLACK, emit_energy := 0.0) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
@@ -427,27 +408,22 @@ static func _add_sphere(parent: Node3D, at: Vector3, radius: float, mat: Materia
 static func apply_3d(kit: Node3D, model: Node3D, mower_root: Node3D) -> void:
 	if not model: return
 	var c: Cosmetics = Game.cosmetics
-	# 1. Paint job on Body mesh (preserving baked wear/AO texture)
+	# 1. Paint job on the enamel surfaces
 	var paint_id := c.equipped_id(&"paint")
 	var paint_info := c.item_info(&"paint", paint_id)
 	var body := model.find_child("Body", true, false) as MeshInstance3D
-	if body and body.mesh and body.mesh.get_surface_count() > 0:
-		if not body.has_meta("base_material"):
-			body.set_meta("base_material", body.mesh.surface_get_material(0))
-		var base_mat := body.get_meta("base_material") as BaseMaterial3D
-		if base_mat:
-			if paint_id == &"classic_cream":
-				body.material_override = null
-			else:
-				var mat := base_mat.duplicate() as BaseMaterial3D
-				mat.albedo_color = paint_info.get("tint", Color.WHITE)
-				var met := float(paint_info.get("metallic", 0.0))
-				if met > 0.0:
-					mat.metallic = clampf(mat.metallic + met, 0.0, 0.85)
-				var rgh := float(paint_info.get("roughness", -1.0))
-				if rgh >= 0.0:
-					mat.roughness = rgh
-				body.material_override = mat
+	# Keep the planter, brass, lenses and foliage in their original materials.
+	if body and body.mesh:
+		for i in body.mesh.get_surface_count():
+			body.set_surface_override_material(i, null)
+			var enamel := body.mesh.surface_get_material(i) as StandardMaterial3D
+			if not enamel or enamel.resource_name != "Ocean" or paint_id == &"classic_cream": continue
+			var mat := enamel.duplicate() as StandardMaterial3D
+			mat.albedo_texture = null
+			mat.albedo_color = paint_info.swatch
+			mat.metallic = paint_info.metallic
+			if paint_info.roughness >= 0: mat.roughness = paint_info.roughness
+			body.set_surface_override_material(i, mat)
 	if paint_info.get("gold_trim", false):
 		_build_gold_trim(kit)
 
@@ -474,7 +450,8 @@ static func apply_3d(kit: Node3D, model: Node3D, mower_root: Node3D) -> void:
 		var old := antenna.get_node_or_null("CosmeticTopper")
 		if old: old.free()
 		var topper_id := c.equipped_id(&"topper")
-		if topper_id != &"none":
+		antenna.visible = topper_id != &"none"
+		if antenna.visible:
 			var holder := Node3D.new()
 			holder.name = "CosmeticTopper"
 			holder.position = Vector3(0.0, 0.148, 0.0)
@@ -497,56 +474,37 @@ static func _build_decal(kit: Node3D, decal_id: StringName, info: Dictionary) ->
 	kit.add_child(root)
 	var primary := _make_mat(info.get("primary", Color.WHITE), 0.28, 0.08)
 	var secondary := _make_mat(info.get("secondary", Color("e2592e")), 0.28, 0.12)
-	match decal_id:
-		&"racing_stripe":
-			# Twin wide rally stripes hugging the curved dome + crisp accent pinstripes
-			var segs := 8
-			for i in segs:
-				var y0 := lerpf(-0.18, 0.21, float(i) / segs)
-				var y1 := lerpf(-0.18, 0.21, float(i + 1) / segs)
-				var ym := (y0 + y1) * 0.5
-				var p0 := _shell_point(0.0, y0, 0.005)
-				var p1 := _shell_point(0.0, y1, 0.005)
-				var slope := atan2(p1.y - p0.y, p0.z - p1.z)
-				var seg_len := p0.distance_to(p1) + 0.006
-				for side in [-1.0, 1.0]:
-					var c := _shell_point(side * 0.052, ym, 0.0055)
-					_add_box(root, c, Vector3(0.026, 0.005, seg_len), primary, Vector3(slope, 0.0, 0.0))
-					var pin := _shell_point(side * 0.072, ym, 0.005)
-					_add_box(root, pin, Vector3(0.007, 0.0045, seg_len), secondary, Vector3(slope, 0.0, 0.0))
-		&"daisy_trim":
-			# Cheerful daisy medallions along both flanks and rear hood
-			var spots := [
-				Vector2(-0.115, 0.09), Vector2(0.115, 0.09),
-				Vector2(-0.125, -0.05), Vector2(0.125, -0.05),
-				Vector2(0.0, 0.175),
-			]
-			for sp: Vector2 in spots:
-				var base := _shell_point(sp.x, sp.y, 0.005)
-				var daisy := Node3D.new()
-				daisy.position = base
-				# Tilt outward slightly on sides
-				daisy.rotation = Vector3(-sp.y * 0.45, 0.0, -sp.x * 1.65)
-				root.add_child(daisy)
-				_add_cyl(daisy, Vector3(0, 0.003, 0), 0.006, 0.011, secondary)
-				for p in 6:
-					var ang := float(p) * TAU / 6.0
-					var off := Vector3(cos(ang) * 0.016, 0.002, sin(ang) * 0.016)
-					_add_sphere(daisy, off, 0.0085, primary, Vector3(1.0, 0.35, 1.0))
-		&"golden_leaf":
-			# Gilded leaf crest along center ridge + gold cheek chevrons
-			var gold := _make_mat(info.get("primary", Color("ffc847")), 0.20, 0.82)
-			var leaf_green := _make_mat(info.get("secondary", Color("6fa838")), 0.30, 0.20)
-			for i in 4:
-				var yb := -0.09 + float(i) * 0.075
-				var p := _shell_point(0.0, yb, 0.006)
-				_add_box(root, p, Vector3(0.007, 0.005, 0.068), gold)
-				for side in [-1.0, 1.0]:
-					var lp := _shell_point(side * 0.036, yb + 0.012, 0.0055)
-					_add_sphere(root, lp, 0.018, gold if i % 2 == 0 else leaf_green, Vector3(1.25, 0.24, 0.65)).rotation.y = side * 0.55
-			for side in [-1.0, 1.0]:
-				var cheek := _shell_point(side * 0.145, 0.06, 0.005)
-				_add_box(root, cheek, Vector3(0.014, 0.006, 0.14), gold, Vector3(0.0, 0.0, -side * 0.42))
+	# Follow the curved rear fenders, leaving the planter and charge gauge clear.
+	for side in [-1.0, 1.0]:
+		var pivot := Node3D.new()
+		pivot.position = Vector3(side * 0.229, 0.118, 0.145)
+		root.add_child(pivot)
+		match decal_id:
+			&"racing_stripe":
+				for i in range(-9, 10):
+					var angle := i * 0.11
+					var at := Vector3.UP.rotated(Vector3.RIGHT, angle) * 0.133
+					_add_box(pivot, at, Vector3(0.023, 0.002, 0.015), primary, Vector3(angle, 0, 0))
+					_add_box(pivot, at + Vector3.RIGHT * side * 0.019, Vector3(0.005, 0.002, 0.015), secondary, Vector3(angle, 0, 0))
+			&"daisy_trim":
+				for angle in [-0.53, 0.0, 0.53]:
+					var daisy := Node3D.new()
+					daisy.rotation.x = angle
+					daisy.position = daisy.basis.y * 0.133
+					pivot.add_child(daisy)
+					_add_cyl(daisy, Vector3.ZERO, 0.006, 0.011, secondary)
+					for p in 6:
+						var off := Vector3.RIGHT.rotated(Vector3.UP, p * TAU / 6.0) * 0.016
+						_add_sphere(daisy, off, 0.0085, primary, Vector3(1, 0.35, 1))
+			&"golden_leaf":
+				for i in range(-2, 3):
+					var stem := Node3D.new()
+					stem.rotation.x = i * 0.27
+					stem.position = stem.basis.y * 0.133
+					pivot.add_child(stem)
+					_add_box(stem, Vector3.ZERO, Vector3(0.004, 0.003, 0.037), primary)
+					for sign_x in [-1, 1]:
+						_add_sphere(stem, Vector3(sign_x * 0.013, 0, 0), 0.014, primary if i % 2 == 0 else secondary, Vector3(1, 0.24, 0.56)).rotation.y = sign_x * 0.55
 
 
 static func _build_headlights(kit: Node3D, hl_id: StringName) -> void:
@@ -560,7 +518,7 @@ static func _build_headlights(kit: Node3D, hl_id: StringName) -> void:
 		&"warm_lantern":
 			var glow := _make_mat(Color("ffe09e"), 0.15, 0.0, Color("ffba42"), 3.2)
 			for side in [-1.0, 1.0]:
-				var at := Vector3(side * 0.142, 0.188, -0.228)
+				var at := Vector3(side * 0.135, 0.164, -0.298)
 				# Brass lantern mount + lantern body + warm glowing glass core
 				_add_cyl(root, at + Vector3(0, -0.022, 0.015), 0.032, 0.010, dark)
 				_add_cyl(root, at, 0.056, 0.026, glow)
@@ -571,6 +529,7 @@ static func _build_headlights(kit: Node3D, hl_id: StringName) -> void:
 					_add_cyl(root, at + Vector3(cos(a) * 0.025, 0.0, sin(a) * 0.025), 0.058, 0.0032, brass)
 		&"twin_rally":
 			var beam := _make_mat(Color("eef9ff"), 0.10, 0.0, Color("d8f3ff"), 4.2)
+			root.position.y = 0.107
 			# Chrome front rally bar arching above the visor
 			_add_cyl(root, Vector3(0.0, 0.212, -0.222), 0.24, 0.0085, chrome, Vector3(0, 0, PI * 0.5))
 			for side in [-1.0, 1.0]:

@@ -4,6 +4,7 @@ extends Node3D
 
 signal mowed(area: float, toughness: float)
 
+const DEFAULT_SHELL := "basil"
 const MODEL := "res://assets/models/mower/mower.glb"
 const BODY_RADIUS := 0.30
 const BLADE_MODEL_RADIUS := 0.262
@@ -26,6 +27,7 @@ var gold_area := 0.0
 var _kit: MowerKit
 var _heading := 0.0
 var _model: Node3D
+var shell := ""
 var _parts: Dictionary[String, Node3D] = {}
 var _teeth: Array[Node3D] = []
 var _leds: Array[StandardMaterial3D] = []
@@ -75,6 +77,7 @@ func _ready() -> void:
 	glass.metallic_specular = 0.8
 	glass.clearcoat_enabled = true
 	(_parts.Glass as MeshInstance3D).material_override = glass
+	if not is_buddy: set_shell(DEFAULT_SHELL)
 	_kit = MowerKit.new()
 	if is_buddy: _kit.buddy_index = slot - 1
 	_model.add_child(_kit)
@@ -91,6 +94,20 @@ func _ready() -> void:
 	add_child(_clippings)
 	_dust = Effects.dust()
 	add_child(_dust)
+
+
+## Keep the live wheel, blade, blink and battery animations across preview shots.
+func set_shell(id: String) -> void:
+	if shell == id: return
+	shell = id
+	var path := "res://assets/models/mower/%s.glb" % shell
+	var source := (load(path) as PackedScene).instantiate()
+	for part in ["Body", "Glass", "EyeL", "EyeR", "Led0", "Led1", "Led2", "Led3", "Led4"]:
+		var target := _model.find_child(part, true, false) as MeshInstance3D
+		target.mesh = (source.find_child(part, true, false) as MeshInstance3D).mesh
+	_parts.Antenna.position = Vector3(-0.175, 0.245, 0.145)
+	source.free()
+	if _kit: _kit._fit()
 
 
 func place(at: Vector2, heading: float) -> void:
@@ -124,6 +141,8 @@ func _physics_process(dt: float) -> void:
 		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain) * weather_drag
 		if lawn.pond and Pond.is_shallow(ground()):
 			goal_speed *= Game.shallow_speed()
+		if lawn.vineyard and Vineyard.is_lavender(ground()):
+			goal_speed *= 1.18
 	velocity = velocity.lerp(forward() * goal_speed, 1.0 - exp(-dt * (6.5 if throttle > 0.05 else 4.5)))
 	var at := ground() + velocity * dt
 	for o in lawn.obstacles:
@@ -135,6 +154,8 @@ func _physics_process(dt: float) -> void:
 		at = lawn.pond.collide(self, at, dt)
 	if lawn.greenhouse:
 		at = lawn.greenhouse.collide(self, at, dt)
+	if lawn.vineyard:
+		at = lawn.vineyard.collide(self, at, dt)
 	if lawn.estate:
 		at = lawn.estate.collide(self, at, dt)
 	if lawn.is_zen():
@@ -148,7 +169,7 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
-	var buddy_penalty := 4 if lawn.estate else (3 if lawn.greenhouse else (2 if lawn.pond else 1))
+	var buddy_penalty := 4 if (lawn.estate or lawn.vineyard) else (3 if lawn.greenhouse else (2 if lawn.pond else 1))
 	var power := maxi(1, Game.cut_power() - buddy_penalty + 2 * Game.levels[&"elite_buddy"]) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
@@ -195,6 +216,7 @@ func _target_valid(mode: String, p: Vector2) -> bool:
 	if mode == "Sweeper":
 		if lawn.routes and lawn.routes.piles.has(p): return true
 		if lawn.pond and lawn.pond.reeds.has(p): return true
+		if lawn.vineyard and lawn.vineyard.brush.has(p): return true
 	return lawn.is_uncut(p)
 
 
@@ -214,7 +236,7 @@ func steer_self(dt: float) -> void:
 			_target = BuddyRoles.pick_target(self, mode, at)
 			_retarget = 5.0
 			if _target == Vector2.INF: _edge_retry = 6.0
-	var multi_pass := lawn.pond != null or lawn.greenhouse != null or lawn.estate != null
+	var multi_pass := lawn.pond != null or lawn.greenhouse != null or lawn.vineyard != null or lawn.estate != null
 	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if multi_pass else 0.15
 	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not _target_valid(mode, _target):
 		_retarget = 5.0
@@ -228,6 +250,7 @@ func steer_self(dt: float) -> void:
 				var p: Vector2 = at + d * ring * randf_range(0.6, 1.0)
 				if lawn.pond and ring <= 12.0 and Pond.is_blocked_water(at.lerp(p, 0.5)): continue
 				if lawn.greenhouse and ring <= 12.0 and Greenhouse.is_planter(at.lerp(p, 0.5)): continue
+				if lawn.vineyard and ring <= 12.0 and Vineyard.is_wall(at.lerp(p, 0.5)): continue
 				if lawn.estate and ring <= 12.0 and (GrandEstate.is_parterre(at.lerp(p, 0.5)) or GrandEstate.is_fountain(at.lerp(p, 0.5))): continue
 				if lawn.is_uncut(p) and d.dot(forward()) > best:
 					best = d.dot(forward())
