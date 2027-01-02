@@ -12,6 +12,7 @@ Game="*res://scripts/game.gd"
 Sfx="*res://scripts/sfx.gd"
 Music="*res://scripts/music.gd"
 Gamepad="*res://scripts/gamepad.gd"
+SteamBridge="*res://scripts/steam_bridge.gd"
 
 [display]
 window/size/viewport_width=1600

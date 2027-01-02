@@ -234,6 +234,7 @@ func _run() -> void:
 	await _buddy_personalities()
 	await _accessibility()
 	await _achievements()
+	_check_steam_bridge()
 	await _zen_mode()
 	SaveSlots.remove_files(Game.save_path)
 	DirAccess.remove_absolute(Settings.config_path)
@@ -2307,6 +2308,57 @@ func _achievements() -> void:
 	win.content_scale_size = vp_prev
 	main.hud.apply_layout(Vector2(vp_prev))
 	toast.hide_now()
+
+
+class _MockSteam extends RefCounted:
+	var set_calls: Array[String] = []
+	var store_calls := 0
+
+	func setAchievement(api_name: String) -> bool:
+		set_calls.append(api_name)
+		return true
+
+	func storeStats() -> bool:
+		store_calls += 1
+		return true
+
+
+func _check_steam_bridge() -> void:
+	expect("SteamBridge maps all 18 achievements cleanly with unique API names",
+		SteamBridge != null and SteamBridge.validate_catalog_mapping()
+		and SteamBridge.ACHIEVEMENT_API_MAP.size() == 18
+		and SteamBridge.steam_api_name(&"first_cut") == "ACH_FIRST_CUT"
+		and SteamBridge.steam_api_name(&"next_season") == "ACH_NEXT_SEASON"
+		and SteamBridge.steam_api_name(&"unknown_id") == "")
+
+	# Fails safe as a clean no-op when Steam singleton is absent.
+	SteamBridge.set_steam_override(null)
+	var absent_ok := not SteamBridge.is_available() if not Engine.has_singleton(&"Steam") else true
+	var noop_ok := (not SteamBridge.unlock_achievement(&"first_cut")) and SteamBridge.sync_all_unlocked() == 0 if not Engine.has_singleton(&"Steam") else true
+	expect("SteamBridge fails safe as a no-op when Steam is absent", absent_ok and noop_ok)
+
+	# Forwards live Game.achievement_unlocked signals and sync_all_unlocked batches to Steamworks.
+	var mock := _MockSteam.new()
+	SteamBridge.set_steam_override(mock)
+	var prev_persist := Game.persist
+	Game.persist = false
+	Game.clear_state()
+	main.hud._achievement_toast.hide_now()
+	Achievements.unlock(&"first_cut")
+	Achievements.unlock(&"greenhouse_finale")
+	var live_ok := mock.set_calls == ["ACH_FIRST_CUT", "ACH_GREENHOUSE_FINALE"] and mock.store_calls == 2
+	mock.set_calls.clear()
+	mock.store_calls = 0
+	Game.achievements.unlock_all(true)
+	var synced := SteamBridge.sync_all_unlocked()
+	var sync_ok := synced == 18 and mock.set_calls.size() == 18 and mock.store_calls == 1
+	var invalid_ok := not SteamBridge.unlock_achievement(&"nonexistent")
+	expect("SteamBridge forwards live unlocks and syncs all 18 achievements to Steamworks",
+		live_ok and sync_ok and invalid_ok)
+	SteamBridge.set_steam_override(null)
+	Game.clear_state()
+	Game.persist = prev_persist
+	main.hud._achievement_toast.hide_now()
 
 
 func _zen_mode() -> void:
