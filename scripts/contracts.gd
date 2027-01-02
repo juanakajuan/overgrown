@@ -297,7 +297,7 @@ static func tier_label(tier: String) -> String:
 func _generate_board(lawn_id: String, lawn_progress: float, seed_val: int) -> Array[Dictionary]:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%s:%d:%d:%d" % [lawn_id, seed_val, completed_count, Game.prestige.season])
-	var tier_mult := 1.0 if lawn_id == "front" else (3.0 if lawn_id == "orchard" else (6.5 if lawn_id == "pond" else 12.0))
+	var tier_mult := 1.0 if lawn_id == "front" else (3.0 if lawn_id == "orchard" else (6.5 if lawn_id == "pond" else (12.0 if lawn_id == "greenhouse" else 20.0)))
 	var prog_scale := 1.0 + 0.14 * float(Game.levels[&"blades"] + Game.levels[&"battery"])
 	var coin_base := roundi(140.0 * tier_mult * Game.coin_multiplier() * (1.0 + 0.08 * float(completed_count)))
 	var late_seed := lawn_id != "front" or Game.orchard_unlocked or Game.prestige.season > 1 or completed_count >= 2
@@ -308,9 +308,9 @@ func _generate_board(lawn_id: String, lawn_progress: float, seed_val: int) -> Ar
 	var flow_med := minf(flow_cap, 1.8)
 	var flow_hard := minf(flow_cap, 2.0)
 
-	var hazard_title := "Brush Buster" if lawn_id == "front" else ("Bramble Harvest" if lawn_id == "orchard" else ("Reed Reaper" if lawn_id == "pond" else "Vine Trimmer"))
-	var hazard_desc_unit := "brush pile" if lawn_id == "front" else ("fallen apples / brambles" if lawn_id == "orchard" else ("tall reeds" if lawn_id == "pond" else "tangled ivy vines"))
-	var hazard_target := 1.0 if lawn_id == "front" else (4.0 if lawn_id == "greenhouse" else 3.0)
+	var hazard_title := "Brush Buster" if lawn_id == "front" else ("Bramble Harvest" if lawn_id == "orchard" else ("Reed Reaper" if lawn_id == "pond" else ("Vine Trimmer" if lawn_id == "greenhouse" else "Grapevine Pruner")))
+	var hazard_desc_unit := "brush pile" if lawn_id == "front" else ("fallen apples / brambles" if lawn_id == "orchard" else ("tall reeds" if lawn_id == "pond" else ("tangled ivy vines" if lawn_id == "greenhouse" else "woody grapevine clumps")))
+	var hazard_target := 1.0 if lawn_id == "front" else (4.0 if lawn_id in ["greenhouse", "vineyard"] else 3.0)
 
 	var easy_pool: Array[Dictionary] = [
 		{

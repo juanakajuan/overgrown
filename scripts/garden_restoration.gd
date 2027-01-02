@@ -30,7 +30,10 @@ func setup(lawn: Lawn) -> void:
 		Vector3(edge, 1.06, -6.0 * s), Vector3(6.0 * s, 1.06, -edge),
 		Vector3(-8.0 * s, 1.06, -edge), Vector3(edge, 1.06, 8.0 * s),
 	])
-	if Game.is_greenhouse():
+	if Game.is_vineyard():
+		_haunts.assign([Vector2(-11, 10), Vector2(11, 10), Vector2(-11, -1), Vector2(11, -1),
+			Vector2(-11, -12), Vector2(11, -12), Vector2(-4, 4), Vector2(4, -4)])
+	elif Game.is_greenhouse():
 		_haunts.assign([Vector2(-10, 10), Vector2(10, 10), Vector2(-10, -10), Vector2(10, -10),
 			Vector2(-4, 6), Vector2(4, -6), Vector2(-13, -2), Vector2(13, 2)])
 	elif Game.is_pond():
@@ -60,9 +63,9 @@ func setup(lawn: Lawn) -> void:
 
 func _plant() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 131 if Game.is_greenhouse() else (97 if Game.is_pond() else (73 if Game.orchard else 31))
+	rng.seed = 157 if Game.is_vineyard() else (131 if Game.is_greenhouse() else (97 if Game.is_pond() else (73 if Game.orchard else 31)))
 	var trees: Array[Vector3] = []
-	if Game.is_greenhouse():
+	if Game.is_greenhouse() or Game.is_vineyard():
 		trees = []
 	elif Game.is_pond():
 		trees = [Vector3(-6.4, -11.4, 0.65), Vector3(6.8, -11.0, 0.65), Vector3(-7.6, 9.6, 0.65), Vector3(7.4, 10.2, 0.65)]
@@ -75,7 +78,7 @@ func _plant() -> void:
 		bed_mesh = ArrayMesh.new()
 	else:
 		var part: Dictionary
-		if Game.is_greenhouse():
+		if Game.is_greenhouse() or Game.is_vineyard():
 			part = Props.meshes("res://assets/models/periwinkle_plant/periwinkle_plant.gltf")[0]
 			bed_scale = 1.35
 		elif Game.is_pond():
@@ -95,11 +98,12 @@ func _plant() -> void:
 		for side in 4:
 			for bed in range(-span, span + 1, 2):
 				var along := bed + rng.randf_range(-0.84, 0.84)
-				if side == 2 and Game.lawn_id in ["orchard", "pond", "greenhouse"] and Lawn.at_gate(along): continue
-				if side == 0 and Game.lawn_id in ["front", "orchard", "pond"] and Lawn.at_gate(along): continue
+				if side == 2 and Game.lawn_id in ["orchard", "pond", "greenhouse", "vineyard"] and Lawn.at_gate(along): continue
+				if side == 0 and Game.lawn_id in ["front", "orchard", "pond", "greenhouse"] and Lawn.at_gate(along): continue
 				var p := Vector2(along, -rng.randf_range(_lawn.half - 0.15, _lawn.half + 0.11)).rotated(side * PI / 2)
 				if Game.is_pond() and Pond.is_water(p): continue
 				if Game.is_greenhouse() and (Greenhouse.is_on_walkway(p) or Greenhouse.is_planter(p)): continue
+				if Game.is_vineyard() and (Vineyard.is_on_stone(p) or Vineyard.is_wall(p)): continue
 				var size := rng.randf_range(0.88, 1.55) * bed_scale
 				var turn := Basis(Vector3.UP, rng.randf() * TAU)
 				_spots.append(Transform3D(turn.scaled(Vector3.ONE * size) * bed_basis, Vector3(p.x, 0, p.y)))

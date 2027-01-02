@@ -11,6 +11,8 @@ const BRASS := Color("d9a441")
 const AQUA := Color("4ae3c4")
 const EMERALD := Color("2b8c5a")
 const SOLAR := Color("1d5e7a")
+const BURGUNDY := Color("7a2442")
+const LAVENDER := Color("a87ef2")
 
 var buddy_index := -1
 var _eco_lamps: Array[StandardMaterial3D] = []
@@ -173,6 +175,25 @@ func _fit(id := &"") -> void:
 		panel.position = Vector3(0.0, canopy_y + 0.012, canopy_z)
 		add_child(panel)
 		_solar_lamps.append(pmat)
+	var turbo := Game.levels[&"turbo_mulcher"]
+	if turbo:
+		# Reinforced front grapevine shredder roller + twin burgundy-and-brass rear mulcher turbines.
+		var roller_w := 0.54 + 0.05 * turbo
+		_rod(Vector3(0.0, 0.088, -0.40), roller_w, 0.032, BURGUNDY, true)
+		_rod(Vector3(0.0, 0.088, -0.40), roller_w * 0.90, 0.035, BRASS, true)
+		var tines := 4 + turbo
+		for i in tines:
+			var tx := lerpf(-roller_w * 0.42, roller_w * 0.42, float(i) / maxf(1.0, float(tines - 1)))
+			_rod(Vector3(tx, 0.086, -0.445), 0.095, 0.013, GOLD if turbo >= 2 else STEEL, false, 0.002)
+		for side in [-1.0, 1.0]:
+			var pod := Vector3(side * 0.245, 0.175, 0.25)
+			_rod(pod, 0.16 + 0.024 * turbo, 0.048, BURGUNDY)
+			_rod(pod + Vector3(0.0, 0.0, -0.06), 0.045, 0.052, BRASS)
+			var vent := _rod(pod + Vector3(0.0, 0.0, 0.075), 0.038, 0.034, LAVENDER)
+			var vmat := vent.material_override as StandardMaterial3D
+			vmat.emission_enabled = true
+			vmat.emission = LAVENDER
+			vmat.emission_energy_multiplier = 1.6 + 0.5 * turbo
 	var model := get_parent() as Node3D
 	Cosmetics.apply_3d(self, model, model.get_parent() as Node3D if model else null)
 

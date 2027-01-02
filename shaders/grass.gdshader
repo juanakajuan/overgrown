@@ -9,7 +9,7 @@ uniform sampler2D cut_tex : repeat_disable, filter_linear;   // R cut, GB mowing
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform float map_size = 30.0;
 uniform float max_height = 0.6;
-uniform vec4 pushers[3];                                     // xyz, radius
+uniform vec4 pushers[4];                                     // xyz, radius
 uniform vec2 wind_dir = vec2(0.8, 0.6);
 uniform float wind_strength = 1.0;
 uniform float width_scale = 1.0;
@@ -20,6 +20,7 @@ uniform bool seed_heads = false;
 uniform bool orchard = false;
 uniform bool pond = false;
 uniform bool greenhouse = false;
+uniform bool vineyard = false;
 
 uniform vec3 root_col : source_color = vec3(0.10, 0.17, 0.07);
 uniform vec3 mid_col : source_color = vec3(0.38, 0.54, 0.15);
@@ -29,12 +30,15 @@ uniform vec3 thick_col : source_color = vec3(0.17, 0.38, 0.22);
 uniform vec3 bramble_col : source_color = vec3(0.27, 0.15, 0.12);
 uniform vec3 bog_col : source_color = vec3(0.11, 0.24, 0.20);
 uniform vec3 ivy_col : source_color = vec3(0.08, 0.26, 0.16);
+uniform vec3 grape_col : source_color = vec3(0.26, 0.12, 0.16);
+uniform vec3 lavender_col : source_color = vec3(0.54, 0.34, 0.84);
 uniform vec3 lawn_col : source_color = vec3(0.45, 0.66, 0.20);
 
 varying vec3 v_normal;
 varying float golden;
 varying vec4 v_data;   // t, cut, tint, random
 varying vec3 v_extra;  // toughness, stripe, gust
+varying float v_lav;   // lavender row weight in vineyard
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
@@ -45,7 +49,7 @@ void vertex() {
 	vec4 cut = textureLod(cut_tex, uv, 0.0);
 	float t = UV.y;
 	golden = smoothstep(0.1, 0.48, cut.a);
-	float c = (orchard || pond || greenhouse) ? cut.r : smoothstep(0.25, 0.75, cut.r);
+	float c = (orchard || pond || greenhouse || vineyard) ? cut.r : smoothstep(0.25, 0.75, cut.r);
 	float presence = seed_heads ? max(golden, step(0.45, field.g)) * step(0.7, field.a) * (1.0 - step(0.25, cut.r)) : field.a;
 	// Skip wind, mower interaction and bending for empty ground and missing seeds.
 	if (presence < r.x * 0.96 + 0.02) {
@@ -77,7 +81,7 @@ void vertex() {
 		vec2 mow_dir = cut.gb * 2.0 - 1.0;
 		lean = mix(lean, mow_dir * 0.85 + facing * 0.28, c);
 		float squash = 1.0;
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < 4; i++) {
 			vec2 away = root.xz - pushers[i].xz;
 			float d = length(away);
 			float f = smoothstep(pushers[i].w, pushers[i].w * 0.45, d) * (1.0 - c);
@@ -121,6 +125,7 @@ void vertex() {
 		NORMAL = v_normal;
 		v_data = vec4(t, c, field.b, r.w);
 		v_extra = vec3(field.g, dot(mow_dir, normalize(-to_eye.xz)), gust);
+		v_lav = vineyard ? (1.0 - smoothstep(0.35, 0.48, field.g)) : 0.0;
 	}
 }
 
@@ -140,6 +145,11 @@ void fragment() {
 	if (greenhouse) {
 		float ivy = smoothstep(0.68, 0.86, v_extra.x) * (1.0 - smoothstep(0.45, 0.85, c));
 		tall = mix(tall, ivy_col * (0.48 + 0.95 * t), ivy * 0.88);
+	}
+	if (vineyard) {
+		float grape = smoothstep(0.68, 0.88, v_extra.x) * (1.0 - smoothstep(0.45, 0.85, c));
+		tall = mix(tall, grape_col * (0.45 + 0.95 * t), grape * 0.86);
+		tall = mix(tall, lavender_col * (0.55 + 0.78 * t), v_lav * smoothstep(0.22, 0.85, t) * 0.92);
 	}
 	tall = mix(tall, dry_col, step(0.88, v_data.w) * smoothstep(0.15, 0.8, t) * 0.8);
 	tall *= 0.92 + 0.22 * v_extra.z;

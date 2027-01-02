@@ -45,14 +45,14 @@ static func normalize_mode(raw: Variant) -> String:
 	return s if s in MODES else "Roam"
 
 
-static func default_styles(count := 2) -> Array[Dictionary]:
+static func default_styles(count := 3) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for _i in count:
 		out.append({paint = &"sky_blue", hat = &"none"})
 	return out
 
 
-static func sanitize_styles(raw: Variant, count := 2) -> Array[Dictionary]:
+static func sanitize_styles(raw: Variant, count := 3) -> Array[Dictionary]:
 	var out := default_styles(count)
 	if raw is not Array: return out
 	for i in mini(raw.size(), count):
@@ -121,14 +121,16 @@ static func resolve_paint(id: StringName) -> Dictionary:
 
 
 static func dock_spot(lawn: Lawn, buddy_index: int) -> Vector2:
-	if lawn == null: return Vector2(-1.25 + 2.5 * buddy_index, 9.0)
-	var raw := lawn.dock + Vector2(-1.25 + 2.5 * buddy_index, -0.58)
+	var offsets := [Vector2(-1.25, -0.58), Vector2(1.25, -0.58), Vector2(0.0, -1.35)]
+	var off: Vector2 = offsets[clampi(buddy_index, 0, offsets.size() - 1)]
+	if lawn == null: return Vector2(0.0, 9.6) + off
+	var raw := lawn.dock + off
 	var lim := lawn.half - 0.75
 	return raw.clamp(Vector2(-lim, -lim), Vector2(lim, lim))
 
 
 static func dock_heading(buddy_index: int) -> float:
-	return 0.24 if buddy_index == 0 else -0.24
+	return [0.24, -0.24, 0.0][clampi(buddy_index, 0, 2)]
 
 
 # ---------------------------------------------------------------- Role targeting AI
@@ -194,6 +196,14 @@ static func _sweeper_target(lawn: Lawn, at: Vector2) -> Vector2:
 			if d < best_d:
 				best_d = d
 				best = reed_pos
+		if best != Vector2.INF: return best
+	# 2b. Grapevine brush on Vineyard
+	if lawn.vineyard and not lawn.vineyard.brush.is_empty():
+		for b_pos: Vector2 in lawn.vineyard.brush:
+			var d := at.distance_squared_to(b_pos)
+			if d < best_d:
+				best_d = d
+				best = b_pos
 		if best != Vector2.INF: return best
 	# 3. Thickest uncut overgrowth (brambles / weeds / bog / dense turf)
 	var best_score := -INF

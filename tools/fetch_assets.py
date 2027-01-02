@@ -37,10 +37,15 @@ MODELS_1K = [
     "street_lamp_01", "planter_box_01", "wine_barrel_01", "wooden_lantern_01",
     "food_apple_01", "dry_branches_medium_01", "rock_moss_set_02",
     "fern_02", "grass_medium_02", "flower_gazania", "celandine_01",
+    "wine_bottles_01", "wooden_crate_01", "planter_pot_clay",
+    "potted_plant_01", "wicker_basket_01", "brass_goblets",
+    "painted_wooden_bench", "shrub_04", "antique_ceramic_vase_01",
 ]
 TEXTURES_2K = [
     "leafy_grass", "weathered_planks",
     "cobblestone_floor_08",
+    "rustic_stone_wall_02", "sandstone_blocks_05",
+    "oak_wood_planks", "terracotta_floor_tiles",
 ]
 HDRIS_2K = [ "belfast_sunset_puresky",
 ]

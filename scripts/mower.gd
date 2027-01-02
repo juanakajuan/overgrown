@@ -141,6 +141,8 @@ func _physics_process(dt: float) -> void:
 		goal_speed = max_speed * throttle * clampf(cos(diff) * 1.1, 0.12, 1.0) * lerpf(1.0, 0.35, strain) * weather_drag
 		if lawn.pond and Pond.is_shallow(ground()):
 			goal_speed *= Game.shallow_speed()
+		if lawn.vineyard and Vineyard.is_lavender(ground()):
+			goal_speed *= 1.18
 	velocity = velocity.lerp(forward() * goal_speed, 1.0 - exp(-dt * (6.5 if throttle > 0.05 else 4.5)))
 	var at := ground() + velocity * dt
 	for o in lawn.obstacles:
@@ -152,6 +154,8 @@ func _physics_process(dt: float) -> void:
 		at = lawn.pond.collide(self, at, dt)
 	if lawn.greenhouse:
 		at = lawn.greenhouse.collide(self, at, dt)
+	if lawn.vineyard:
+		at = lawn.vineyard.collide(self, at, dt)
 	if lawn.is_zen():
 		at = lawn.zen_collide(at, BODY_RADIUS)
 	var lim := lawn.half - 0.42
@@ -163,7 +167,7 @@ func _physics_process(dt: float) -> void:
 	var speed := velocity.length()
 	gold_area = 0.0
 	var got := Vector3.ZERO
-	var power := maxi(1, Game.cut_power() - (3 if lawn.greenhouse else (2 if lawn.pond else 1))) if is_buddy else Game.cut_power()
+	var power := maxi(1, Game.cut_power() - (4 if lawn.vineyard else (3 if lawn.greenhouse else (2 if lawn.pond else 1)))) if is_buddy else Game.cut_power()
 	if active and speed > 0.08:
 		got = lawn.cut(at, Game.cut_radius() * cut_scale, forward(), power)
 		gold_area = got.z
@@ -209,6 +213,7 @@ func _target_valid(mode: String, p: Vector2) -> bool:
 	if mode == "Sweeper":
 		if lawn.routes and lawn.routes.piles.has(p): return true
 		if lawn.pond and lawn.pond.reeds.has(p): return true
+		if lawn.vineyard and lawn.vineyard.brush.has(p): return true
 	return lawn.is_uncut(p)
 
 
@@ -228,7 +233,7 @@ func steer_self(dt: float) -> void:
 			_target = BuddyRoles.pick_target(self, mode, at)
 			_retarget = 5.0
 			if _target == Vector2.INF: _edge_retry = 6.0
-	var multi_pass := lawn.pond != null or lawn.greenhouse != null
+	var multi_pass := lawn.pond != null or lawn.greenhouse != null or lawn.vineyard != null
 	var reach := maxf(0.15, Game.cut_radius() * cut_scale * 0.65) if multi_pass else 0.15
 	if _target == Vector2.INF or at.distance_to(_target) < reach or _retarget < 0 or not _target_valid(mode, _target):
 		_retarget = 5.0
@@ -242,6 +247,7 @@ func steer_self(dt: float) -> void:
 				var p: Vector2 = at + d * ring * randf_range(0.6, 1.0)
 				if lawn.pond and ring <= 12.0 and Pond.is_blocked_water(at.lerp(p, 0.5)): continue
 				if lawn.greenhouse and ring <= 12.0 and Greenhouse.is_planter(at.lerp(p, 0.5)): continue
+				if lawn.vineyard and ring <= 12.0 and Vineyard.is_wall(at.lerp(p, 0.5)): continue
 				if lawn.is_uncut(p) and d.dot(forward()) > best:
 					best = d.dot(forward())
 					_target = p

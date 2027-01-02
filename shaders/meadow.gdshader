@@ -6,7 +6,7 @@ uniform sampler2D cut_tex : repeat_disable, filter_linear;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform float map_size;
 uniform bool layered_wind;
-uniform vec4 pushers[3];
+uniform vec4 pushers[4];
 varying vec3 tint;
 
 void vertex() {
@@ -26,7 +26,7 @@ void vertex() {
 		p.y *= (0.62 + field.r * 0.95) * (1.0 - cut);
 		float gust = layered_wind ? sin(dot(root.xz, vec2(1.7, 1.1)) - TIME * 2.6) : 0.0;
 		p.xz += p.y * vec2(0.12 + 0.14 * gust, 0.09 * gust);
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < 4; i++) {
 			vec2 away = root.xz - pushers[i].xz;
 			float d = length(away);
 			p.xz += away / max(d, 0.001) * p.y * (1.0 - smoothstep(0.0, pushers[i].w, d));
