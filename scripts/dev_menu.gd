@@ -410,12 +410,7 @@ func _on_lawn_selected(idx: int) -> void:
 	_mark_dirty()
 	Game.masks[Game.lawn_id] = main.lawn.cut_data.duplicate()
 	Game.lawn_id = next_lawn
-	if next_lawn == "greenhouse":
-		Game.unlock_greenhouse()
-	elif next_lawn == "pond":
-		Game.unlock_pond()
-	else:
-		Game.unlock_lawn(next_lawn)
+	Game.unlock_to_tier(clampi(idx, 0, Game.LAWNS.size() - 1) + 1)
 	main._build_lawn()
 	main.mower.place(main.lawn.dock, 0)
 	main._snap_camera()
@@ -444,16 +439,7 @@ func _on_upgrade_changed(val: float, id: StringName) -> void:
 	if Game.levels[id] == level: return
 	_mark_dirty()
 	Game.levels[id] = level
-	var u := Game.UPGRADES[id]
-	var tier := int(u.get("tier", 1))
-	var t2_cap := int(u.get("t2_cap", u.cap))
-	var t3_cap := int(u.get("t3_cap", t2_cap))
-	if (tier >= 4 and level > 0) or (u.has("t4_cap") and level > t3_cap):
-		Game.unlock_greenhouse()
-	elif (tier >= 3 and level > 0) or (u.has("t3_cap") and level > t2_cap):
-		Game.unlock_pond()
-	elif (tier >= 2 and level > 0) or (u.has("t2_cap") and level > int(u.cap)):
-		Game.unlock_orchard()
+	Game.unlock_tier_for_level(id, level)
 	if id == &"buddy":
 		_sync_buddies()
 	elif id in Game.BUDDY_PARTS:
@@ -1221,22 +1207,11 @@ func _start_from_args() -> void:
 func _apply_configured() -> void:
 	Game.reset()
 	Game.lawn_id = Game.LAWNS[clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1)]
-	Game.unlock_lawn(Game.lawn_id)
-	if Game.is_greenhouse(): Game.unlock_greenhouse()
-	elif Game.is_pond(): Game.unlock_pond()
+	Game.unlock_to_tier(clampi(lawn_choice.selected, 0, Game.LAWNS.size() - 1) + 1)
 	for id in upgrades:
 		var lvl := int(upgrades[id].value)
 		Game.levels[id] = lvl
-		var u := Game.UPGRADES[id]
-		var tier := int(u.get("tier", 1))
-		var t2_cap := int(u.get("t2_cap", u.cap))
-		var t3_cap := int(u.get("t3_cap", t2_cap))
-		if (tier >= 4 and lvl > 0) or (u.has("t4_cap") and lvl > t3_cap):
-			Game.unlock_greenhouse()
-		elif (tier >= 3 and lvl > 0) or (u.has("t3_cap") and lvl > t2_cap):
-			Game.unlock_pond()
-		elif (tier >= 2 and lvl > 0) or (u.has("t2_cap") and lvl > int(u.cap)):
-			Game.unlock_orchard()
+		Game.unlock_tier_for_level(id, lvl)
 	unlimited = battery.button_pressed
 	flying = fly.button_pressed
 	for buddy in main.buddies: buddy.free()
