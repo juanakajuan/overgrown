@@ -53,6 +53,51 @@ func joy_axis(axis: JoyAxis, val: float) -> void:
 func wait(s: float) -> void: await get_tree().create_timer(s).timeout
 
 
+func _check_front_obstacles() -> void:
+	var lawn: Lawn = main.lawn
+	var player: Mower = main.mower
+	var saved_pos := player.ground()
+	var saved_heading := player._heading
+	var saved_want := player.want
+	# Unfound chest shelf at (1.75, 10.6) must be drivable (no phantom obstacle).
+	var chest_spot := Vector2(1.75, 10.6)
+	expect("chest not yet found before obstacle check", &"chest" not in Game.found)
+	player.place(Vector2(0.8, 10.6), -PI * 0.5)
+	player.want = Vector2.RIGHT
+	var min_chest_dist := INF
+	for i in 60:
+		player._physics_process(1.0 / 60)
+		min_chest_dist = minf(min_chest_dist, player.ground().distance_to(chest_spot))
+	expect("previously blocked chest spot is drivable before chest is found (min_d=%.2f)" % min_chest_dist, min_chest_dist < 0.25 and player.ground().x > 1.85)
+	# Bucket next to barrel at (11.2, 8.6) must block the mower.
+	var bucket := Vector2(11.2, 8.6)
+	var bucket_gap := 0.32 * 0.86 + Mower.BODY_RADIUS * 0.8
+	player.place(Vector2(10.2, 8.6), -PI * 0.5)
+	player.want = Vector2.RIGHT
+	for i in 60:
+		player._physics_process(1.0 / 60)
+	expect("bucket next to barrel blocks the mower (d=%.2f >= %.2f)" % [player.ground().distance_to(bucket), bucket_gap - 0.02], player.ground().distance_to(bucket) >= bucket_gap - 0.02)
+	# SW mossy rock at (-9.9, 11.2) must also block the mower.
+	var sw_rock := Vector2(-9.9, 11.2)
+	var rock_gap := 0.58 * 0.86 + Mower.BODY_RADIUS * 0.8
+	player.place(Vector2(-8.7, 11.2), PI * 0.5)
+	player.want = Vector2.LEFT
+	for i in 60:
+		player._physics_process(1.0 / 60)
+	expect("SW mossy rock blocks the mower (d=%.2f >= %.2f)" % [player.ground().distance_to(sw_rock), rock_gap - 0.02], player.ground().distance_to(sw_rock) >= rock_gap - 0.02)
+	# Once the chest is found, its shelf obstacle engages cleanly.
+	lawn.add_treasure_obstacle(&"chest")
+	var chest_gap := 0.46 * 0.86 + Mower.BODY_RADIUS * 0.8
+	player.place(Vector2(0.8, 10.6), -PI * 0.5)
+	player.want = Vector2.RIGHT
+	for i in 60:
+		player._physics_process(1.0 / 60)
+	expect("chest shelf blocks the mower once chest is found (d=%.2f >= %.2f)" % [player.ground().distance_to(chest_spot), chest_gap - 0.02], player.ground().distance_to(chest_spot) >= chest_gap - 0.02)
+	lawn.obstacles.erase(Lawn.TREASURE_OBSTACLES[&"chest"])
+	player.place(saved_pos, saved_heading)
+	player.want = saved_want
+
+
 func _check_routes() -> void:
 	var lawn: Lawn = main.lawn
 	var player: Mower = main.mower
@@ -148,6 +193,7 @@ func _run() -> void:
 	expect("Tier 2 upgrades are locked on the front lawn", not Game.orchard_unlocked and not Game.is_unlocked(&"bramble") and not Game.is_unlocked(&"overdrive") and Game.active_cap(&"blades") == 8)
 	expect("Tier 3 upgrades are locked on the front lawn", not Game.pond_unlocked and not Game.is_unlocked(&"reed_cutter") and not Game.is_unlocked(&"hydro_turbine"))
 	main.launch()
+	_check_front_obstacles()
 	_check_routes()
 	var patch := Vector2(-8.0, -5.0)
 	for z in range(-120, 121, 10):

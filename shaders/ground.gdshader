@@ -84,13 +84,13 @@ float ground_occlusion(vec2 uv) {
 	vec2 offset = vec2(0.15 / map_size, 0.0);
 	float shade = canopy(uv + offset) + canopy(uv - offset)
 		+ canopy(uv + offset.yx) + canopy(uv - offset.yx);
-	float occlusion = 0.19 * shade;
+	float occlusion = 0.14 * shade;
 	for (int i = 0; i < 3; i++) {
 		vec3 delta = wp - pushers[i].xyz;
 		float radius = i == 0 ? 0.52 : 0.34;
-		occlusion += 0.68 * (1.0 - smoothstep(0.0, radius * radius, dot(delta, delta)));
+		occlusion += 0.48 * (1.0 - smoothstep(0.0, radius * radius, dot(delta, delta)));
 	}
-	return 1.0 - min(occlusion, 0.78);
+	return 1.0 - min(occlusion, 0.62);
 }
 
 void fragment() {
@@ -111,15 +111,15 @@ void fragment() {
 	vec3 moss = vec3(0.10, 0.14, 0.035);
 	stone = mix(stone * vec3(1.02, 0.94, 0.82), moss, smoothstep(0.62, 0.35, stone_arm.r) * 0.75);
 	stone = mix(stone, moss * 1.1, smoothstep(0.55, 0.75, texture(noise_tex, wp.xz * 0.09 + 0.3).r) * 0.45);
-	vec3 lawn = mix(soil * vec3(0.42, 0.62, 0.26), vec3(0.055, 0.105, 0.022), 0.55);
-	vec3 under = mix(vec3(0.020, 0.030, 0.010), lawn, cut) * (0.8 + 0.5 * n);
+	vec3 lawn = mix(soil * vec3(0.42, 0.62, 0.26), vec3(0.085, 0.155, 0.032), 0.48);
+	vec3 under = mix(vec3(0.028, 0.042, 0.014), lawn, cut) * (0.90 + 0.24 * n);
 	under = mix(soil * vec3(0.36, 0.38, 0.20), under, smoothstep(0.05, 0.6, field.a));
 	if (ground_detail) {
 		float flecks = texture(noise_tex, wp.xz * 2.3).r;
 		float wear = smoothstep(0.64, 0.85, n * 0.68 + flecks * 0.32 + 0.14 * (1.0 - field.a));
 		vec3 earth = vec3(0.165, 0.078, 0.028) * (0.45 + soil.r + flecks);
-		under *= mix(vec3(0.56, 0.82, 0.68), vec3(1.3, 1.13, 0.72), n);
-		under = mix(under, earth, wear * max(cut, 1.0 - field.a));
+		under *= mix(vec3(0.88, 0.96, 0.88), vec3(1.08, 1.05, 0.88), n);
+		under = mix(under, earth, wear * (1.0 - field.a));
 	}
 	vec3 col = mix(under, stone, k);
 	// fallen blossom under the jacaranda
@@ -127,12 +127,12 @@ void fragment() {
 	if (!zen && !orchard && !pond && !greenhouse) col = mix(col, vec3(0.34, 0.20, 0.62), litter * smoothstep(5.4, 3.0, distance(wp.xz, tree_at)) * 0.8 * max(cut, 1.0 - field.a));
 	ALBEDO = col;
 	NORMAL_MAP = mix(texture(soil_n, su).rgb, texture(stone_n, pu).rgb, k);
-	NORMAL_MAP_DEPTH = 1.1;
+	NORMAL_MAP_DEPTH = mix(0.45, 1.1, k);
 	ROUGHNESS = mix(0.95, stone_arm.g * 0.9, k);
 	SPECULAR = mix(0.15, 0.4, k);
-	AO = mix(mix(0.6, 1.0, cut), stone_arm.r, k);
+	AO = mix(mix(0.75, 1.0, cut), stone_arm.r, k);
 	if (ambient_occlusion) {
 		AO *= ground_occlusion(uv);
-		AO_LIGHT_AFFECT = 0.4;
+		AO_LIGHT_AFFECT = 0.32;
 	}
 }
