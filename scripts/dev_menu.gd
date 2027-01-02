@@ -751,7 +751,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	var preview_hint := ""
 	var viewport_override := Vector2i.ZERO
 	var mower_override := Vector2.INF
-	var shell := ""
+	var shell := Mower.DEFAULT_SHELL
 	var cos_overrides: Dictionary[StringName, StringName] = {}
 	var unlock_all_cos := false
 	var buddy_mode_overrides: Dictionary[int, String] = {}
@@ -953,7 +953,7 @@ func _parse_and_apply(args: Array[String]) -> Dictionary:
 	_syncing = false
 	if not configured: return {ok = true, configured = false}
 	_apply_configured()
-	main.mower.preview_shell(shell)
+	main.mower.set_shell(shell)
 	Game.prestige.season = maxi(1, int(season_slider.value))
 	Game.prestige.tokens = maxi(0, int(tokens_slider.value))
 	Game.prestige.total_tokens_earned = maxi(Game.prestige.total_tokens_earned, Game.prestige.tokens)

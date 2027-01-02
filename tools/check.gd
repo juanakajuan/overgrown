@@ -1183,8 +1183,13 @@ func _cosmetics() -> void:
 	(main.hud._style_ui.cards[&"paint"][&"meadow_sage"].button as Button).emit_signal("pressed")
 	await wait(0.05)
 	var body := main.mower._model.find_child("Body", true, false) as MeshInstance3D
+	var painted := 0
+	for i in body.mesh.get_surface_count():
+		if body.get_surface_override_material(i):
+			painted += 1
+			expect("only Basil's enamel changes paint", body.mesh.surface_get_material(i).resource_name == "Ocean")
 	expect("buying Meadow Sage deducts 250 coins, equips paint, and tints Body",
-		Game.cosmetics.equipped_id(&"paint") == &"meadow_sage" and is_equal_approx(Game.coins, before_coins - 250.0) and body.material_override != null)
+		Game.cosmetics.equipped_id(&"paint") == &"meadow_sage" and is_equal_approx(Game.coins, before_coins - 250.0) and painted == 1 and body.material_override == null)
 	# Buy decal, headlight, topper and check 3D attachments alongside upgrades.
 	main._select_cosmetic(&"decal", &"racing_stripe")
 	main._select_cosmetic(&"headlight", &"warm_lantern")

@@ -4,6 +4,7 @@ extends Node3D
 
 signal mowed(area: float, toughness: float)
 
+const DEFAULT_SHELL := "basil"
 const MODEL := "res://assets/models/mower/mower.glb"
 const BODY_RADIUS := 0.30
 const BLADE_MODEL_RADIUS := 0.262
@@ -26,7 +27,7 @@ var gold_area := 0.0
 var _kit: MowerKit
 var _heading := 0.0
 var _model: Node3D
-var _preview_shell := ""
+var shell := ""
 var _parts: Dictionary[String, Node3D] = {}
 var _teeth: Array[Node3D] = []
 var _leds: Array[StandardMaterial3D] = []
@@ -76,6 +77,7 @@ func _ready() -> void:
 	glass.metallic_specular = 0.8
 	glass.clearcoat_enabled = true
 	(_parts.Glass as MeshInstance3D).material_override = glass
+	if not is_buddy: set_shell(DEFAULT_SHELL)
 	_kit = MowerKit.new()
 	if is_buddy: _kit.buddy_index = slot - 1
 	_model.add_child(_kit)
@@ -95,16 +97,17 @@ func _ready() -> void:
 
 
 ## Keep the live wheel, blade, blink and battery animations across preview shots.
-func preview_shell(shell: String) -> void:
-	if shell == _preview_shell: return
-	_preview_shell = shell
-	var path := MODEL if shell.is_empty() else "res://assets/models/mower/%s.glb" % shell
+func set_shell(id: String) -> void:
+	if shell == id: return
+	shell = id
+	var path := "res://assets/models/mower/%s.glb" % shell
 	var source := (load(path) as PackedScene).instantiate()
 	for part in ["Body", "Glass", "EyeL", "EyeR", "Led0", "Led1", "Led2", "Led3", "Led4"]:
 		var target := _model.find_child(part, true, false) as MeshInstance3D
 		target.mesh = (source.find_child(part, true, false) as MeshInstance3D).mesh
-	_parts.Antenna.visible = shell.is_empty()
+	_parts.Antenna.position = Vector3(-0.175, 0.245, 0.145)
 	source.free()
+	if _kit: _kit._fit()
 
 
 func place(at: Vector2, heading: float) -> void:

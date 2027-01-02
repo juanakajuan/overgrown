@@ -29,7 +29,7 @@ Progress saves at the dock, when you finish a lawn and when you switch lawns. Ad
 
 Press **F3** from the title, mower or dock in a debug build to open the developer menu in place. You can also launch a standalone session directly with `godot --audio-driver Dummy --path . -- --preview`.
 
-To drive a robot prototype, add `--shell=clover`, `--shell=rivet`, `--shell=pip`, or `--shell=basil` to the standalone preview command. These shells use the stock drivetrain and are designed for the default paint and equipment. Omit the flag for the original mower.
+Basil is the default player mower. To preview another shell, add `--shell=clover`, `--shell=rivet`, or `--shell=pip` to the standalone preview command. Omit the flag or use `--shell=basil` to drive Basil.
 
 Changes apply immediately in real time without restarting your run. Pick a lawn, drag restoration percentage, adjust upgrade levels, or toggle unlimited battery and free camera, then choose **Close** (or press F3 / Esc) to keep playing. Set A Little Friend to 1 or 2 to see the buddy upgrades. Use 97% for the open gate or golden apple.
 
