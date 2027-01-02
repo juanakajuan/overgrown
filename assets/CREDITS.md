@@ -33,9 +33,23 @@ Wildlife and pond plant models are from [Vinish.dev](https://vinish.dev/free-3d-
 | grass_medium_02 | Rico Cilliers | https://polyhaven.com/a/grass_medium_02 | CC0 |
 | flower_gazania | James Ray Cock, Jenelle van Heerden | https://polyhaven.com/a/flower_gazania | CC0 |
 | celandine_01 | Rob Tuytel, Rico Cilliers | https://polyhaven.com/a/celandine_01 | CC0 |
+| marble_bust_01 | Rico Cilliers | https://polyhaven.com/a/marble_bust_01 | CC0 |
+| horse_statue_01 | Rico Cilliers | https://polyhaven.com/a/horse_statue_01 | CC0 |
+| antique_ceramic_vase_01 | James Ray Cock | https://polyhaven.com/a/antique_ceramic_vase_01 | CC0 |
+| brass_vase_03 | Rico Cilliers | https://polyhaven.com/a/brass_vase_03 | CC0 |
+| painted_wooden_bench | Kirill Sannikov | https://polyhaven.com/a/painted_wooden_bench | CC0 |
+| potted_plant_01 | Rico Cilliers | https://polyhaven.com/a/potted_plant_01 | CC0 |
+| potted_plant_02 | Rico Cilliers | https://polyhaven.com/a/potted_plant_02 | CC0 |
+| flower_heliophila | Jenelle van Heerden | https://polyhaven.com/a/flower_heliophila | CC0 |
+| brass_diya_lantern | Bhargav Kubal | https://polyhaven.com/a/brass_diya_lantern | CC0 |
+| shrub_03 | Rico Cilliers | https://polyhaven.com/a/shrub_03 | CC0 |
 | leafy_grass | Charlotte Baglioni | https://polyhaven.com/a/leafy_grass | CC0 |
 | weathered_planks | Dario Barresi, Dimitrios Savva | https://polyhaven.com/a/weathered_planks | CC0 |
 | cobblestone_floor_08 | Rob Tuytel | https://polyhaven.com/a/cobblestone_floor_08 | CC0 |
+| marble_01 | Rob Tuytel | https://polyhaven.com/a/marble_01 | CC0 |
+| white_sandstone_blocks_02 | Rob Tuytel | https://polyhaven.com/a/white_sandstone_blocks_02 | CC0 |
+| roof_slates_02 | Rob Tuytel | https://polyhaven.com/a/roof_slates_02 | CC0 |
+| farm_soil | Amal Kumar | https://polyhaven.com/a/farm_soil | CC0 |
 | belfast_sunset_puresky | Greg Zaal, Dimitrios Savva, Jarod Guest | https://polyhaven.com/a/belfast_sunset_puresky | CC0 |
 | american_bullfrog | Vinish.dev | https://vinish.dev/free-3d-models/frogs-and-toads | CC BY 4.0 |
 | songbird | Polyfork | https://polyfork.dev/asset/songbird-base | CC BY 4.0 |

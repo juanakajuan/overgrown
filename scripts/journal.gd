@@ -40,7 +40,7 @@ const ENTRIES: Array[Dictionary] = [
 
 	# The Grand Estate Treasures (4)
 	{id = &"estate_crown_can", category = &"treasures", lawn = "estate", name = "Gilded Watering Can", hint = "Hidden in The Grand Estate courtyard.", desc = "Kept the royal roses glowing through summer droughts.", color = Color("e6b84c")},
-	{id = &"estate_statue", category = &"treasures", lawn = "estate", name = "Marble Manor Cat", hint = "Hidden in The Grand Estate courtyard.", desc = "Still judging the hedges from its favorite pedestal.", color = Color("d9d2c5")},
+	{id = &"estate_statue", category = &"treasures", lawn = "estate", name = "Marble Manor Bust", hint = "Hidden in The Grand Estate courtyard.", desc = "Still judging the hedges from its favorite pedestal.", color = Color("d9d2c5")},
 	{id = &"estate_lantern", category = &"treasures", lawn = "estate", name = "Grand Terrace Lantern", hint = "Hidden in The Grand Estate courtyard.", desc = "Lit the midnight garden strolls along the fountain.", color = Color("f2b84b")},
 	{id = &"estate_coffer", category = &"treasures", lawn = "estate", name = "Royal Estate Coffer", hint = "Hidden in The Grand Estate courtyard.", desc = "Filled with gilded shears and vintage seed packets.", color = Color("a83c5e")},
 

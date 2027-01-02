@@ -1,11 +1,11 @@
 class_name GrandEstate
 extends Node3D
 ## Lawn 6: The Grand Estate (Manor Courtyard & Fountain Gardens).
-## 42x42 m manicured manor grounds with a north stone terrace overlook,
-## central sunken marble fountain plaza (water + stone rim SDF collision),
-## formal parterre rose/hydrangea beds, wide ceremonial walkways,
-## golden clover rings, ancient multi-pass hedges, glowing dusk fireflies,
-## strutting garden peacocks, and 4 hidden estate treasures.
+## 42x42 m manicured manor grounds built with CC0 Poly Haven PBR textures
+## (marble_01, white_sandstone_blocks_02, roof_slates_02, farm_soil) and
+## CC0 3D models (marble_bust_01, horse_statue_01, antique_ceramic_vase_01,
+## brass_vase_03, painted_wooden_bench, potted_plant_01/02, flower_heliophila,
+## flower_gazania, brass_diya_lantern, shrub_03).
 
 const HALF := 21.0
 const SIZE := 48.0
@@ -24,8 +24,8 @@ const CROWN_HEDGE_TOUGH := 218
 
 const FINDS: Array[Dictionary] = [
 	{id = &"estate_crown_can", model = "watering_can_metal_01", name = "Gilded Watering Can", line = "Kept the royal roses glowing through summer droughts.", reward = 12000, spot = Vector2(-16.2, 13.5), shelf = Vector3(-3.4, 0.0, 19.3), yaw = 35.0, size = 1.40},
-	{id = &"estate_statue", model = "concrete_cat_statue", name = "Marble Manor Cat", line = "Still judging the hedges from its favorite pedestal.", reward = 16000, spot = Vector2(16.2, 13.2), shelf = Vector3(2.4, 0.0, 19.3), yaw = 195.0, size = 1.35},
-	{id = &"estate_lantern", model = "wooden_lantern_01", name = "Grand Terrace Lantern", line = "Lit the midnight garden strolls along the fountain.", reward = 20000, spot = Vector2(16.5, -13.8), shelf = Vector3(-4.2, 0.0, 19.3), yaw = 20.0, size = 1.15},
+	{id = &"estate_statue", model = "marble_bust_01", name = "Marble Manor Bust", line = "Still judging the hedges from its favorite pedestal.", reward = 16000, spot = Vector2(16.2, 13.2), shelf = Vector3(2.4, 0.0, 19.3), yaw = 195.0, size = 1.35},
+	{id = &"estate_lantern", model = "brass_diya_lantern", name = "Grand Terrace Lantern", line = "Lit the midnight garden strolls along the fountain.", reward = 20000, spot = Vector2(16.5, -13.8), shelf = Vector3(-4.2, 0.0, 19.3), yaw = 20.0, size = 2.40},
 	{id = &"estate_coffer", model = "treasure_chest", name = "Royal Estate Coffer", line = "Filled with gilded shears and vintage seed packets.", reward = 28000, spot = Vector2(-16.5, -13.8), shelf = Vector3(3.4, 0.0, 19.3), yaw = 175.0, size = 0.88},
 ]
 
@@ -42,13 +42,17 @@ const OBSTACLES: Array[Vector3] = [
 	Vector3(18.2, 18.0, 0.72),    # SE estate lamp pier
 	Vector3(-18.2, -16.8, 0.72),  # NW terrace corner pier
 	Vector3(18.2, -16.8, 0.72),   # NE terrace corner pier
-	Vector3(-4.4, -17.2, 0.65),   # terrace left urn pedestal
-	Vector3(4.4, -17.2, 0.65),    # terrace right urn pedestal
+	Vector3(-4.4, -17.2, 0.68),   # terrace left bust pedestal
+	Vector3(4.4, -17.2, 0.68),    # terrace right bust pedestal
+	Vector3(-3.95, 3.95, 0.78),   # SW plaza garden bench
+	Vector3(3.95, 3.95, 0.78),    # SE plaza garden bench
+	Vector3(-3.95, -3.95, 0.78),  # NW plaza garden bench
+	Vector3(3.95, -3.95, 0.78),   # NE plaza garden bench
 	Vector3(-3.4, 19.3, 0.45),    # shelf: gilded can
-	Vector3(2.4, 19.3, 0.50),     # shelf: marble cat
+	Vector3(2.4, 19.3, 0.50),     # shelf: marble bust
 	Vector3(-4.2, 19.3, 0.45),    # shelf: terrace lantern
 	Vector3(3.4, 19.3, 0.52),     # shelf: royal coffer
-	Vector3(1.2, 19.3, 0.38),     # trophy pedestal
+	Vector3(1.2, 19.3, 0.42),     # trophy pedestal
 ]
 
 var hedges: Dictionary[Vector2, Node3D] = {}
@@ -69,6 +73,7 @@ var _surface := SurfaceTool.new()
 var _faces: PackedVector3Array
 
 static var _hedge_shrub: Dictionary = {}
+static var _hedge_shrub_alt: Dictionary = {}
 static var _hedge_branch: Dictionary = {}
 
 
@@ -173,33 +178,50 @@ func setup(lawn: Lawn) -> void:
 	_build_estate_walls()
 	_build_fountain()
 	_build_parterre_beds()
-	_build_estate_lamps()
+	_build_courtyard_props()
 	_build_hedges(lawn)
 	_build_restoration()
 	_process(0.0)
 
 
-# ---------------------------------------------------------------- materials
+# ---------------------------------------------------------------- CC0 PBR materials
 
-func _marble_mat(tint := Color("f0ebe0")) -> StandardMaterial3D:
+func _pbr_mat(tex_id: String, tint := Color.WHITE, uv_scale := 0.45, normal_scale := 0.85, rough := 1.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
+	var base := "res://assets/textures/%s/%s" % [tex_id, tex_id]
 	m.albedo_color = tint
-	m.roughness = 0.26
-	m.metallic = 0.04
-	return m
-
-
-func _limestone_mat(tint := Color("dfd5c3")) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = tint
-	m.albedo_texture = load("res://assets/textures/cobblestone_floor_08/cobblestone_floor_08_diff.jpg")
+	m.albedo_texture = load(base + "_diff.jpg")
 	m.normal_enabled = true
-	m.normal_texture = load("res://assets/textures/cobblestone_floor_08/cobblestone_floor_08_nor.jpg")
-	m.normal_scale = 0.55
-	m.roughness = 0.78
+	m.normal_texture = load(base + "_nor.jpg")
+	m.normal_scale = normal_scale
+	var arm: Texture2D = load(base + "_arm.jpg")
+	m.ao_enabled = true
+	m.ao_texture = arm
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.roughness = rough
+	m.roughness_texture = arm
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.metallic_texture = arm
+	m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	m.uv1_triplanar = true
-	m.uv1_scale = Vector3(0.55, 0.55, 0.55)
+	m.uv1_scale = Vector3.ONE * uv_scale
 	return m
+
+
+func _marble_mat(tint := Color("faf6ee")) -> StandardMaterial3D:
+	return _pbr_mat("marble_01", tint, 0.55, 0.55, 0.72)
+
+
+func _sandstone_mat(tint := Color("f2eadb")) -> StandardMaterial3D:
+	return _pbr_mat("white_sandstone_blocks_02", tint, 0.38, 0.90, 0.95)
+
+
+func _slate_roof_mat() -> StandardMaterial3D:
+	return _pbr_mat("roof_slates_02", Color("c9d0d8"), 0.34, 0.95, 0.90)
+
+
+func _soil_mat() -> StandardMaterial3D:
+	return _pbr_mat("farm_soil", Color("c4b299"), 0.75, 1.0, 1.0)
 
 
 func _iron_mat() -> StandardMaterial3D:
@@ -210,24 +232,13 @@ func _iron_mat() -> StandardMaterial3D:
 	return m
 
 
-func _gold_mat() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color("e6b84c")
-	m.metallic = 0.82
-	m.roughness = 0.24
-	return m
-
-
-# ---------------------------------------------------------------- architecture
+# ---------------------------------------------------------------- architecture & CC0 props
 
 func _build_manor_terrace() -> void:
 	if DisplayServer.get_name() == "headless": return
-	var stone := _limestone_mat(Color("e6dccb"))
-	var marble := _marble_mat(Color("f4efe4"))
-	var gold := _gold_mat()
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = Color("36424d")
-	roof_mat.roughness = 0.55
+	var stone := _sandstone_mat(Color("efe6d6"))
+	var marble := _marble_mat(Color("fcf8f0"))
+	var roof_mat := _slate_roof_mat()
 	var window_mat := StandardMaterial3D.new()
 	window_mat.albedo_color = Color("ffe09e")
 	window_mat.emission_enabled = true
@@ -235,17 +246,17 @@ func _build_manor_terrace() -> void:
 	window_mat.emission_energy_multiplier = 1.65
 	window_mat.roughness = 0.15
 
-	# Elevated stone terrace overlook deck spanning the north edge.
+	# Elevated carved ashlar stone terrace overlook deck spanning the north edge.
 	var deck := _box(Vector3(38.0, 1.2, 5.2), stone, Vector3(0.0, 0.6, -HALF - 1.4))
 	deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
-	# Grand central steps descending from the terrace into the north promenade.
+	# Grand central veined-marble steps descending from the terrace into the north promenade.
 	for s in 4:
 		var step_w := 5.6 + s * 0.45
 		var step_h := 0.28 * (4 - s)
 		_box(Vector3(step_w, step_h, 0.55), marble, Vector3(0.0, step_h * 0.5, -18.8 + s * 0.50))
 
-	# Carved stone balustrades left and right of the terrace steps.
+	# Carved marble & sandstone balustrades left and right of the terrace steps.
 	for side: float in [-1.0, 1.0]:
 		_box(Vector3(14.5, 0.16, 0.34), marble, Vector3(side * 10.6, 2.02, -18.7))
 		_box(Vector3(14.5, 0.22, 0.38), stone, Vector3(side * 10.6, 1.30, -18.7))
@@ -261,33 +272,22 @@ func _build_manor_terrace() -> void:
 			post.position = Vector3(bx, 1.64, -18.7)
 			add_child(post)
 
-		# Flanking stone urn pedestals beside the grand staircase.
-		var urn_x := side * 4.4
-		_box(Vector3(1.0, 1.1, 1.0), stone, Vector3(urn_x, 0.55, -17.2))
-		_box(Vector3(1.16, 0.14, 1.16), marble, Vector3(urn_x, 1.14, -17.2))
-		var urn := MeshInstance3D.new()
-		var umesh := CylinderMesh.new()
-		umesh.top_radius = 0.44
-		umesh.bottom_radius = 0.24
-		umesh.height = 0.58
-		urn.mesh = umesh
-		urn.material_override = marble
-		urn.position = Vector3(urn_x, 1.50, -17.2)
-		add_child(urn)
-		var finial := MeshInstance3D.new()
-		var fmesh := SphereMesh.new()
-		fmesh.radius = 0.18
-		fmesh.height = 0.36
-		finial.mesh = fmesh
-		finial.material_override = gold
-		finial.position = Vector3(urn_x, 1.88, -17.2)
-		add_child(finial)
+		# Flanking stone pedestals topped with real CC0 marble_bust_01 sculptures.
+		var ped_x := side * 4.4
+		_box(Vector3(1.0, 1.1, 1.0), stone, Vector3(ped_x, 0.55, -17.2))
+		_box(Vector3(1.16, 0.14, 1.16), marble, Vector3(ped_x, 1.14, -17.2))
+		Props.spawn("marble_bust_01", self, Vector3(ped_x, 1.21, -17.2), -side * 18.0, 1.85)
 
-	# Manor house grand facade rising behind the terrace overlook.
+		# Real CC0 antique ceramic urns and horse statues gracing the terrace balustrade.
+		Props.spawn("antique_ceramic_vase_01", self, Vector3(side * 9.5, 1.20, -19.4), side * 30.0, 1.95)
+		Props.spawn("horse_statue_01", self, Vector3(side * 14.2, 1.20, -19.4), -side * 45.0, 3.4)
+		Props.spawn("potted_plant_01", self, Vector3(side * 6.8, 1.20, -19.8), side * 25.0, 1.15)
+
+	# Manor house grand ashlar stone facade rising behind the terrace overlook.
 	var facade_z := -HALF - 5.2
 	_box(Vector3(28.0, 7.6, 5.4), stone, Vector3(0.0, 5.0, facade_z))
 	_box(Vector3(29.2, 0.45, 6.0), marble, Vector3(0.0, 8.95, facade_z))
-	# Mansard slate roof cap.
+	# Mansard roof clad in CC0 roof_slates_02 PBR slates.
 	var roof := MeshInstance3D.new()
 	var rmesh := PrismMesh.new()
 	rmesh.size = Vector3(28.6, 3.2, 5.8)
@@ -296,7 +296,7 @@ func _build_manor_terrace() -> void:
 	roof.position = Vector3(0.0, 10.75, facade_z)
 	add_child(roof)
 
-	# Classical portico columns and warm lit manor windows.
+	# Classical veined-marble portico columns and warm lit manor windows.
 	for cx: float in [-9.6, -6.4, -3.2, 3.2, 6.4, 9.6]:
 		var col := MeshInstance3D.new()
 		var cmesh := CylinderMesh.new()
@@ -312,7 +312,6 @@ func _build_manor_terrace() -> void:
 		_box(Vector3(1.35, 1.8, 0.12), window_mat, Vector3(wx, 6.8, facade_z + 2.74))
 		_box(Vector3(1.80, 0.16, 0.24), marble, Vector3(wx, 4.7, facade_z + 2.78))
 
-	# Warm golden terrace glow illuminating the overlook.
 	var manor_light := OmniLight3D.new()
 	manor_light.position = Vector3(0.0, 4.2, -HALF - 1.2)
 	manor_light.light_color = Color("ffd280")
@@ -323,13 +322,12 @@ func _build_manor_terrace() -> void:
 
 func _build_estate_walls() -> void:
 	if DisplayServer.get_name() == "headless": return
-	var stone := _limestone_mat(Color("ddd3c1"))
-	var marble := _marble_mat(Color("efe9dc"))
+	var stone := _sandstone_mat(Color("eae1d0"))
+	var marble := _marble_mat(Color("f7f2e8"))
 	var iron := _iron_mat()
-	var gold := _gold_mat()
 	var edge := HALF + 0.35
 
-	# East, West, and South perimeter low limestone walls with wrought-iron railings.
+	# East, West, and South perimeter ashlar stone walls with wrought-iron railings.
 	for side in [1, 2, 3]:
 		var segments := 14
 		var span := edge * 2.0
@@ -349,7 +347,6 @@ func _build_estate_walls() -> void:
 			cap.rotation.y = rot_y
 			var rail := _box(Vector3(seg_len, 0.07, 0.08), iron, pos + Vector3.UP * 1.62)
 			rail.rotation.y = rot_y
-			# Decorative iron pickets.
 			for p_idx in 4:
 				var px := lerpf(-seg_len * 0.38, seg_len * 0.38, float(p_idx) / 3.0)
 				var picket := _box(Vector3(0.05, 0.78, 0.05), iron, pos + Vector3(px, 1.24, 0.0).rotated(Vector3.UP, rot_y))
@@ -357,34 +354,20 @@ func _build_estate_walls() -> void:
 			if i % 2 == 0:
 				var pier := _box(Vector3(0.56, 1.85, 0.56), stone, pos + Vector3(seg_len * 0.5, 0.925, 0.0).rotated(Vector3.UP, rot_y))
 				pier.rotation.y = rot_y
-				var ball := MeshInstance3D.new()
-				var smesh := SphereMesh.new()
-				smesh.radius = 0.17
-				smesh.height = 0.34
-				ball.mesh = smesh
-				ball.material_override = gold
-				ball.position = pier.position + Vector3.UP * 1.06
-				add_child(ball)
+				if i % 4 == 0:
+					Props.spawn("brass_vase_03", self, pier.position + Vector3.UP * 0.925, i * 45.0, 2.2)
 
-	# South grand entrance stone gateposts with gilded finials.
+	# South grand entrance stone gateposts topped with real CC0 antique ceramic urns.
 	for sx: float in [-2.35, 2.35]:
 		_box(Vector3(0.85, 2.6, 0.85), stone, Vector3(sx, 1.3, edge))
 		_box(Vector3(1.02, 0.18, 1.02), marble, Vector3(sx, 2.68, edge))
-		var orb := MeshInstance3D.new()
-		var omesh := SphereMesh.new()
-		omesh.radius = 0.24
-		omesh.height = 0.48
-		orb.mesh = omesh
-		orb.material_override = gold
-		orb.position = Vector3(sx, 2.98, edge)
-		add_child(orb)
+		Props.spawn("antique_ceramic_vase_01", self, Vector3(sx, 2.77, edge), sx * 12.0, 1.85)
 
 
 func _build_fountain() -> void:
 	var headless := DisplayServer.get_name() == "headless"
-	var marble := _marble_mat(Color("f4efe6"))
-	var marble_dark := _marble_mat(Color("dad2c2"))
-	var gold := _gold_mat()
+	var marble := _marble_mat(Color("fbf7f0"))
+	var marble_dark := _marble_mat(Color("dcd4c6"))
 
 	_water_mat = StandardMaterial3D.new()
 	_water_mat.albedo_color = Color(0.16, 0.62, 0.72, 0.86)
@@ -398,7 +381,7 @@ func _build_fountain() -> void:
 
 	if headless: return
 
-	# Sunken outer stone coping ring built from 16 smooth bevelled marble segments.
+	# Sunken veined-marble outer coping ring built from 16 bevelled stone segments.
 	var rim_segs := 16
 	var mid_r := (FOUNTAIN_RADIUS + FOUNTAIN_WATER_RADIUS) * 0.5
 	var rim_w := FOUNTAIN_RADIUS - FOUNTAIN_WATER_RADIUS + 0.10
@@ -434,7 +417,7 @@ func _build_fountain() -> void:
 	water.position = Vector3(0.0, 0.30, 0.0)
 	add_child(water)
 
-	# Three-tiered central marble fountain sculpture with golden crown finial.
+	# Three-tiered veined-marble fountain sculpture crowned with CC0 brass_vase_03.
 	var tiers := [
 		[0.52, 0.65, 1.05, 0.72],
 		[1.22, 1.55, 0.22, 1.48],
@@ -448,26 +431,19 @@ func _build_fountain() -> void:
 		cm.top_radius = spec[1]
 		cm.bottom_radius = spec[3]
 		cm.height = spec[2]
-		cm.radial_segments = 20
+		cm.radial_segments = 24
 		m.mesh = cm
 		m.material_override = marble
 		m.position = Vector3(0.0, spec[0], 0.0)
 		add_child(m)
 
-	var crown := MeshInstance3D.new()
-	var cmesh := SphereMesh.new()
-	cmesh.radius = 0.22
-	cmesh.height = 0.44
-	crown.mesh = cmesh
-	crown.material_override = gold
-	crown.position = Vector3(0.0, 3.24, 0.0)
-	add_child(crown)
+	Props.spawn("brass_vase_03", self, Vector3(0.0, 3.10, 0.0), 0.0, 2.8)
 
 	# Sparkling animated water spray particles cascading from the fountain apex.
 	var spray := GPUParticles3D.new()
 	spray.amount = 64
 	spray.lifetime = 1.15
-	spray.position = Vector3(0.0, 3.35, 0.0)
+	spray.position = Vector3(0.0, 3.62, 0.0)
 	var pm := ParticleProcessMaterial.new()
 	pm.direction = Vector3(0.0, 1.0, 0.0)
 	pm.spread = 38.0
@@ -501,35 +477,26 @@ func _build_fountain() -> void:
 
 func _build_parterre_beds() -> void:
 	if DisplayServer.get_name() == "headless": return
-	var stone := _limestone_mat(Color("e2d8c7"))
-	var marble := _marble_mat(Color("f2ece1"))
-	var soil_mat := StandardMaterial3D.new()
-	soil_mat.albedo_color = Color("3a291b")
-	soil_mat.roughness = 0.95
-	var boxwood_mat := StandardMaterial3D.new()
-	boxwood_mat.albedo_color = Color("264f2a")
-	boxwood_mat.roughness = 0.86
+	var stone := _sandstone_mat(Color("eee5d5"))
+	var marble := _marble_mat(Color("faf6ee"))
+	var soil := _soil_mat()
 
 	for rect in PARTERRE_BEDS:
 		var c := rect.get_center()
 		_box(Vector3(rect.size.x, 0.36, rect.size.y), stone, Vector3(c.x, 0.18, c.y))
 		_box(Vector3(rect.size.x + 0.16, 0.08, rect.size.y + 0.16), marble, Vector3(c.x, 0.39, c.y))
-		_box(Vector3(rect.size.x - 0.30, 0.06, rect.size.y - 0.30), soil_mat, Vector3(c.x, 0.42, c.y))
-		# Sculpted corner boxwood topiary globes on each parterre bed.
+		_box(Vector3(rect.size.x - 0.30, 0.06, rect.size.y - 0.30), soil, Vector3(c.x, 0.42, c.y))
+		# Real CC0 potted_plant_02 ornamental plants anchoring the 4 corners of each parterre bed.
 		for sx: float in [-1.0, 1.0]:
 			for sz: float in [-1.0, 1.0]:
-				var globe := MeshInstance3D.new()
-				var smesh := SphereMesh.new()
-				smesh.radius = 0.32
-				smesh.height = 0.56
-				globe.mesh = smesh
-				globe.material_override = boxwood_mat
-				globe.position = Vector3(c.x + sx * (rect.size.x * 0.5 - 0.38), 0.62, c.y + sz * (rect.size.y * 0.5 - 0.38))
-				add_child(globe)
+				var px := c.x + sx * (rect.size.x * 0.5 - 0.45)
+				var pz := c.y + sz * (rect.size.y * 0.5 - 0.45)
+				Props.spawn("potted_plant_02", self, Vector3(px, 0.44, pz), (sx + sz) * 45.0, 1.15)
 
 
-func _build_estate_lamps() -> void:
+func _build_courtyard_props() -> void:
 	if DisplayServer.get_name() == "headless": return
+	# Corner estate street lamps with warm glow.
 	for corner: Vector2 in [Vector2(-18.2, 18.0), Vector2(18.2, 18.0), Vector2(-18.2, -16.8), Vector2(18.2, -16.8)]:
 		Props.spawn("street_lamp_01", self, Vector3(corner.x, 0.0, corner.y), corner.x * 11.0 + corner.y, 0.78)
 		var lamp := OmniLight3D.new()
@@ -538,6 +505,15 @@ func _build_estate_lamps() -> void:
 		lamp.light_energy = 1.15
 		lamp.omni_range = 9.0
 		add_child(lamp)
+	# Four CC0 painted wooden garden benches facing the central sunken marble fountain.
+	var bench_specs := [
+		[Vector3(-3.95, 0.0, 3.95), 135.0],
+		[Vector3(3.95, 0.0, 3.95), -135.0],
+		[Vector3(-3.95, 0.0, -3.95), 45.0],
+		[Vector3(3.95, 0.0, -3.95), -45.0],
+	]
+	for spec: Array in bench_specs:
+		Props.spawn("painted_wooden_bench", self, spec[0], spec[1], 1.22)
 
 
 # ---------------------------------------------------------------- ancient hedges & collision
@@ -548,12 +524,16 @@ func _hedge_clump() -> Node3D:
 		return clump
 	if _hedge_shrub.is_empty():
 		_hedge_shrub = Props.meshes("res://assets/models/shrub_02/shrub_02.gltf")[0]
+		_hedge_shrub_alt = Props.meshes("res://assets/models/shrub_03/shrub_03.gltf")[0]
 		_hedge_branch = Props.meshes("res://assets/models/dry_branches_medium_01/dry_branches_medium_01.gltf")[0]
-	for i in 2:
-		var shrub := MeshInstance3D.new()
-		shrub.mesh = _hedge_shrub.mesh
-		shrub.transform = Transform3D(Basis(Vector3.UP, i * 1.9).scaled(Vector3(0.72, 0.82, 0.72)) * (_hedge_shrub.basis as Basis), Vector3.ZERO)
-		clump.add_child(shrub)
+	var s1 := MeshInstance3D.new()
+	s1.mesh = _hedge_shrub.mesh
+	s1.transform = Transform3D(Basis(Vector3.UP, 0.4).scaled(Vector3(0.72, 0.84, 0.72)) * (_hedge_shrub.basis as Basis), Vector3.ZERO)
+	clump.add_child(s1)
+	var s2 := MeshInstance3D.new()
+	s2.mesh = _hedge_shrub_alt.mesh
+	s2.transform = Transform3D(Basis(Vector3.UP, 2.1).scaled(Vector3(1.85, 1.95, 1.85)) * (_hedge_shrub_alt.basis as Basis), Vector3(0.08, 0.0, -0.06))
+	clump.add_child(s2)
 	var tangle := MeshInstance3D.new()
 	tangle.mesh = _hedge_branch.mesh
 	tangle.transform = Transform3D(Basis(Vector3.UP, 1.1).scaled(Vector3.ONE * 0.56) * (_hedge_branch.basis as Basis), Vector3(0.0, 0.08, 0.0))
@@ -600,16 +580,13 @@ func _build_hedges(lawn: Lawn) -> void:
 func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
 	var eps := 0.08
 	var margin := 0.34
-	# 1. Central sunken marble fountain rim SDF collision.
 	var fd := fountain_sdf(at) - margin
 	if fd < 0.0:
 		var dir := at.normalized() if at.length_squared() > 0.0001 else Vector2.DOWN
 		at = dir * (FOUNTAIN_RADIUS + margin + 0.004)
-	# 2. North manor terrace overlook curb.
 	var td := terrace_sdf(at)
 	if td > -margin:
 		at.y = maxf(at.y, -17.4 + margin + 0.004)
-	# 3. Formal parterre borders SDF collision.
 	for _iter in 3:
 		var d := parterre_sdf(at) - margin
 		if d >= 0.0: break
@@ -620,7 +597,6 @@ func collide(mower: Mower, at: Vector2, dt: float) -> Vector2:
 			at = mower.ground()
 			break
 		at += grad.normalized() * minf(-d + 0.002, 0.28)
-	# 4. Ancient hedge clumps.
 	for center: Vector2 in hedges.keys():
 		var away := at - center
 		if away.length_squared() >= HEDGE_CONTACT * HEDGE_CONTACT: continue
@@ -684,34 +660,23 @@ func harvest(lawn: Lawn) -> int:
 
 
 func trophy() -> void:
-	var base := Vector3(1.2, 0.05, 19.3)
-	_part_node(CylinderMesh.new(), Color("f0ebe0"), base, Vector3(0.58, 0.06, 0.58))
-	_part_node(CylinderMesh.new(), Color("ffd24c"), base + Vector3.UP * 0.065, Vector3(0.48, 0.014, 0.48))
-	var crown := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 10
-	sphere.rings = 5
-	_faces = sphere.get_faces()
-	crown.mesh = _crown_trophy_mesh()
-	crown.position = base + Vector3.UP * 0.18
-	crown.scale = Vector3.ONE * 1.9
-	add_child(crown)
+	if DisplayServer.get_name() == "headless": return
+	var base := Vector3(1.2, 0.0, 19.3)
+	var marble := _marble_mat(Color("faf6ee"))
+	var plinth := MeshInstance3D.new()
+	var pmesh := CylinderMesh.new()
+	pmesh.top_radius = 0.34
+	pmesh.bottom_radius = 0.40
+	pmesh.height = 0.24
+	pmesh.radial_segments = 20
+	plinth.mesh = pmesh
+	plinth.material_override = marble
+	plinth.position = base + Vector3.UP * 0.12
+	add_child(plinth)
+	Props.spawn("brass_vase_03", self, base + Vector3.UP * 0.24, 0.0, 2.5)
 	var glow := Effects.glint()
-	glow.position = base + Vector3.UP * 0.56
+	glow.position = base + Vector3.UP * 0.68
 	add_child(glow)
-
-
-func _part_node(mesh: Mesh, color: Color, at: Vector3, sz: Vector3) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.28
-	node.material_override = mat
-	node.mesh = mesh
-	node.position = at
-	node.scale = sz
-	add_child(node)
-	return node
 
 
 func _box(sz: Vector3, mat: Material, at: Vector3) -> MeshInstance3D:
@@ -725,7 +690,7 @@ func _box(sz: Vector3, mat: Material, at: Vector3) -> MeshInstance3D:
 	return node
 
 
-# ---------------------------------------------------------------- restoration: roses, hydrangeas, fireflies & peacocks
+# ---------------------------------------------------------------- restoration: CC0 floral beds, dusk fireflies & peacocks
 
 func _build_restoration() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -736,40 +701,45 @@ func _build_restoration() -> void:
 	_faces = sphere.get_faces()
 
 	var rose_mesh: Mesh = ArrayMesh.new()
+	var rose_basis := Basis.IDENTITY
 	var hydrangea_mesh: Mesh = ArrayMesh.new()
+	var hydrangea_basis := Basis.IDENTITY
 	var firefly_mesh: Mesh = ArrayMesh.new()
 	var peacock_mesh: Mesh = ArrayMesh.new()
 	if DisplayServer.get_name() != "headless":
-		rose_mesh = _rose_bush_mesh()
-		hydrangea_mesh = _hydrangea_mesh()
+		var gp := Props.meshes("res://assets/models/flower_gazania/flower_gazania.gltf")[4]
+		rose_mesh = gp.mesh
+		rose_basis = (gp.basis as Basis).scaled(Vector3.ONE * 1.55)
+		var hp := Props.meshes("res://assets/models/flower_heliophila/flower_heliophila.gltf")[1]
+		hydrangea_mesh = hp.mesh
+		hydrangea_basis = (hp.basis as Basis).scaled(Vector3.ONE * 1.15)
 		firefly_mesh = _firefly_mesh()
 		peacock_mesh = _peacock_mesh()
 
-	# Formal rose & hydrangea beds inside the 4 parterre beds and framing the fountain & terrace.
+	# Formal CC0 flower beds inside the 4 parterre beds and bordering the fountain & terrace.
 	for rect in PARTERRE_BEDS:
-		for i in 10:
-			var rx := rng.randf_range(rect.position.x + 0.55, rect.end.x - 0.55)
+		for i in 14:
+			var rx := rng.randf_range(rect.position.x + 0.65, rect.end.x - 0.65)
 			var rz := rng.randf_range(rect.position.y + 0.55, rect.end.y - 0.55)
-			var s := rng.randf_range(1.15, 1.55)
-			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(rx, 0.45, rz))
+			var s := rng.randf_range(0.85, 1.30)
+			var yaw := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
 			if i % 2 == 0:
-				_rose_spots.append(xf)
+				_rose_spots.append(Transform3D(yaw * rose_basis, Vector3(rx, 0.45, rz)))
 			else:
-				_hydrangea_spots.append(xf)
-	# Fountain plaza perimeter accent rose & hydrangea pots.
+				_hydrangea_spots.append(Transform3D(yaw * hydrangea_basis, Vector3(rx, 0.45, rz)))
 	for i in 16:
 		var a := i * TAU / 16.0
 		var p := Vector2.from_angle(a) * (PLAZA_RADIUS - 0.35)
 		if absf(p.x) < 1.85 or absf(p.y) < 1.75: continue
-		var xf := Transform3D(Basis(Vector3.UP, a).scaled(Vector3.ONE * rng.randf_range(0.95, 1.25)), Vector3(p.x, 0.02, p.y))
+		var yaw := Basis(Vector3.UP, a).scaled(Vector3.ONE * rng.randf_range(0.90, 1.20))
 		if i % 2 == 0:
-			_rose_spots.append(xf)
+			_rose_spots.append(Transform3D(yaw * rose_basis, Vector3(p.x, 0.02, p.y)))
 		else:
-			_hydrangea_spots.append(xf)
-	# Terrace overlook rose border.
+			_hydrangea_spots.append(Transform3D(yaw * hydrangea_basis, Vector3(p.x, 0.02, p.y)))
 	for x_i in range(-14, 15, 3):
 		if absf(float(x_i)) < 3.5: continue
-		_rose_spots.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * 1.1), Vector3(float(x_i), 0.02, -16.8)))
+		var yaw := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * 1.15)
+		_rose_spots.append(Transform3D(yaw * rose_basis, Vector3(float(x_i), 0.02, -16.8)))
 
 	_firefly_haunts.assign([
 		Vector2(-10.6, 8.3), Vector2(10.6, 8.3), Vector2(-10.6, -8.3), Vector2(10.6, -8.3),
@@ -779,8 +749,8 @@ func _build_restoration() -> void:
 		Vector2(-15.0, -6.0), Vector2(15.0, -6.0),
 	])
 	_peacock_routes.assign([
-		{center = Vector2(-5.0, 4.4), rx = 0.85, rz = 0.85, speed = 0.28, phase = 0.0},
-		{center = Vector2(5.0, -4.4), rx = 0.85, rz = 0.85, speed = 0.25, phase = 1.8},
+		{center = Vector2(-5.4, 2.2), rx = 0.70, rz = 0.85, speed = 0.28, phase = 0.0},
+		{center = Vector2(5.4, -2.2), rx = 0.70, rz = 0.85, speed = 0.25, phase = 1.8},
 		{center = Vector2(0.0, -11.5), rx = 2.8, rz = 1.1, speed = 0.22, phase = 3.1},
 		{center = Vector2(-10.5, 0.0), rx = 2.0, rz = 0.85, speed = 0.26, phase = 4.4},
 		{center = Vector2(10.5, 0.0), rx = 2.0, rz = 0.85, speed = 0.24, phase = 5.5},
@@ -879,35 +849,6 @@ func _finish(metallic := 0.0, emission := Color.BLACK, emission_energy := 0.0) -
 	return _surface.commit()
 
 
-func _rose_bush_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_part(Vector3(0.0, 0.14, 0.0), Vector3(0.28, 0.18, 0.28), Color("28542a"))
-	var blooms := [
-		[Vector3(0.0, 0.30, 0.0), Color("d63354")],
-		[Vector3(0.14, 0.26, 0.09), Color("f26885")],
-		[Vector3(-0.13, 0.25, 0.10), Color("c92a49")],
-		[Vector3(0.06, 0.24, -0.14), Color("ff8da6")],
-		[Vector3(-0.12, 0.23, -0.10), Color("df3b5c")],
-	]
-	for b: Array in blooms:
-		_part(b[0], Vector3(0.09, 0.08, 0.09), b[1])
-	return _finish()
-
-
-func _hydrangea_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_part(Vector3(0.0, 0.13, 0.0), Vector3(0.30, 0.16, 0.30), Color("2b5c34"))
-	var clusters := [
-		[Vector3(0.0, 0.29, 0.0), Color("7a9eff")],
-		[Vector3(0.15, 0.24, 0.06), Color("9fb8ff")],
-		[Vector3(-0.14, 0.25, -0.05), Color("887eff")],
-		[Vector3(0.02, 0.24, 0.15), Color("b4c7ff")],
-	]
-	for cl: Array in clusters:
-		_part(cl[0], Vector3(0.12, 0.10, 0.12), cl[1])
-	return _finish()
-
-
 func _firefly_mesh() -> Mesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_part(Vector3.ZERO, Vector3(0.085, 0.085, 0.085), Color("ffe680"))
@@ -916,12 +857,10 @@ func _firefly_mesh() -> Mesh:
 
 func _peacock_mesh() -> Mesh:
 	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Royal-blue body, neck, head, golden beak, and fanned emerald-teal tail train.
 	_part(Vector3(0.0, 0.36, 0.0), Vector3(0.14, 0.13, 0.24), Color("11488a"))
 	_part(Vector3(0.0, 0.56, 0.18), Vector3(0.055, 0.16, 0.055), Color("0e59a3"))
 	_part(Vector3(0.0, 0.72, 0.22), Vector3(0.065, 0.065, 0.08), Color("0c62b3"))
 	_part(Vector3(0.0, 0.71, 0.30), Vector3(0.025, 0.022, 0.05), Color("e6b84c"))
-	# Fanned iridescent tail feathers.
 	for i in 7:
 		var a := lerpf(-0.95, 0.95, float(i) / 6.0)
 		var rot := Basis(Vector3.FORWARD, a) * Basis(Vector3.RIGHT, -0.35)
@@ -929,15 +868,3 @@ func _peacock_mesh() -> Mesh:
 		_part(Vector3(0.0, 0.42, -0.14) + dir * 0.65, Vector3(0.07, 0.34, 0.025), Color("1a8c70"), rot)
 		_part(Vector3(0.0, 0.42, -0.14) + dir * 1.18, Vector3(0.055, 0.065, 0.028), Color("e8b938"), rot)
 	return _finish(0.18)
-
-
-func _crown_trophy_mesh() -> Mesh:
-	_surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_part(Vector3(0.0, 0.08, 0.0), Vector3(0.15, 0.06, 0.15), Color("f5c542"))
-	for i in 6:
-		var a := i * TAU / 6.0
-		var rot := Basis(Vector3.UP, a)
-		_part(rot * Vector3(0.12, 0.16, 0.0), Vector3(0.032, 0.095, 0.032), Color("ffd859"), rot)
-		_part(rot * Vector3(0.12, 0.24, 0.0), Vector3(0.036, 0.036, 0.036), Color("fff0a8"), rot)
-	_part(Vector3(0.0, 0.15, 0.0), Vector3(0.08, 0.08, 0.08), Color("9e2a4b"))
-	return _finish(0.78)
