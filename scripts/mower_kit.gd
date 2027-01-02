@@ -11,6 +11,8 @@ const BRASS := Color("d9a441")
 const AQUA := Color("4ae3c4")
 const EMERALD := Color("2b8c5a")
 const SOLAR := Color("1d5e7a")
+const ROYAL_GOLD := Color("f5c542")
+const ESTATE_PLUM := Color("7a2848")
 
 var buddy_index := -1
 var _eco_lamps: Array[StandardMaterial3D] = []
@@ -51,6 +53,21 @@ func _fit(id := &"") -> void:
 			remove_child(part)
 			part.queue_free()
 		_charge_glow_mat = BuddyRoles.apply_buddy_3d(self, get_parent() as Node3D, buddy_index)
+		var elite := Game.levels[&"elite_buddy"]
+		if elite > 0:
+			# Tier 6 Elite Buddy golden chassis trim collar & glowing crown orb.
+			for side in [-1.0, 1.0]:
+				var trim := _rod(Vector3(side * 0.205, 0.142, -0.02), 0.34, 0.016, ROYAL_GOLD)
+				var tmat := trim.material_override as StandardMaterial3D
+				tmat.metallic = 0.85
+				tmat.roughness = 0.22
+			var crown := _disc(Vector3(0.0, 0.265, 0.06), 0.065 + 0.012 * elite, 0.024, ROYAL_GOLD)
+			var cmat := crown.material_override as StandardMaterial3D
+			cmat.metallic = 0.88
+			cmat.roughness = 0.20
+			cmat.emission_enabled = true
+			cmat.emission = ROYAL_GOLD
+			cmat.emission_energy_multiplier = 0.85 + 0.35 * elite
 		return
 	if id == &"buddy": return
 	_eco_lamps.clear()
@@ -172,6 +189,49 @@ func _fit(id := &"") -> void:
 		panel.position = Vector3(0.0, canopy_y + 0.012, 0.02)
 		add_child(panel)
 		_solar_lamps.append(pmat)
+	var master := Game.levels[&"master_deck"]
+	if master > 0:
+		# Tier 6 Master Deck: gilded golden chassis trim rails, crown crest & wide golden deck wings.
+		for side in [-1.0, 1.0]:
+			var rail := _rod(Vector3(side * 0.232, 0.128, -0.04), 0.44 + 0.03 * master, 0.020, ROYAL_GOLD)
+			var rmat := rail.material_override as StandardMaterial3D
+			rmat.metallic = 0.86
+			rmat.roughness = 0.20
+			var wing := _rod(Vector3(side * (0.285 + 0.018 * master), 0.062, -0.10), 0.28 + 0.03 * master, 0.024, ESTATE_PLUM)
+			var wmat := wing.material_override as StandardMaterial3D
+			wmat.metallic = 0.45
+			wmat.roughness = 0.28
+			var edge := _rod(Vector3(side * (0.305 + 0.018 * master), 0.066, -0.10), 0.26 + 0.03 * master, 0.013, ROYAL_GOLD)
+			var emat := edge.material_override as StandardMaterial3D
+			emat.metallic = 0.90
+			emat.roughness = 0.18
+			emat.emission_enabled = true
+			emat.emission = ROYAL_GOLD
+			emat.emission_energy_multiplier = 0.55 + 0.20 * master
+		var crest := _rod(Vector3(0.0, 0.132, -0.315), 0.36 + 0.03 * master, 0.018, ROYAL_GOLD, true)
+		var gmat := crest.material_override as StandardMaterial3D
+		gmat.metallic = 0.88
+		gmat.roughness = 0.20
+	var elite_cmd := Game.levels[&"elite_buddy"]
+	if elite_cmd > 0:
+		# Tier 6 Elite Buddy command crown beacon on the main mower.
+		var mast := _rod(Vector3(0.0, 0.255, 0.24), 0.12, 0.016, ROYAL_GOLD)
+		mast.rotation = Vector3.ZERO
+		var orb := MeshInstance3D.new()
+		var smesh := SphereMesh.new()
+		smesh.radius = 0.036 + 0.006 * elite_cmd
+		smesh.height = smesh.radius * 2.0
+		var omat := StandardMaterial3D.new()
+		omat.albedo_color = ROYAL_GOLD
+		omat.metallic = 0.85
+		omat.roughness = 0.18
+		omat.emission_enabled = true
+		omat.emission = Color("ffd966")
+		omat.emission_energy_multiplier = 1.4 + 0.45 * elite_cmd
+		orb.material_override = omat
+		orb.mesh = smesh
+		orb.position = Vector3(0.0, 0.33, 0.24)
+		add_child(orb)
 	var model := get_parent() as Node3D
 	Cosmetics.apply_3d(self, model, model.get_parent() as Node3D if model else null)
 
@@ -189,8 +249,10 @@ func _guard(side: float, level: int) -> void:
 	_disc(hub + Vector3.UP * (0.052 if level >= 4 else 0.032), 0.026, 0.014, AQUA if level > 11 else (GOLD if level > 8 else STEEL))
 
 
-func _disc(at: Vector3, radius: float, height: float, color: Color) -> void:
-	_rod(at, height, radius, color).rotation = Vector3.ZERO
+func _disc(at: Vector3, radius: float, height: float, color: Color) -> MeshInstance3D:
+	var node := _rod(at, height, radius, color)
+	node.rotation = Vector3.ZERO
+	return node
 
 
 func _rod(at: Vector3, length: float, radius: float, color: Color, across := false, tip := -1.0) -> MeshInstance3D:

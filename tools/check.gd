@@ -221,6 +221,7 @@ func _run() -> void:
 	await _orchard()
 	await _pond()
 	await _greenhouse()
+	await _grand_estate()
 	await _prestige()
 	await _cosmetics()
 	await _journal()
@@ -769,6 +770,156 @@ func _greenhouse() -> void:
 	expect("driving south from Greenhouse returns to Pond north gate", Game.is_pond() and main.mower.ground().distance_to(Pond.NORTH_GATE) < 2.5)
 
 
+func _grand_estate() -> void:
+	# 1. 4-lawn save with completed Greenhouse migrates cleanly and unlocks Grand Estate.
+	var prev_finale := Game.prev_finale_lawn()
+	var old_4lawn := {
+		coins = 55000.0,
+		levels = {blades = 12, battery = 12, motor = 11, sharp = 8, mulch = 11, buddy = 2, bramble = 5, overdrive = 6, reed_cutter = 3, hydro_turbine = 3, vine_shears = 4, solar_canopy = 4, buddy_motor = 5, buddy_blades = 5},
+		found = ["gnome", "gh_watering_can"],
+		runs = 14,
+		lawn = prev_finale,
+		orchard_unlocked = true,
+		pond_unlocked = true,
+		greenhouse_unlocked = true,
+		unlocked = ["front", "orchard", "pond", "greenhouse"],
+		lawn_progress = {front = 0.99, orchard = 0.99, pond = 0.99, greenhouse = 0.98},
+		lawns = {},
+	}
+	var save_f := FileAccess.open(Game.save_path, FileAccess.WRITE)
+	save_f.store_string(JSON.stringify(old_4lawn))
+	save_f.close()
+	Game.load_game()
+	main._build_lawn()
+	expect("4-lawn completed save migrates cleanly and unlocks Grand Estate",
+		Game.is_lawn_unlocked("estate") and is_equal_approx(Game.coins, 55000.0))
+
+	# 2. Travel via dock to a fresh 42x42m Grand Estate and verify Tier 6 capstone unlocks.
+	main.state = main.State.DOCKED
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("compact dock travel grid exposes 4 destinations at 1280x720",
+		main.hud._travel.visible and main.hud._travel_alt.visible and main.hud._travel_third.visible and main.hud._travel_fourth.visible and main.hud._travel_grid.columns == 3)
+	await main._travel("estate")
+	expect("dock travel enters a fresh 42x42m Grand Estate",
+		Game.is_estate() and main.lawn.progress() == 0.0 and main.lawn.half == GrandEstate.HALF and is_equal_approx(main.lawn.half * 2.0, 42.0))
+	if not Game.is_estate(): return
+	expect("entering Grand Estate unlocks Tier 6 Master Deck, Elite Buddy and raised caps",
+		Game.estate_unlocked and Game.is_unlocked(&"master_deck") and Game.is_unlocked(&"elite_buddy") and Game.active_cap(&"blades") == 17 and Game.active_cap(&"bramble") == 8)
+
+	# 3. Central sunken marble fountain SDF collision and formal parterre bed collision.
+	var pushed_fountain: Vector2 = main.garden.estate.collide(main.mower, Vector2(0.8, 0.4), 1.0 / 60)
+	expect("central sunken marble fountain rim pushes mower outside radius",
+		GrandEstate.fountain_sdf(pushed_fountain) >= 0.30)
+	var parterre_center := GrandEstate.PARTERRE_BEDS[0].get_center()
+	var pushed_parterre: Vector2 = main.garden.estate.collide(main.mower, parterre_center, 1.0 / 60)
+	expect("formal parterre border SDF pushes mower smoothly outside bed",
+		GrandEstate.parterre_sdf(pushed_parterre) > GrandEstate.parterre_sdf(parterre_center))
+
+	# 4. Golden Clover Rings painted into cut map and paying enhanced Estate golden bonus.
+	var gold_spot := Vector2(4.7, 4.7)
+	expect("Golden Clover Ring around fountain plaza is flagged in cut map",
+		GrandEstate.is_golden_ring(gold_spot) and (main.lawn.cut_data[main.lawn._index(gold_spot) + 3] & 128) != 0)
+	var gold_cut: Vector3 = main.lawn.cut(gold_spot, 0.40, Vector2.UP, Game.cut_power())
+	expect("mowing Golden Clover Ring yields fresh golden area", gold_cut.z > 0.0)
+	main.mower.gold_area = 1.0
+	var coins_before_gold := Game.coins
+	main._on_mowed(1.0, 0.0, main.mower)
+	var expected_gold_pay: float = (8.0 * Game.coin_multiplier() + 8.0 * Game.estate_golden_multiplier() * (2.0 if Game.levels[&"mulch"] else 1.0) * Game.prestige.golden_bonus_multiplier()) * (1.0 + main.flow) * main.weather.coin_multiplier()
+	expect("Grand Estate golden clover ring pays enhanced golden bonus",
+		is_equal_approx(Game.coins - coins_before_gold, expected_gold_pay))
+
+	# 5. Ancient multi-pass overgrowth & hedge clumps reward Tier 6 Master Deck + Elite Buddy.
+	var high_pass_found := false
+	for sy in range(-14, 15, 2):
+		for sx in range(-14, 15, 2):
+			if main.lawn.required_passes_at(Vector2(sx, sy)) >= 15:
+				high_pass_found = true
+				break
+		if high_pass_found: break
+	expect("Grand Estate spawns dense ancient multi-pass overgrowth (>= 15 passes)", high_pass_found)
+	var hedge_keys: Array = main.garden.estate.hedges.keys()
+	expect("Grand Estate spawns ancient hedge clumps", hedge_keys.size() >= 20)
+	var push_hedge: Vector2 = hedge_keys[0]
+	var carve_hedge: Vector2 = hedge_keys[1]
+	main.mower.place(push_hedge + Vector2.DOWN * 0.60, 0)
+	main.mower.want = Vector2.UP
+	main.mower.active = true
+	for i in 12: main.mower._physics_process(1.0 / 60)
+	expect("ancient hedge resists without Master Deck", main.garden.estate.hedges.has(push_hedge))
+	for i in 55: main.mower._physics_process(1.0 / 60)
+	expect("pushing trims ancient hedge without teleporting",
+		not main.garden.estate.hedges.has(push_hedge) and main.mower.ground().distance_to(push_hedge) < 1.8)
+	var power_before := Game.cut_power()
+	var radius_before := Game.cut_radius()
+	var buddy_scale_before := Game.buddy_scale(&"buddy_blades")
+	Game.coins = 200000.0
+	expect("Tier 6 Master Deck and Elite Buddy are purchasable",
+		Game.buy(&"master_deck") and Game.buy(&"elite_buddy"))
+	expect("Master Deck increases cut_power, cut_radius and golden multiplier",
+		Game.cut_power() == power_before + 3 and Game.cut_radius() > radius_before and Game.estate_golden_multiplier() >= 3.0)
+	expect("Elite Buddy increases buddy_scale and adds golden trim to mower kit",
+		Game.buddy_scale(&"buddy_blades") > buddy_scale_before and main.mower._kit.get_child_count() > 0)
+	var wallet_before_carve := Game.coins
+	main.mower.place(carve_hedge + Vector2.DOWN * 0.56, 0)
+	main.mower.want = Vector2.UP
+	main.mower._physics_process(1.0 / 60)
+	main._harvest()
+	expect("Master Deck slices ancient hedge on contact and awards hedge reward",
+		not main.garden.estate.hedges.has(carve_hedge) and Game.coins >= wallet_before_carve + Game.hedge_reward())
+
+	# 6. Hidden Estate treasure, formal roses/hydrangeas, dusk fireflies & strutting peacocks return.
+	var find_spot: Vector2 = GrandEstate.FINDS[0].spot
+	main.lawn.cut(find_spot, 0.55, Vector2.UP, 36)
+	main.lawn.cut(Vector2(0.0, 10.0), 14.0, Vector2.UP, 36)
+	main._track_progress()
+	main.garden.estate._process(0.1)
+	expect("Grand Estate treasure is discovered on cut and recorded in Journal",
+		&"estate_crown_can" in Game.found and Game.journal.is_discovered(&"estate_crown_can"))
+	expect("roses, hydrangeas, fireflies and peacocks appear as Grand Estate restores",
+		main.garden.estate._roses.visible_instance_count > 3 and main.garden.estate._hydrangeas.visible_instance_count > 3 and main.garden.estate._fireflies.visible_instance_count > 0 and main.garden.estate._peacocks.visible_instance_count > 0)
+	Game.contracts.ensure_board("estate", main.lawn.progress(), true)
+	expect("Grand Estate generates dedicated estate contracts",
+		Game.contracts.board_lawn == "estate" and Game.contracts.board.size() == 3)
+
+	# 7. Save/load roundtrip preserves Grand Estate state.
+	var es_cells: int = main.lawn.cut_cells
+	var es_coins := Game.coins
+	Game.save_game(main.lawn.cut_data, main.lawn.progress())
+	Game.lawn_id = "front"
+	Game.estate_unlocked = false
+	Game.levels[&"master_deck"] = 0
+	Game.levels[&"elite_buddy"] = 0
+	Game.load_game()
+	main._build_lawn()
+	expect("Grand Estate save/load restores lawn, cuts, Tier 6 upgrades, finds and hedges",
+		Game.is_estate() and main.lawn.cut_cells == es_cells and Game.levels[&"master_deck"] == 1 and Game.levels[&"elite_buddy"] == 1 and Game.estate_unlocked and &"estate_crown_can" in Game.found and carve_hedge not in main.garden.estate.hedges)
+
+	# 8. Dock travel roundtrip preserves cuts without repaying.
+	await main._travel("front")
+	expect("dock travels from Grand Estate to Front lawn", Game.lawn_id == "front")
+	await main._travel("estate")
+	expect("returning to Grand Estate preserves cuts without repaying",
+		Game.is_estate() and main.lawn.cut_cells == es_cells and is_equal_approx(Game.coins, es_coins))
+
+	# 9. Grand Finale completion banner + 12000 coin reward + terrace north wall & south return.
+	main.lawn.cut(Vector2.ZERO, 36.0, Vector2.UP, 40)
+	await wait(0.25)
+	expect("Grand Estate completion triggers Grand Finale banner and 12000 coin reward",
+		main._won and main.hud._banner_title.text == "Grand Finale: Estate Restored!" and Game.coins >= es_coins + 12000)
+	main.mower.place(Vector2(0, -16.8), 0)
+	key(KEY_W, true)
+	await wait(0.5)
+	key(KEY_W, false)
+	expect("Grand Estate north manor terrace stops the mower",
+		Game.is_estate() and main.state == main.State.MOWING and main.mower.ground().y >= -17.3)
+	main.mower.place(Vector2(0, GrandEstate.HALF - 1.5), PI)
+	key(KEY_S, true)
+	await wait(1.5)
+	key(KEY_S, false)
+	expect("driving south from Grand Estate returns to previous finale lawn",
+		Game.lawn_id == Game.prev_finale_lawn())
+
+
 func _prestige() -> void:
 	# 1. Legacy save without a prestige block loads as a fresh Season 1.
 	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
@@ -778,15 +929,16 @@ func _prestige() -> void:
 	main._build_lawn()
 	expect("legacy save without prestige loads as Season 1",
 		Game.prestige.season == 1 and Game.prestige.tokens == 0 and not Game.prestige.has_any_perk() and not Game.prestige.can_prestige())
-	# 2. All four lawns are required, and the dock button appears once they are done.
+	# 2. All lawns are required, and the dock button appears once they are done.
 	Game.prestige.mark_lawn_completed("front")
 	Game.prestige.mark_lawn_completed("orchard")
 	Game.prestige.mark_lawn_completed("pond")
-	main.hud.show_shop(main.trip, main.lawn.progress())
-	expect("front, orchard, and pond alone cannot prestige", not Game.prestige.can_prestige() and not main.hud._prestige_btn.visible)
 	Game.prestige.mark_lawn_completed("greenhouse")
 	main.hud.show_shop(main.trip, main.lawn.progress())
-	expect("restoring all four lawns unlocks Next Season at the dock", Game.prestige.can_prestige() and main.hud._prestige_btn.visible)
+	expect("earlier lawns alone cannot prestige without Grand Estate", not Game.prestige.can_prestige() and not main.hud._prestige_btn.visible)
+	Game.prestige.mark_lawn_completed("estate")
+	main.hud.show_shop(main.trip, main.lawn.progress())
+	expect("restoring all lawns unlocks Next Season at the dock", Game.prestige.can_prestige() and main.hud._prestige_btn.visible)
 	expect("Season Perks tab appears once prestige is available", main.hud._shop_tabs.visible and Game.prestige.is_perks_tab_visible())
 	# 3. Prompt opens and closes.
 	main.hud.open_prestige_prompt()
@@ -1012,12 +1164,12 @@ func _save_slots_and_title() -> void:
 
 func _journal() -> void:
 	# 1. Catalog counts across all 4 categories.
-	expect("journal catalog tracks 18 treasures, 11 wildlife, 10 botanicals, 8 milestones",
-		Game.journal.category_progress(&"treasures").y == 18
-		and Game.journal.category_progress(&"wildlife").y == 11
-		and Game.journal.category_progress(&"botanicals").y == 10
-		and Game.journal.category_progress(&"milestones").y == 8
-		and Game.journal.total_progress().y == 47)
+	expect("journal catalog tracks 22 treasures, 13 wildlife, 13 botanicals, 9 milestones",
+		Game.journal.category_progress(&"treasures").y == 22
+		and Game.journal.category_progress(&"wildlife").y == 13
+		and Game.journal.category_progress(&"botanicals").y == 13
+		and Game.journal.category_progress(&"milestones").y == 9
+		and Game.journal.total_progress().y == 57)
 
 	# 2. Legacy save without journal block auto-backfills found treasures & restored lawns.
 	var legacy := FileAccess.open(Game.save_path, FileAccess.WRITE)
@@ -1073,8 +1225,9 @@ func _journal() -> void:
 	Game.sync_journal("orchard", 0.5)
 	Game.sync_journal("pond", 0.5)
 	Game.sync_journal("greenhouse", 0.5)
-	expect("restoring all 4 lawns to 50% discovers all 11 wildlife and 10 botanicals",
-		Game.journal.category_progress(&"wildlife").x == 11 and Game.journal.category_progress(&"botanicals").x == 10)
+	Game.sync_journal("estate", 0.5)
+	expect("restoring all 5 lawns to 50% discovers all 13 wildlife and 13 botanicals",
+		Game.journal.category_progress(&"wildlife").x == 13 and Game.journal.category_progress(&"botanicals").x == 13)
 	main.hud._journal_panel.select_tab(&"wildlife")
 	await wait(0.05)
 	var seeds_before := Game.prestige.tokens
@@ -1083,8 +1236,8 @@ func _journal() -> void:
 	if wild_btn:
 		wild_btn.pressed.emit()
 		await wait(0.05)
-	expect("Wildlife Sanctuary reward awards +1200 coins and +1 Season Seed",
-		is_equal_approx(Game.coins - coins_before, 1200.0)
+	expect("Wildlife Sanctuary reward awards +1400 coins and +1 Season Seed",
+		is_equal_approx(Game.coins - coins_before, 1400.0)
 		and Game.prestige.tokens == seeds_before + 1
 		and Game.journal.is_claimed(&"reward_all_wildlife"))
 

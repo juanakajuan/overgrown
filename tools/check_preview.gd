@@ -90,6 +90,18 @@ func _run_standalone() -> void:
 	_press_key(KEY_ESCAPE, false)
 	await get_tree().create_timer(0.2).timeout
 	await _snap("greenhouse")
+	_press_key(KEY_F3, true)
+	await get_tree().process_frame
+	menu.lawn_choice.select(4)
+	menu.lawn_choice.item_selected.emit(4)
+	menu.progress.value = 100
+	menu.upgrades[&"master_deck"].value = 4
+	menu.upgrades[&"elite_buddy"].value = 3
+	assert(Game.is_estate() and main._won and main.lawn.progress() == 1 and Game.levels[&"master_deck"] == 4 and Game.levels[&"elite_buddy"] == 3 and Game.estate_unlocked and main.garden.estate._roses.visible_instance_count > 0 and main.garden.estate._peacocks.visible_instance_count > 0)
+	_press_key(KEY_ESCAPE, true)
+	_press_key(KEY_ESCAPE, false)
+	await get_tree().create_timer(0.2).timeout
+	await _snap("estate")
 	await main._power_down()
 	assert(main.state == main.State.DOCKED)
 	menu._toggle(true)

@@ -20,6 +20,7 @@ uniform bool seed_heads = false;
 uniform bool orchard = false;
 uniform bool pond = false;
 uniform bool greenhouse = false;
+uniform bool estate = false;
 
 uniform vec3 root_col : source_color = vec3(0.10, 0.17, 0.07);
 uniform vec3 mid_col : source_color = vec3(0.38, 0.54, 0.15);
@@ -29,6 +30,7 @@ uniform vec3 thick_col : source_color = vec3(0.17, 0.38, 0.22);
 uniform vec3 bramble_col : source_color = vec3(0.27, 0.15, 0.12);
 uniform vec3 bog_col : source_color = vec3(0.11, 0.24, 0.20);
 uniform vec3 ivy_col : source_color = vec3(0.08, 0.26, 0.16);
+uniform vec3 estate_hedge_col : source_color = vec3(0.07, 0.21, 0.14);
 uniform vec3 lawn_col : source_color = vec3(0.45, 0.66, 0.20);
 
 varying vec3 v_normal;
@@ -45,7 +47,7 @@ void vertex() {
 	vec4 cut = textureLod(cut_tex, uv, 0.0);
 	float t = UV.y;
 	golden = smoothstep(0.1, 0.48, cut.a);
-	float c = (orchard || pond || greenhouse) ? cut.r : smoothstep(0.25, 0.75, cut.r);
+	float c = (orchard || pond || greenhouse || estate) ? cut.r : smoothstep(0.25, 0.75, cut.r);
 	float presence = seed_heads ? max(golden, step(0.45, field.g)) * step(0.7, field.a) * (1.0 - step(0.25, cut.r)) : field.a;
 	// Skip wind, mower interaction and bending for empty ground and missing seeds.
 	if (presence < r.x * 0.96 + 0.02) {
@@ -136,6 +138,10 @@ void fragment() {
 	if (greenhouse) {
 		float ivy = smoothstep(0.68, 0.86, v_extra.x) * (1.0 - smoothstep(0.45, 0.85, c));
 		tall = mix(tall, ivy_col * (0.48 + 0.95 * t), ivy * 0.88);
+	}
+	if (estate) {
+		float hedge = smoothstep(0.68, 0.88, v_extra.x) * (1.0 - smoothstep(0.45, 0.85, c));
+		tall = mix(tall, estate_hedge_col * (0.45 + 0.90 * t), hedge * 0.86);
 	}
 	tall = mix(tall, dry_col, step(0.88, v_data.w) * smoothstep(0.15, 0.8, t) * 0.8);
 	tall *= 0.92 + 0.22 * v_extra.z;
